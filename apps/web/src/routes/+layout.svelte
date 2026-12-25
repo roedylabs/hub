@@ -45,9 +45,15 @@
   without the sidebar, under the brand, "Roedy Hub". Exactly one `main` per route: the
   shell's, otherwise the page's own (`#lib/landmark.ts`).
 
-  In the administration "No connection" covers the frame when the browser
-  goes offline or a request gets no answer, and tries again by itself
-  (`Reconnect`); what is entered stays.
+  In the administration and in Account "No connection" covers the frame when
+  the browser goes offline or a request gets no answer, and tries again by
+  itself (`Reconnect`); what is entered stays.
+
+  When the account's settings did not load, the pages of Account that show
+  them would have only the defaults, as if they were set. The frame says so in
+  their place, with "Try again" (`SettingsMissing`), and the phone's list
+  leaves their lines out. On every page they load again by themselves once the
+  hub answers after a lost connection, at most every five seconds.
 
   The frame's notice bar (`<roedy-notice-bar>`: maintenance mode, banner) sits
   at the top of every page, the error pages included. In maintenance mode a
@@ -124,6 +130,7 @@
   import HubBell from '#lib/components/HubBell.svelte';
   import HubSearchField from '#lib/components/search/HubSearchField.svelte';
   import HubSearchScreen from '#lib/components/search/HubSearchScreen.svelte';
+  import SettingsMissing from '#lib/components/SettingsMissing.svelte';
   import { hubGroups, hubTabs } from '#lib/hub-nav.ts';
   import { langChoices } from '#lib/language.ts';
   import { maintenanceNote } from '#lib/maintenance-note.ts';
@@ -144,9 +151,15 @@
     sectionOf,
   } from '#lib/settings-nav.ts';
   import { pausedUntil } from '#lib/notifications-page.svelte.ts';
-  import { settingsFrame, settingsGroups, settingsHints, settingsSubs } from '#lib/settings-frame.svelte.ts';
-  // Registers what happens when the session ends in another tab or from outside.
-  import '#lib/state/account.ts';
+  import {
+    SETTINGS_PAGES,
+    settingsFrame,
+    settingsGroups,
+    settingsHints,
+    settingsSubs,
+  } from '#lib/settings-frame.svelte.ts';
+  // Also registers what happens when the session ends in another tab or from outside.
+  import { loadSettings } from '#lib/state/account.ts';
   import { push } from '#lib/push.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
@@ -160,17 +173,20 @@
   // An error the gateway answered with: the page shows it without loading anything else.
   const gatewayError = gatewayErrorIn();
 
+  /** The account's settings did not load: what `prefs` has are the defaults, and what was changed on them since. */
+  const settingsMissing = $derived(session.authed && prefs.loaded && !prefs.remote);
+
   /**
-   * Session, then the account's settings (theme, language); without them the defaults apply. A browser with push
-   * registers again for this session (`push.resume`). A session whose recovery codes the required setup showed and
-   * Continue has not confirmed counts as signed out (the server answers 401 `codes_unconfirmed`). `signal` ends the
-   * loading early (an attempt of the offline page that hangs); `false` when the hub did not answer, so that the offline
-   * page waits for its next attempt.
+   * Session, then the account's settings (theme, language); without them the defaults apply, and Account says so
+   * (`settingsMissing`). A browser with push registers again for this session (`push.resume`). A session whose recovery
+   * codes the required setup showed and Continue has not confirmed counts as signed out (the server answers 401
+   * `codes_unconfirmed`). `signal` ends the loading early (an attempt of the offline page that hangs); `false` when the
+   * hub did not answer, so that the offline page waits for its next attempt.
    */
   async function start(signal?: AbortSignal): Promise<boolean> {
     await session.load(signal);
     if (session.status === 'error') return session.failure !== 'offline';
-    if (session.authed) await prefs.load().catch(() => {});
+    if (session.authed) await loadSettings();
     if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
     return true;
   }
@@ -458,6 +474,11 @@
 
   /** The settings themselves (`/hub/account/…`): what is set and what needs a look, for the sidebar and the list. */
   const settingsArea = $derived(shell && section === 'account');
+  /** The open page when it shows the account's settings and they are missing: the frame says so in its place. */
+  const missingPage = $derived.by(() => {
+    const open = settingsArea && settingsMissing ? pageOf(path) : null;
+    return open && SETTINGS_PAGES.includes(open.id) ? open : null;
+  });
   // Another account (or none): nothing of the previous one stays. Before the loading below, so that on the first
   // page the reset doesn't discard what that loads.
   $effect(() => {
@@ -494,6 +515,8 @@
           name: session.userName,
           email: session.user?.email ?? '',
           values: prefs.values,
+          missing: settingsMissing,
+          zone: prefs.timeZone,
           mfa: settingsFrame.mfa,
           failed: settingsFrame.failed,
           now: frameNow,
@@ -504,6 +527,8 @@
     settingsArea
       ? settingsHints({
           values: prefs.values,
+          missing: settingsMissing,
+          zone: prefs.timeZone,
           mfa: settingsFrame.mfa,
           mfaRequired: settingsFrame.mfaRequired,
           recoveryUnused: settingsFrame.recoveryUnused,
@@ -561,7 +586,7 @@
       return !(error instanceof NetworkError);
     }
   }
-  const net = new Reconnect({ probe });
+  const net = new Reconnect({ probe, answered: connectionBack });
   /** Where the frame shows "No connection": the administration (for administrators) and Account, its list too. */
   const netArea = $derived(inAdmin ? 'admin' : settingsArea ? 'account' : null);
   // A request without an answer (`network`, which every request of `api()` reports to) opens the message; leaving
@@ -573,7 +598,8 @@
   // After a request without an answer any answer of the hub closes it, not only the one to the message's own attempt:
   // of the requests a page sends at once, one can fail and the next be answered. An offline phase can also end without
   // an answer (`reached` is empty then); the message stays until there is one. When only the browser said "offline",
-  // `network` knows nothing of it: the message's own attempts close it.
+  // `network` knows nothing of it: the message's own attempts close it and tell of the return (`answered`, which stays
+  // silent when this has closed it before).
   $effect(() =>
     network.onReturn(() => {
       if (network.reached.size) net.close();
@@ -581,6 +607,47 @@
   );
   // Only when the layout goes.
   $effect(() => () => net.close());
+
+  // ---- The account's settings once the connection is back, on every page ----
+
+  /**
+   * Shortest time between two loads that this starts. When only the settings' own request gets no answer, the next
+   * answer to any other one counts as the connection's return. The administration's pages load again with it too, and
+   * one round right after the other would discard their lists before they are there.
+   */
+  const RETURN_PAUSE = 5000;
+  /** When the last of these loads began; for a time zone, which lets a running save finish first, when it was over. */
+  let returnedAt = -Infinity;
+  /** The connection came back again within the pause: the next load waits for its end. */
+  let returnTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * They load again when they are missing. Not while they load: often it is their own answer that ends the offline
+   * phase, and a new attempt would discard it. When they are there, the device may have moved to another time zone
+   * meanwhile.
+   */
+  async function loadOnReturn(): Promise<void> {
+    if (prefs.remote) {
+      if (await prefs.followZone()) returnedAt = performance.now();
+    } else if (settingsMissing && !prefs.loading) {
+      returnedAt = performance.now();
+      await loadSettings();
+    }
+  }
+  /** The connection is back: `network` saw it, or an attempt of "No connection" after the browser's "offline". */
+  function connectionBack(): void {
+    if (returnTimer !== undefined) return;
+    const rest = returnedAt + RETURN_PAUSE - performance.now();
+    if (rest <= 0) void loadOnReturn();
+    else
+      returnTimer = setTimeout(() => {
+        returnTimer = undefined;
+        // Lost once more by then: the next return starts it.
+        if (!network.offline) void loadOnReturn();
+      }, rest);
+  }
+  $effect(() => network.onReturn(connectionBack));
+  $effect(() => () => clearTimeout(returnTimer));
 
   /**
    * The hub's entry that is open, the header's plate: Start on the hub's own pages ("Roedy Start", to the home page),
@@ -766,6 +833,27 @@
     if (scroller) scroller.scrollTop = 0;
   });
 
+  // The page and "Couldn't load your settings" take each other's place, at the same address: the control that had the
+  // focus goes, also one in a sheet that the page put on the body, and the focus would fall back on the document. The
+  // heading, which both have, takes it; a control that stays keeps it. "No connection" can lie over them meanwhile and
+  // gives the focus back when it closes; when that control is gone, the same applies.
+  let contentFocus: { path: string; covered: boolean; focused: boolean } | null = null;
+  $effect.pre(() => {
+    void missingPage;
+    const covered = net.open;
+    const at = path;
+    const before = contentFocus?.path === at ? contentFocus : null;
+    // Under the message it is where it was when that opened.
+    const focused = before?.covered ? before.focused : (document.activeElement ?? document.body) !== document.body;
+    contentFocus = { path: at, covered, focused };
+    if (!before || !focused) return;
+    void tick().then(() => {
+      const now = document.activeElement;
+      if (at !== path || (now && now !== document.body && now.isConnected)) return;
+      document.getElementById('st-h1')?.focus({ preventScroll: true });
+    });
+  });
+
   /** Document title per route (WCAG 2.4.2). */
   const title = $derived(
     pageTitle({ path, appName: session.appName, auth: guest.title, error: forbidden ? '403' : null }),
@@ -786,9 +874,20 @@
 />
 <svelte:body onkeydown={onShortcut} />
 
-<!-- Page content; administration without admin rights "Access denied". -->
+<!-- Page content; administration without admin rights "Access denied"; settings that did not load say so. -->
 {#snippet content()}
-  {#if forbidden}<ErrorView code="403" appName={session.appName} />{:else}{@render children()}{/if}
+  {#if forbidden}<ErrorView code="403" appName={session.appName} />
+  {:else if missingPage}
+    <!-- Its own instance per page: each of them announces it. -->
+    {#key missingPage.id}
+      <SettingsMissing
+        title={missingPage.label}
+        lead={missingPage.desc}
+        busy={prefs.loading}
+        onretry={() => void loadSettings()}
+      />
+    {/key}
+  {:else}{@render children()}{/if}
 {/snippet}
 
 {#snippet notices()}<roedy-notice-bar

@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
-import { forgetAccount } from '#lib/state/account.ts';
+import { forgetAccount, loadSession } from '#lib/state/account.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { api, network, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
@@ -589,6 +590,7 @@ async function shellAt(
   role: 'admin' | 'user' = 'admin',
   phone = false,
   more: Parameters<typeof mockApi>[0] = {},
+  children: Snippet = heading,
 ) {
   setPhone(phone);
   page.url = new URL(`http://localhost${path}`);
@@ -600,7 +602,7 @@ async function shellAt(
     ...more,
   });
   vi.stubGlobal('location', { ...window.location, origin: 'http://localhost', replace: nav.replace });
-  const view = render(Layout, { children: heading });
+  const view = render(Layout, { children });
   await vi.waitFor(() => expect(view.container.querySelector('main')).not.toBeNull());
   return { view, ...api };
 }
@@ -1547,6 +1549,564 @@ describe('shell across the breakpoint', () => {
     setPhone(false);
     await vi.waitFor(() => expect(view.getByRole('navigation', { name: 'Account' })).toBeInTheDocument());
     expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toBe(pageHeading);
+  });
+});
+
+describe('the account’s settings did not load', () => {
+  type Routes = Parameters<typeof mockApi>[0];
+  const FAILS = { status: 500, body: { error: 'internal' } };
+  const LOST = () => Promise.reject(new TypeError('Failed to fetch'));
+  const LOADS = { body: { version: 1, settings: { lang: 'en', mode: 'dark' } } };
+  const TITLE = 'Couldn’t load your settings';
+
+  /** A page of the settings: its heading as `SettingsPage` has it, and a control. */
+  const settingsPage = createRawSnippet(() => ({
+    render: () => '<div><h1 id="st-h1" tabindex="-1">Page heading</h1><button type="button">A setting</button></div>',
+  }));
+
+  /** The frame at `path` with these answers to `GET settings`, one after the other. */
+  async function at(
+    path: string,
+    answers: Routes[string],
+    opts: { phone?: boolean; more?: Routes; children?: Snippet } = {},
+  ) {
+    const role = path.startsWith('/hub/admin') ? 'admin' : 'user';
+    const more = { 'GET settings': answers, ...opts.more };
+    const { view, calls } = await shellAt(path, role, opts.phone, more, opts.children ?? settingsPage);
+    const sent = (path: string, method = 'GET') => calls.filter((c) => c.path === path && c.method === method);
+    return { view, main: within(view.getByRole('main')), sent, loads: () => sent('settings').length };
+  }
+  type View = Awaited<ReturnType<typeof at>>['view'];
+
+  /** An answer that comes when the test says so. */
+  const later = () => {
+    const { promise, resolve } = Promise.withResolvers<{ status?: number; body: unknown }>();
+    return { reply: () => promise, answer: resolve };
+  };
+  /** The device is in this time zone from now on. */
+  const moveTo = (timeZone: string) =>
+    vi
+      .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
+      .mockReturnValue({ timeZone } as Intl.ResolvedDateTimeFormatOptions);
+  const tryAgain = { name: 'Try again' };
+  const pageHeading = { level: 1, name: 'Page heading' };
+
+  it.each([
+    ['notifications', 'Notifications', () => m.nav_notifications_desc()],
+    ['appearance', 'Appearance', () => m.nav_appearance_desc()],
+    ['language', 'Language & region', () => m.nav_language_desc()],
+    ['general', 'General', () => m.nav_general_desc()],
+  ])('shows no defaults on %s: the page’s heading, and says so with "Try again"', async (id, name, lead) => {
+    const { main } = await at(`/hub/account/${id}`, [FAILS]);
+    const card = await main.findByRole('region', { name: TITLE });
+    expect(within(card).getByRole('alert')).toHaveTextContent(`${TITLE} That didn’t work. Please try again. Try again`);
+    expect(main.getByRole('heading', { level: 1, name })).toHaveAttribute('id', 'st-h1');
+    expect(main.getByText(lead())).toBeInTheDocument();
+    expect(main.queryByRole('button', { name: 'A setting' })).toBeNull();
+    // Not busy before "Try again": the message is announced.
+    expect(card.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it.each(['/hub/account/profile', '/hub/account/security', '/hub/account/log', '/hub/admin/users', '/hub/start'])(
+    'leaves %s as it is',
+    async (path) => {
+      const { main } = await at(path, [FAILS]);
+      await vi.waitFor(() => expect(prefs.loaded).toBe(true));
+      expect(main.getByRole('heading', pageHeading)).toBeInTheDocument();
+      expect(main.queryByText(TITLE)).toBeNull();
+    },
+  );
+
+  it('shows the page while they load, and the message once they fail, with the focus on its heading', async () => {
+    const first = later();
+    const { view, main } = await at('/hub/account/notifications', [first.reply]);
+    main.getByRole('button', { name: 'A setting' }).focus();
+    // Usable meanwhile, as everywhere: the change waits for the account's settings.
+    prefs.set({ bell: false });
+    const row = within(view.getByRole('navigation', { name: 'Account' })).getByRole('link', { name: /^Notifications/ });
+    await vi.waitFor(() => expect(row).toHaveTextContent('Bell off'));
+    expect(main.queryByText(TITLE)).toBeNull();
+    first.answer(FAILS);
+    expect(await main.findByRole('alert')).toHaveTextContent(TITLE);
+    await vi.waitFor(() => expect(main.getByRole('heading', { level: 1, name: 'Notifications' })).toHaveFocus());
+    // It came to nothing, and the sidebar no longer says so beside the message.
+    expect(row).not.toHaveTextContent('Bell off');
+  });
+
+  it('tries again: the button stays, says so and keeps the focus until the page is there', async () => {
+    const [second, third] = [later(), later()];
+    const { main, loads } = await at('/hub/account/general', [FAILS, second.reply, third.reply]);
+    const button = await main.findByRole('button', tryAgain);
+    const alert = main.getByRole('alert');
+    button.focus();
+    await fireEvent.click(button);
+    expect(button).toHaveTextContent('Loading …');
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    // Once is enough.
+    await fireEvent.click(button);
+    expect(loads()).toBe(2);
+    second.answer(FAILS);
+    await vi.waitFor(() => expect(button).toHaveTextContent('Try again'));
+    expect(main.getByRole('alert')).toBe(alert);
+    expect(button).toHaveFocus();
+    await fireEvent.click(button);
+    third.answer(LOADS);
+    await vi.waitFor(() => expect(main.getByRole('heading', pageHeading)).toHaveFocus());
+    expect(main.queryByRole('alert')).toBeNull();
+    expect(prefs.values.mode).toBe('dark');
+  });
+
+  it('gives the focus to the heading too when it was in a sheet of the page, which hangs on the body', async () => {
+    const first = later();
+    // As "Open the bell" does it on the phone: the sheet goes with its page.
+    const sheet = document.createElement('div');
+    const children = createRawSnippet(() => ({
+      render: () => '<div><h1 id="st-h1" tabindex="-1">Page heading</h1></div>',
+      setup: () => {
+        sheet.innerHTML = '<button type="button">In the sheet</button>';
+        document.body.append(sheet);
+        return () => sheet.remove();
+      },
+    }));
+    const { main } = await at('/hub/account/notifications', [first.reply], { phone: true, children });
+    sheet.querySelector('button')!.focus();
+    first.answer(FAILS);
+    await main.findByRole('alert');
+    expect(sheet.isConnected).toBe(false);
+    await vi.waitFor(() => expect(main.getByRole('heading', { level: 1, name: 'Notifications' })).toHaveFocus());
+  });
+
+  it('leaves a focus alone that is outside the page', async () => {
+    const second = later();
+    const { view, main } = await at('/hub/account/general', [FAILS, second.reply]);
+    await fireEvent.click(await main.findByRole('button', tryAgain));
+    const link = within(view.getByRole('navigation', { name: 'Account' })).getByRole('link', { name: 'Profile' });
+    link.focus();
+    second.answer(LOADS);
+    await main.findByRole('heading', pageHeading);
+    expect(link).toHaveFocus();
+  });
+
+  it('takes no focus where there was none', async () => {
+    const [first, second] = [later(), later()];
+    const { main } = await at('/hub/account/general', [first.reply, second.reply]);
+    first.answer(FAILS);
+    await main.findByRole('alert');
+    expect(document.body).toHaveFocus();
+    const again = prefs.load();
+    second.answer(LOADS);
+    await again;
+    await main.findByRole('heading', pageHeading);
+    expect(document.body).toHaveFocus();
+  });
+
+  it('says it anew on the next page, without taking the focus', async () => {
+    const { main } = await at('/hub/account/general', [FAILS]);
+    const alert = await main.findByRole('alert');
+    main.getByRole('button', tryAgain).focus();
+    page.url = new URL('http://localhost/hub/account/language');
+    expect(await main.findByRole('heading', { level: 1, name: 'Language & region' })).not.toHaveFocus();
+    expect(main.getByRole('alert')).not.toBe(alert);
+    // Profile does without them.
+    page.url = new URL('http://localhost/hub/account/profile');
+    expect(await main.findByRole('heading', pageHeading)).not.toHaveFocus();
+  });
+
+  it('leads to the sign-in, and from there back to the page, when the session has ended', async () => {
+    const gone = { status: 401, body: { error: 'unauthorized' } };
+    const { main } = await at('/hub/account/general', [FAILS, gone], {
+      more: { 'GET session': [{ body: SESSION }, gone] },
+    });
+    await fireEvent.click(await main.findByRole('button', tryAgain));
+    await vi.waitFor(() =>
+      expect(nav.goto).toHaveBeenCalledWith('/login?next=%2Fhub%2Faccount%2Fgeneral', { replace: true }),
+    );
+    expect(session.authed).toBe(false);
+  });
+
+  it('comes back by itself once the hub answers again, the focus from "Try again" to the heading', async () => {
+    const { view, main, loads } = await at('/hub/account/appearance', [FAILS, LOST, LOADS], {
+      more: { 'GET public/config': [{ body: CONFIG }, { body: CONFIG }] },
+    });
+    const button = await main.findByRole('button', tryAgain);
+    button.focus();
+    await fireEvent.click(button);
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    const now = within(message).getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(now).toHaveFocus());
+    expect(main.getByRole('alert')).toHaveTextContent(TITLE);
+    await fireEvent.click(now);
+    await vi.waitFor(() => expect(main.getByRole('heading', pageHeading)).toHaveFocus());
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    expect(loads()).toBe(3);
+  });
+
+  it('gives the focus to the heading too when the connection is lost while they load', async () => {
+    let lose = (): void => {};
+    const first = () => new Promise<never>((_, reject) => (lose = () => reject(new TypeError('Failed to fetch'))));
+    const { view, main } = await at('/hub/account/general', [first, LOADS], {
+      more: { 'GET public/config': [{ body: CONFIG }, { body: CONFIG }] },
+    });
+    main.getByRole('button', { name: 'A setting' }).focus();
+    lose();
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    const now = within(message).getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(now).toHaveFocus());
+    // The message has nothing to give the focus back to: the control is gone.
+    expect(await main.findByRole('alert')).toHaveTextContent(TITLE);
+    expect(now).toHaveFocus();
+    await fireEvent.click(now);
+    await vi.waitFor(() => expect(main.getByRole('heading', pageHeading)).toHaveFocus());
+  });
+
+  it('loads them on every page once the hub answers again', async () => {
+    const { loads } = await at('/hub/start', [LOST, LOADS], {
+      more: { 'GET public/config': [{ body: CONFIG }, { body: CONFIG }] },
+    });
+    await vi.waitFor(() => expect(prefs.loaded).toBe(true));
+    expect([prefs.remote, loads()]).toEqual([false, 1]);
+    await api('GET', 'public/config');
+    await started();
+    expect(loads()).toBe(2);
+  });
+
+  /** The browser alone says "offline" and "online" again: no request without an answer, `network` hears nothing. */
+  async function browserOffline(view: View) {
+    window.dispatchEvent(new Event('offline'));
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  }
+
+  it.each<[string, Routes[string], string, number]>([
+    ['are missing', [FAILS, LOADS], 'Europe/Berlin', 0],
+    ['are there, but the device has another time zone by now', [LOADS, LOADS], 'Asia/Tokyo', 1],
+  ])('loads them after an offline phase that only the browser reports when they %s', async (_, answers, zone, puts) => {
+    const { view, main, sent, loads } = await at('/hub/account/general', answers, {
+      more: { 'GET public/config': [{ body: CONFIG }, { body: CONFIG }] },
+    });
+    await vi.waitFor(() => expect(prefs.loaded).toBe(true));
+    moveTo(zone);
+    await browserOffline(view);
+    await vi.waitFor(() => expect([loads(), prefs.loading, prefs.remote]).toEqual([2, false, true]));
+    await prefs.settled();
+    expect(sent('settings', 'PUT')).toHaveLength(puts);
+    expect(await main.findByRole('heading', pageHeading)).toBeInTheDocument();
+  });
+
+  it('does not load them twice when their own answer is the one that brings the connection back', async () => {
+    const second = later();
+    const { view, main, loads } = await at('/hub/account/general', [FAILS, second.reply], {
+      more: { 'GET auth/passkeys': [LOST] },
+    });
+    await fireEvent.click(await main.findByRole('button', tryAgain));
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    second.answer(LOADS);
+    expect(await main.findByRole('heading', pageHeading)).toBeInTheDocument();
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    expect(loads()).toBe(2);
+  });
+
+  it('asks for loaded settings again after a lost connection only when the device has another time zone by now', async () => {
+    const loaded = { body: { version: 1, settings: { lang: 'en', mode: 'dark', time_zone: 'Europe/Berlin' } } };
+    const { sent, loads } = await at('/hub/start', [loaded, loaded], {
+      more: {
+        'GET public/config': Array.from({ length: 3 }, () => ({ body: CONFIG })),
+        'GET auth/passkeys': [LOST, LOST],
+      },
+    });
+    await started();
+    const lostAndBack = async () => {
+      await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+      await api('GET', 'public/config');
+    };
+    await lostAndBack();
+    expect(loads()).toBe(1);
+    moveTo('Asia/Tokyo');
+    await lostAndBack();
+    await vi.waitFor(() => expect(sent('settings', 'PUT')).toHaveLength(1));
+    expect(loads()).toBe(2);
+    expect(sent('settings', 'PUT')[0]!.body).toEqual({ version: 1, settings: { time_zone: 'Asia/Tokyo' } });
+  });
+
+  /** From here on time passes only as the test says. */
+  function stopClock() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    onTestFinished(() => {
+      // A frame that jsdom still owes: left on this clock, no other would ever come.
+      vi.runAllTimers();
+      vi.useRealTimers();
+    });
+  }
+  const every = (answer: Routes[string][number]) => Array.from({ length: 200 }, () => answer);
+
+  /** A page as the administration's: its list loads again with the connection, and only the newest request counts. */
+  function listPage() {
+    const list = { asked: 0, shown: 0 };
+    const load = async () => {
+      const own = ++list.asked;
+      await api('GET', 'users');
+      if (own === list.asked) list.shown = own;
+    };
+    const children = createRawSnippet(() => ({
+      render: () => '<h1 id="st-h1" tabindex="-1">Page heading</h1>',
+      setup: () => {
+        void load();
+        return network.onReturn(() => void load());
+      },
+    }));
+    // It takes longer than a request that the browser itself stops.
+    const answer = () => new Promise<{ body: unknown }>((ok) => setTimeout(() => ok({ body: { users: [] } }), 20));
+    return { list, children, more: { 'GET users': every(answer) } };
+  }
+
+  it('lets a page finish that loads again with the connection too when only the settings get no answer', async () => {
+    stopClock();
+    const { list, children, more } = listPage();
+    const { loads } = await at('/hub/admin/users', every(LOST), { children, more });
+    await vi.advanceTimersByTimeAsync(4_000);
+    // At the start, and at once with the connection; then the next answer brings it back again.
+    expect({ list, loads: loads() }).toEqual({ list: { asked: 3, shown: 3 }, loads: 2 });
+  });
+
+  it('does so too when they are there and the device has another time zone by now', async () => {
+    stopClock();
+    const { list, children, more } = listPage();
+    const { loads } = await at('/hub/admin/users', [LOADS, ...every(LOST)], {
+      children,
+      more: { ...more, 'GET public/config': [{ body: CONFIG }, { body: CONFIG }], 'GET auth/passkeys': [LOST] },
+    });
+    await started();
+    await vi.advanceTimersByTimeAsync(100);
+    expect({ list, loads: loads() }).toEqual({ list: { asked: 1, shown: 1 }, loads: 1 });
+    moveTo('Asia/Tokyo');
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    await api('GET', 'public/config');
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect({ list, loads: loads() }).toEqual({ list: { asked: 3, shown: 3 }, loads: 2 });
+  });
+
+  it.each<[string, (view: View) => unknown, number[]]>([
+    ['loads them once it is over', () => {}, [2, 3, 3]],
+    [
+      'not after "Try again", which does not wait',
+      (view) => fireEvent.click(view.getByRole('button', tryAgain)),
+      [3, 3, 3],
+    ],
+    [
+      'not without a connection by then, but with its return',
+      () => api('GET', 'auth/passkeys').catch(() => {}),
+      [2, 2, 3],
+    ],
+    ['not after a sign-out', () => forgetAccount(), [2, 2, 2]],
+    ['not once the layout is gone', (view) => view.unmount(), [2, 2, 2]],
+  ])('waits five seconds when the connection comes back again at once: %s', async (_, meanwhile, expected) => {
+    stopClock();
+    const { view, main, loads } = await at('/hub/account/general', [LOST, LOST, LOADS, LOADS], {
+      more: { 'GET public/config': every({ body: CONFIG }), 'GET auth/passkeys': [LOST, LOST] },
+    });
+    await main.findByRole('button', tryAgain);
+    const answered = async () => {
+      await api('GET', 'public/config');
+      await vi.advanceTimersByTimeAsync(0);
+      return loads();
+    };
+    // The first return has them load at once; they get no answer again, and the next answer is another return.
+    expect([await answered(), await answered()]).toEqual([2, 2]);
+    // A third one changes nothing.
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    expect(await answered()).toBe(2);
+    await vi.advanceTimersByTimeAsync(4_000);
+    await meanwhile(view);
+    const before = loads();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect([before, loads(), await answered()]).toEqual(expected);
+  });
+
+  it('waits five seconds between two of the browser’s offline phases too', async () => {
+    stopClock();
+    const { view, main, loads } = await at('/hub/account/general', [FAILS, FAILS, LOADS], {
+      more: { 'GET public/config': every({ body: CONFIG }) },
+    });
+    await main.findByRole('button', tryAgain);
+    await browserOffline(view);
+    expect(loads()).toBe(2);
+    await browserOffline(view);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(loads()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(loads()).toBe(3);
+  });
+
+  it('repeats a report of the time zone without an answer with the tab, not with each return that it brings about', async () => {
+    stopClock();
+    const { sent, loads } = await at('/hub/account/general', every(LOADS), {
+      more: { 'PUT settings': every(LOST), 'GET public/config': every({ body: CONFIG }), 'GET auth/passkeys': [LOST] },
+    });
+    await started();
+    moveTo('Asia/Tokyo');
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    const returns = async () => {
+      for (let i = 0; i < 3; i++) {
+        await api('GET', 'public/config');
+        await vi.advanceTimersByTimeAsync(6_000);
+      }
+      return [loads(), sent('settings', 'PUT').length];
+    };
+    expect(await returns()).toEqual([2, 1]);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await returns()).toEqual([3, 2]);
+  });
+
+  it('waits five seconds from the load, not from before a save that it let finish first', async () => {
+    stopClock();
+    const save = later();
+    const { loads } = await at('/hub/start', [LOADS, LOST, LOST], {
+      more: {
+        'PUT settings': [save.reply],
+        'GET public/config': every({ body: CONFIG }),
+        'GET auth/passkeys': [LOST],
+      },
+    });
+    await started();
+    prefs.set({ font_size: 'large' });
+    moveTo('Asia/Tokyo');
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    await api('GET', 'public/config');
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(loads()).toBe(1);
+    save.answer({ body: { version: 2, settings: { lang: 'en', mode: 'dark', font_size: 'large' } } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loads()).toBe(2);
+    // They got no answer, and the next one is another return.
+    await api('GET', 'public/config');
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(loads()).toBe(2);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(loads()).toBe(3);
+  });
+
+  it.each<[string, Routes[string][number], () => void, number]>([
+    ['once more when only they got no answer', LOST, forgetAccount, 3],
+    ['not once more when the hub answered with an error', FAILS, forgetAccount, 2],
+    ['not twice when the frame, which knows the account, does it', LOST, () => prefs.reset(), 3],
+  ])('loads them after a sign-in: %s', async (_, answer, forget, expected) => {
+    const next = later();
+    const { loads } = await at('/hub/account/general', [LOADS, answer, next.reply], {
+      more: { 'GET session': [{ body: SESSION }, { body: SESSION }] },
+    });
+    await started();
+    forget();
+    // The first answer after theirs is the account's: the connection is back before the frame knows it.
+    expect(await loadSession()).toBe('in');
+    expect(loads()).toBe(expected);
+    next.answer(LOADS);
+    await vi.waitFor(() => expect(prefs.loading).toBe(false));
+    expect(prefs.remote).toBe(expected === 3);
+  });
+
+  it('leads to the sign-in again when the session has ended by the time they load once more after it', async () => {
+    const gone = { status: 401, body: { error: 'unauthorized' } };
+    const { loads } = await at('/hub/account/general', [LOADS, LOST, gone], {
+      more: { 'GET session': [{ body: SESSION }, { body: SESSION }, gone] },
+    });
+    await started();
+    forgetAccount();
+    expect(await loadSession()).toBe('in');
+    nav.goto.mockClear();
+    await vi.waitFor(() => expect(loads()).toBe(3));
+    await vi.waitFor(() =>
+      expect(nav.goto).toHaveBeenCalledWith('/login?next=%2Fhub%2Faccount%2Fgeneral', { replace: true }),
+    );
+    expect(session.authed).toBe(false);
+  });
+
+  it('loads the next account’s although a request of the previous one hangs, whose late 401 changes nothing', async () => {
+    const NEXT = sessionOf({ id: '01K', email: 'jordan@example.com', name: 'Jordan Example' });
+    const old = later();
+    const { main, loads } = await at('/hub/account/general', [old.reply, FAILS, LOADS], {
+      more: { 'GET session': [{ body: SESSION }, ...Array.from({ length: 3 }, () => ({ body: NEXT }))] },
+    });
+    // Another tab signed in a different account.
+    await session.refreshUser();
+    const button = await main.findByRole('button', tryAgain);
+    old.answer({ status: 401, body: { error: 'unauthorized' } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect([session.user?.id, main.getByRole('button', tryAgain)]).toEqual(['01K', button]);
+    await fireEvent.click(button);
+    expect(await main.findByRole('heading', pageHeading)).toBeInTheDocument();
+    expect(loads()).toBe(3);
+    expect(nav.goto).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['at the start', false],
+    ['once more after its sign-in', true],
+  ])('leaves the next sign-in alone when what the account before asked for %s gets a 401', async (_, signedIn) => {
+    const [old, user] = [later(), later()];
+    const { sent } = await at('/hub/account/general', [...(signedIn ? [LOADS, LOST] : []), old.reply, FAILS], {
+      more: { 'GET session': [{ body: SESSION }, ...(signedIn ? [{ body: SESSION }] : []), user.reply] },
+    });
+    if (signedIn) {
+      await started();
+      forgetAccount();
+      expect(await loadSession()).toBe('in');
+    }
+    const asked = sent('session').length;
+    forgetAccount();
+    const signingIn = loadSession();
+    // Its settings did not load, the account is on its way.
+    await vi.waitFor(() => expect(sent('session')).toHaveLength(asked + 1));
+    old.answer({ status: 401, body: { error: 'unauthorized' } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    user.answer({ body: SESSION });
+    expect(await signingIn).toBe('in');
+    expect(sent('session')).toHaveLength(asked + 1);
+  });
+
+  it('says nothing of them on the phone’s list until they are there, and the rest as ever', async () => {
+    const me = { mfa_enabled: true, mfa_required: false, recovery_unused: 9, system_mail_configured: true };
+    const second = later();
+    const { main } = await at('/hub/account', [FAILS, second.reply], {
+      phone: true,
+      more: { 'GET auth/me': Array.from({ length: 3 }, () => ({ body: me })) },
+    });
+    const names = () => main.getAllByRole('link').map((a) => a.textContent.trim().replace(/\s+/g, ' '));
+    const without = ['Notifications', 'Log Last 90 days', 'Appearance', 'Language & region', 'General'];
+    await vi.waitFor(() => expect(names().slice(-6)).toEqual(['Security Multi-factor on', ...without]));
+    const again = prefs.load();
+    await Promise.resolve();
+    expect(names().slice(-6)).toEqual(['Security Multi-factor on', ...without]);
+    second.answer(LOADS);
+    await again;
+    await vi.waitFor(() =>
+      expect(names().slice(-5)).toEqual([
+        'Notifications Bell on',
+        'Log Last 90 days',
+        'Appearance Dark',
+        'Language & region English · Berlin',
+        'General Undo for 5 s',
+      ]),
+    );
+  });
+
+  it('stays the same across the breakpoint, in German too', async () => {
+    const de = { locale: 'de' } as const;
+    prefs.set({ lang: 'de' });
+    const { view, main } = await at('/hub/account/appearance', [FAILS]);
+    const alert = await main.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      `${m.settings_load_failed({}, de)} ${m.prof_load_failed_text({}, de)} ${m.prof_retry({}, de)}`,
+    );
+    expect(main.getByRole('heading', { level: 1, name: m.nav_appearance({}, de) })).toBeInTheDocument();
+    setPhone(true);
+    await vi.waitFor(() => expect(view.queryByRole('navigation')).toBeNull());
+    expect(main.getByRole('alert')).toBe(alert);
+    setPhone(false);
+    await vi.waitFor(() => expect(view.getByRole('navigation')).toBeInTheDocument());
+    expect(main.getByRole('alert')).toBe(alert);
   });
 });
 

@@ -1326,6 +1326,7 @@
   "nav_log_desc": "Was in Ihrem Konto passiert ist: Anmeldungen, Sicherheit, Profil und Einstellungen.",
   "settings_back_list": "Zurück: Konto",
   "settings_version": "{app} {v}",
+  "settings_load_failed": "Ihre Einstellungen konnten nicht geladen werden",
   "settings_doc_title": "{page} · Konto · {app}",
   "settings_doc_index": "Konto · {app}",
   "settings_sub_mfa_on": "Multi-Faktor an",
