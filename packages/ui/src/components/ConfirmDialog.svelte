@@ -54,9 +54,17 @@
   /** Whether Cancel, Escape, the backdrop and dragging close it: while the action runs `confirmCancel` would refuse. */
   const closes = () => cf.hasCancel && !ui.confirmBusy;
 
+  /** Cancels the question that is open now, and none that replaces it (`ui.ask()`) while the sheet goes down. */
+  function canceller() {
+    const asked = ui.confirm;
+    return () => {
+      if (ui.confirm === asked) confirmCancel();
+    };
+  }
+
   /** Cancel, Escape and the phone's backdrop: there the sheet glides down first. */
   function dismiss() {
-    if (closes()) closeSheet(isMobile ? dialog : null, scrim, ui.motion, confirmCancel);
+    if (closes()) closeSheet(isMobile ? dialog : null, scrim, ui.motion, canceller());
   }
 
   // Focus into the word field or onto the button; on close back to where it was. Without scrolling: the sheet still lies
@@ -111,7 +119,7 @@
     }}
     use:focustrap
     {@attach isMobile
-      ? dragSheet(() => (closes() ? { animations: ui.motion, scrim: scrim ?? null, close: confirmCancel } : null))
+      ? dragSheet(() => (closes() ? { animations: ui.motion, scrim: scrim ?? null, close: canceller() } : null))
       : dialogDrag(() => cf.hasCancel)}
     aria-labelledby="{uid}-t"
     aria-describedby="{uid}-d"

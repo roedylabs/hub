@@ -149,6 +149,7 @@ describe('confirmation', () => {
     afterEach(() => {
       ui.animations = true;
       ui.confirmBusy = false;
+      ui.confirm = null;
       if (!vi.isFakeTimers()) return;
       // A sheet still on its way would hold up the gestures of the next test.
       vi.runOnlyPendingTimers();
@@ -231,6 +232,25 @@ describe('confirmation', () => {
       still();
       expect(phone.confirmCancel).not.toHaveBeenCalled();
     });
+
+    it.each([...ways, ['a drag', (phone) => drag(phone, 200)] satisfies (typeof ways)[number]])(
+      'leaves a question that replaces its own while it goes down with %s, and comes back for it',
+      async (_, close) => {
+        vi.useFakeTimers();
+        const ask = (title: string) => ui.ask({ title, text: '', run: () => {} });
+        ask('Remove Jordan Hale?');
+        const phone = sheet({ confirmCancel: () => ui.confirmCancel() });
+        await close(phone);
+        ask('Remove Sam Rivera?');
+        vi.advanceTimersByTime(1000);
+        expect(ui.confirm?.title).toBe('Remove Sam Rivera?');
+        expect(phone.panel.style.translate).toBe('');
+        // That one cancels like the first.
+        await close(phone);
+        vi.advanceTimersByTime(1000);
+        expect(ui.confirm).toBeNull();
+      },
+    );
 
     it('cancels at once without animations', async () => {
       ui.animations = false;

@@ -271,7 +271,10 @@ export interface ConfirmDialogValues {
   onConfirmIn: (event: Event & { currentTarget: HTMLInputElement }) => void;
   confirmKey: (event: KeyboardEvent) => void;
   confirmOk: () => void;
-  /** Cancel and Escape; on the phone also the backdrop and dragging, and only once the sheet is down. */
+  /**
+   * Cancel and Escape; on the phone also the backdrop and dragging, and only once the sheet is down (not if `ui.ask()`
+   * has asked something else by then).
+   */
   confirmCancel: () => void;
   /**
    * Every press on the dialog and the layer around it. On the desktop that layer is the backdrop: there an app cancels
