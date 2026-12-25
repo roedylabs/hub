@@ -103,6 +103,12 @@ const TOPIC_ICONS = new Map<string, IconName>([
   ['users', 'userPlus'],
 ]);
 
+/**
+ * A modal dialog in the top layer, where one can lie over the open panel: the browser's own (`showModal()`), or one
+ * in an open popover.
+ */
+const ON_TOP = 'dialog:modal, [aria-modal="true"]:popover-open, :popover-open [aria-modal="true"]';
+
 export class RoedyNotificationBell extends HTMLElement {
   static readonly observedAttributes = ['theme', 'lang', 'align'];
 
@@ -323,8 +329,10 @@ export class RoedyNotificationBell extends HTMLElement {
    */
   #under(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false;
-    const dialog = target.closest('[aria-modal="true"]') ?? target.querySelector('[aria-modal="true"]');
-    return !!dialog && !dialog.contains(this) && (!this.#popover || !!dialog.closest('[popover]'));
+    const modal = this.#popover ? ON_TOP : '[aria-modal="true"]';
+    return [target.closest(modal), ...target.querySelectorAll(modal)].some(
+      (dialog) => dialog && !dialog.contains(this),
+    );
   }
 
   /** Closes the panel like Escape: the focus back to what opened it, or to the button. */

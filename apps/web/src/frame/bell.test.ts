@@ -496,26 +496,60 @@ describe('<roedy-notification-bell>', () => {
     });
 
     describe('with popovers', () => {
-      // jsdom has none; there the panel lies in the top layer.
-      const proto = HTMLElement.prototype;
-      beforeEach(() => void Object.assign(proto, { showPopover: vi.fn(), hidePopover: vi.fn() }));
+      // jsdom has none, and no `showModal()` either; it knows their states only as selectors that match nothing. Here
+      // `data-open` stands for them.
+      const states = (selector: string) => selector.replaceAll(/:modal|:popover-open/g, '[data-open]');
+      const popovers = {
+        showPopover: vi.fn(),
+        hidePopover: vi.fn(),
+        closest(this: Element, selector: string) {
+          return Element.prototype.closest.call(this, states(selector));
+        },
+        querySelectorAll(this: Element, selector: string) {
+          return Element.prototype.querySelectorAll.call(this, states(selector));
+        },
+      };
+      beforeEach(() => void Object.assign(HTMLElement.prototype, popovers));
       afterEach(() => {
-        for (const name of ['showPopover', 'hidePopover']) Reflect.deleteProperty(proto, name);
+        for (const name of Object.keys(popovers)) Reflect.deleteProperty(HTMLElement.prototype, name);
       });
 
+      /** Adds `html` to the page: a dialog, on its ground or as its own. */
+      function add(html: string): HTMLElement {
+        document.body.insertAdjacentHTML('beforeend', html);
+        return document.body.lastElementChild as HTMLElement;
+      }
+      const CLOSED = '<div popover="manual"><div aria-modal="true"></div></div>';
+      const OPEN = '<div popover="manual" data-open><div aria-modal="true"><button></button></div></div>';
+
       it.each([
-        ['closes for one that would lie under it', false],
-        ['stays open under one in the top layer as well', true],
-      ])('%s', async (_, popover) => {
+        ['stays open under one in an open popover', OPEN, true],
+        ['stays open under one of the browser’s own', '<dialog open data-open><button></button></dialog>', true],
+        ['closes for one that would lie under it', '<div><div aria-modal="true"><button></button></div></div>', false],
+        ['closes for one that is not modal', '<dialog open><button></button></dialog>', false],
+      ])('%s', async (_, html, open) => {
         const { bell } = await onRow();
-        const ground = document.body.appendChild(document.createElement('div'));
-        if (popover) ground.setAttribute('popover', 'manual');
-        const dialog = ground.appendChild(document.createElement('div'));
-        dialog.setAttribute('aria-modal', 'true');
-        dialog.appendChild(document.createElement('button')).focus();
-        expect(bell.open).toBe(popover);
+        const ground = add(html);
+        ground.querySelector('button')!.focus();
+        expect(bell.open).toBe(open);
         press(ground);
-        expect(bell.open).toBe(popover);
+        expect(bell.open).toBe(open);
+      });
+
+      it('is not kept by one that waits closed in the page: it shows what comes, and a click outside closes it', async () => {
+        const { bell, row } = await onRow({ status: 200, body: { ...LIST, unread: 3 } });
+        add(CLOSED);
+        // Nothing has the focus: the panel looks for a dialog in the whole page.
+        row.blur();
+        count(3);
+        await settle();
+        expect(shadow(bell).querySelector('.pill')!.textContent).toBe('3 new');
+        const over = add(OPEN);
+        press(document.body);
+        expect(bell.open).toBe(true);
+        over.remove();
+        press(document.body);
+        expect(bell.open).toBe(false);
       });
     });
   });

@@ -624,10 +624,11 @@ cannot be reached, a retry.
   title; not a menu, since each row has two actions). Opening it moves
   focus into it; ↑/↓ move between the notifications; Escape closes it and
   puts focus back on the button; Tab out of it or a click outside closes
-  it, as does "All notifications" on its way to the page. Under a modal
-  dialog that the page shows over it in the top layer ("No connection":
-  `aria-modal="true"` in an open popover) it stays open; the page then puts
-  the focus back on what had it, the bell's `shadowRoot.activeElement`. As a
+  it, as does "All notifications" on its way to the page. It stays open under
+  a modal dialog that the page shows over it in the top layer: after one
+  opened with `showModal()` the browser puts the focus back by itself; after
+  one in an open popover (`aria-modal="true"`, like "No connection") the page
+  puts it back on what had it, the bell's `shadowRoot.activeElement`. As a
   sheet it follows the finger down and closes past 30 % of its height or when
   flicked, springs back otherwise, and a list scrolled down scrolls first;
   Escape and a tap on the scrim let it glide down (380 ms, taking no taps or
