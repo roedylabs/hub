@@ -31,6 +31,15 @@ const ME: ProfileAnswer = {
 const OPEN = { email: 'new@example.com', expires_at: '2026-10-27T10:00:00Z' };
 /** The new address kept without a link, as there was no system mail. */
 const KEPT = { email: 'new@example.com', expires_at: null };
+/** The copy of the data that is ready to download. */
+const COPY = {
+  state: 'ready',
+  requested_at: '2026-10-26T11:58:00.000Z',
+  ready_at: '2026-10-26T11:58:02.000Z',
+  expires_at: '2026-11-02T11:58:02.000Z',
+  file: 'roedy-hub-alex-example.zip',
+  size: 2_400_000,
+};
 const APPS = [
   { id: 't1', name: 'iPhone', created_at: '2026-09-01T10:00:00Z', last_used_at: '2026-10-20T10:00:00Z' },
   { id: 't2', name: 'Laptop', created_at: '2026-09-02T10:00:00Z', last_used_at: null },
@@ -51,6 +60,7 @@ function open(me: ProfileAnswer | null, api: ApiRoutes = {}): View {
       'GET auth/me': [me ? { body: me } : { status: 500, body: {} }],
       'GET auth/totp/devices': [{ body: { devices: APPS, recovery: { unused: 2 } } }],
       'GET auth/sessions': [{ body: { sessions: [{}] } }],
+      'GET auth/me/export': [{ body: { export: null } }],
       ...api,
     },
   });
@@ -59,6 +69,13 @@ function open(me: ProfileAnswer | null, api: ApiRoutes = {}): View {
 async function ready(me: ProfileAnswer | null = ME, api: ApiRoutes = {}): Promise<View> {
   const view = open(me, api);
   await view.findByRole('button', { name: 'Edit display name' });
+  return view;
+}
+
+/** The page once the card "Your data" shows `text`, after this answer about the copy. */
+async function data(answer: NonNullable<ApiRoutes[string]>[number], text: string): Promise<View> {
+  const view = await ready(ME, { 'GET auth/me/export': [answer] });
+  await view.findByText(text);
   return view;
 }
 
@@ -138,6 +155,16 @@ const STATES: Case[] = [
     },
   ],
   ['only administrator', () => ready({ ...ME, sole_admin: true })],
+  [
+    'copy of the data being prepared',
+    () => data({ body: { export: { state: 'preparing', requested_at: COPY.requested_at } } }, 'Being prepared'),
+  ],
+  ['copy of the data ready', () => data({ body: { export: COPY } }, 'Ready')],
+  ['state of the copy loading', () => data(() => new Promise<never>(() => {}), 'Loading data …')],
+  [
+    'state of the copy not loaded',
+    () => data({ status: 500, body: { error: 'internal' } }, 'Couldn’t load the status of your copy'),
+  ],
 ];
 
 describe('accessibility (axe)', () => {
