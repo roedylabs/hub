@@ -17,17 +17,19 @@
 
   A selection shows its bar at the bottom (`SettingsSelectionBar`): Change
   role (a list above the bar: arrows move, Escape closes, a click elsewhere
-  too), App access, Suspend or Reactivate, Remove; Escape clears it. Invite,
-  its result (each address not sent by email with "Copy link") and the
-  selection's app access are form dialogs (`SettingsFormDialog` through
-  `ui.pageDialog`); each app's access is a menu, the last of more than two
-  opening upwards. When the connection returns (`network.onReturn`) the page
-  loads again. Flow and values in `#lib/users.svelte.ts`.
+  too; it stays open under "No connection"), App access, Suspend or
+  Reactivate, Remove; Escape clears it. Invite, its result (each address not
+  sent by email with "Copy link") and the selection's app access are form
+  dialogs (`SettingsFormDialog` through `ui.pageDialog`); each app's access is
+  a menu, the last of more than two opening upwards. When the connection
+  returns (`network.onReturn`) the page loads again. Flow and values in
+  `#lib/users.svelte.ts`.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import {
+    closeBeside,
     Icon,
     network,
     radiogroup,
@@ -183,22 +185,6 @@
       (list.querySelector<HTMLElement>('[aria-selected="true"]') ?? options[0])?.focus();
     }, 0);
     return () => clearTimeout(timer);
-  });
-
-  // A click elsewhere closes it, and so does the focus going elsewhere (Tab, Shift+Tab: Escape would no longer reach
-  // the list, and the bar leaves Escape to it); its own button toggles it. The window losing the focus does not.
-  $effect(() => {
-    if (!sel?.rolesOpen) return;
-    const away = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest('#ad-roles, #ad-sel-role')) return;
-      p.closeRoles();
-    };
-    document.addEventListener('pointerdown', away, true);
-    document.addEventListener('focusin', away, true);
-    return () => {
-      document.removeEventListener('pointerdown', away, true);
-      document.removeEventListener('focusin', away, true);
-    };
   });
 
   function pickRole(role: RoleCard) {
@@ -697,7 +683,17 @@
 
 {#snippet rolesList()}
   {#if sel}
-    <div bind:this={roles} id="ad-roles" role="listbox" aria-label={sel.rolesTitle} tabindex="-1" onkeydown={rolesKey}>
+    <!-- The focus going elsewhere (Tab, Shift+Tab) closes the list, too: Escape would no longer reach it, and the bar
+         leaves Escape to it. Its own button toggles it; the window losing the focus leaves it open. -->
+    <div
+      bind:this={roles}
+      id="ad-roles"
+      role="listbox"
+      aria-label={sel.rolesTitle}
+      tabindex="-1"
+      onkeydown={rolesKey}
+      {@attach closeBeside(() => p.closeRoles(), roleButton)}
+    >
       <span class="rtitle" aria-hidden="true">{sel.rolesTitle}</span>
       {#each sel.roles as o, i (o.role)}
         <button

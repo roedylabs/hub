@@ -4,7 +4,8 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
-import { network, ui } from '@roedy/ui';
+import { network, Reconnect, ui } from '@roedy/ui';
+import NoConnection from '#lib/components/auth/NoConnection.svelte';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { pairedApp, pendingApp } from '#lib/test/apps.ts';
 import { renderSignedIn, resetSignedIn, setPhone, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
@@ -218,7 +219,7 @@ describe('Administration › Users', () => {
     expect(toggle).toHaveFocus();
     // A click elsewhere closes it too.
     await fireEvent.click(toggle);
-    await fireEvent.pointerDown(view.getByRole('heading', { level: 1 }));
+    await fireEvent.click(view.getByRole('heading', { level: 1 }));
     expect(view.queryByRole('listbox')).toBeNull();
     await fireEvent.click(toggle);
     await fireEvent.click(within(view.getByRole('listbox')).getAllByRole('option')[1] as HTMLElement);
@@ -247,6 +248,55 @@ describe('Administration › Users', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await fireEvent.keyDown(bar, { key: 'Escape' });
     expect(view.queryByRole('toolbar')).toBeNull();
+  });
+
+  it('closes the list of roles with a click elsewhere, which still does what it is for', async () => {
+    const view = renderPage();
+    await view.findByText('Alice Brown');
+    await fireEvent.click(view.getByRole('checkbox', { name: 'Select Alice Brown' }));
+    const toggle = view.getByRole('button', { name: 'Change role' });
+    await fireEvent.click(toggle);
+    const box = view.getByRole('checkbox', { name: 'Select Sophie Taylor' });
+    // The press takes the focus along: the list goes with the click only.
+    await fireEvent.mouseDown(box);
+    box.focus();
+    await tick();
+    expect(view.getByRole('listbox')).toBeInTheDocument();
+    await fireEvent.mouseUp(box);
+    await fireEvent.click(box);
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(box).toHaveAttribute('aria-checked', 'true');
+    // Its own button closes it and does not open it again.
+    await fireEvent.click(toggle);
+    expect(view.getByRole('listbox')).toBeInTheDocument();
+    await fireEvent.mouseDown(toggle);
+    toggle.focus();
+    await fireEvent.click(toggle);
+    expect(view.queryByRole('listbox')).toBeNull();
+  });
+
+  it('leaves the list of roles open under "No connection", which gives the focus back to it', async () => {
+    const view = renderPage();
+    await view.findByText('Alice Brown');
+    await fireEvent.click(view.getByRole('checkbox', { name: 'Select Alice Brown' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Change role' }));
+    const roles = view.getByRole('listbox');
+    const chosen = within(roles).getByRole('option', { selected: true });
+    await vi.waitFor(() => expect(chosen).toHaveFocus());
+    const lost = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
+    const message = lost.getByRole('alertdialog', { name: 'No connection' });
+    const retry = within(message).getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(retry).toHaveFocus());
+    for (const target of [message.parentElement!, retry]) {
+      await fireEvent.pointerDown(target);
+      await fireEvent.mouseDown(target);
+      await fireEvent.click(target);
+    }
+    expect(roles).toBeInTheDocument();
+    lost.unmount();
+    await tick();
+    expect(roles).toBeInTheDocument();
+    expect(chosen).toHaveFocus();
   });
 
   it('suspends and removes the selection after the confirmation, which waits for the server', async () => {

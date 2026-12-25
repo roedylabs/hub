@@ -1,5 +1,6 @@
+import { render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_PREFS } from '@roedy/ui';
+import { DEFAULT_PREFS, Reconnect } from '@roedy/ui';
 import { pointer, violations } from '@roedy/ui/testing';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
@@ -7,6 +8,7 @@ import { BELL_CSS } from './bell-styles.ts';
 import { BELL_MESSAGES } from './messages.ts';
 import { icon } from './icons.ts';
 import { PREFS_KEY, setTimeFormat } from './time.ts';
+import NoConnection from '#lib/components/auth/NoConnection.svelte';
 import { NOTIFICATIONS_PATH } from '#lib/routes.ts';
 import { writeSharedPrefs } from '#lib/shared-prefs.ts';
 
@@ -420,6 +422,102 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.open).toBe(true);
     toggle(bell).click();
     expect(bell.open).toBe(false);
+  });
+
+  describe('under a dialog that comes over it', () => {
+    const press = (target: Element) =>
+      target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+    const count = (unread: number) => {
+      for (const listener of live.listeners) listener(unread);
+    };
+
+    /** The panel open, with the focus on the notification `N2`. */
+    async function onRow(...later: Reply[]) {
+      mockHub([{ status: 200, body: LIST }, ...later]);
+      const bell = await mount();
+      toggle(bell).click();
+      const row = rows(bell)[1]!.querySelector<HTMLElement>('.open')!;
+      row.focus();
+      return { bell, row };
+    }
+
+    /** "No connection" over the page, once it has the focus. */
+    async function noConnection() {
+      const view = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
+      const message = view.getByRole('alertdialog', { name: 'No connection' });
+      const retry = within(message).getByRole('button', { name: 'Try now' });
+      await vi.waitFor(() => expect(document.activeElement).toBe(retry));
+      return { retry, ground: message.parentElement!, answered: () => view.unmount() };
+    }
+
+    it('stays open under "No connection", also when that is pressed, and gets the focus back', async () => {
+      const { bell, row } = await onRow();
+      const { retry, ground, answered } = await noConnection();
+      expect(bell.open).toBe(true);
+      for (const target of [ground, retry]) press(target);
+      expect(bell.open).toBe(true);
+      answered();
+      expect(focused(bell)).toBe(row);
+      // And closes like before.
+      press(document.body);
+      expect(bell.open).toBe(false);
+    });
+
+    it('shows what came meanwhile once the focus is back, and keeps it on its notification', async () => {
+      const newer = { ...LIST.notifications[0], id: 'N4', title: 'Reminder', created_at: minutesAgo(0) };
+      const { bell, row } = await onRow({
+        status: 200,
+        body: { ...LIST, notifications: [newer, ...LIST.notifications], unread: 3 },
+      });
+      const { answered } = await noConnection();
+      // The hub answers the bell before the message has asked it again.
+      count(3);
+      await settle();
+      expect(toggle(bell).getAttribute('aria-label')).toBe('Notifications, 3 unread');
+      expect(row.isConnected).toBe(true);
+      answered();
+      expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N4', 'N3', 'N2', 'N1']);
+      expect(focused(bell)?.dataset.key).toBe('open:N2');
+      expect(shadow(bell).querySelector('.pill')!.textContent).toBe('3 new');
+    });
+
+    it('keeps the focus in the panel when nothing is left to mark as read meanwhile', async () => {
+      const { bell } = await onRow({
+        status: 200,
+        body: { ...LIST, notifications: LIST.notifications.map((n) => ({ ...n, read: true })), unread: 0 },
+      });
+      shadow(bell).querySelector<HTMLElement>('.mark-all')!.focus();
+      const { answered } = await noConnection();
+      count(0);
+      await settle();
+      answered();
+      expect(shadow(bell).querySelector('.mark-all')).toBeDisabled();
+      expect(focused(bell)).toBe(panel(bell));
+    });
+
+    describe('with popovers', () => {
+      // jsdom has none; there the panel lies in the top layer.
+      const proto = HTMLElement.prototype;
+      beforeEach(() => void Object.assign(proto, { showPopover: vi.fn(), hidePopover: vi.fn() }));
+      afterEach(() => {
+        for (const name of ['showPopover', 'hidePopover']) Reflect.deleteProperty(proto, name);
+      });
+
+      it.each([
+        ['closes for one that would lie under it', false],
+        ['stays open under one in the top layer as well', true],
+      ])('%s', async (_, popover) => {
+        const { bell } = await onRow();
+        const ground = document.body.appendChild(document.createElement('div'));
+        if (popover) ground.setAttribute('popover', 'manual');
+        const dialog = ground.appendChild(document.createElement('div'));
+        dialog.setAttribute('aria-modal', 'true');
+        dialog.appendChild(document.createElement('button')).focus();
+        expect(bell.open).toBe(popover);
+        press(ground);
+        expect(bell.open).toBe(popover);
+      });
+    });
   });
 
   it('a failed "read" leaves the notification unread', async () => {

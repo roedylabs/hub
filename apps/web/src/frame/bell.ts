@@ -36,7 +36,9 @@
  * Accessibility: a non-modal dialog (`role="dialog"`, not a menu, since
  * every row has two actions) labelled by its title; the button says how
  * many are unread. Escape closes it and returns focus to the button, Tab
- * out of it or a click outside closes it; ↑/↓ move between the rows.
+ * out of it or a click outside closes it; ↑/↓ move between the rows. Under
+ * a modal dialog that comes over it ("No connection") it stays open as it
+ * is, and shows what is new once it has the focus back.
  *
  * Plain DOM in a shadow root without dependencies at runtime, like the app
  * switcher (the gestures come from `@roedy/ui/swipe`, plain DOM as well): a
@@ -123,6 +125,8 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #need: NotificationsNeed = { shown: () => this.#open };
   /** The pointer is down on the button. */
   #pressing = false;
+  /** The panel's content changed while a dialog over it had the focus: shown once the focus is back (`#redraw`). */
+  #late = false;
   /** What opened the panel through `show(opener)`: Escape returns the focus there instead of to the button. */
   #opener: HTMLElement | null = null;
   #leave: (() => void) | null = null;
@@ -208,7 +212,10 @@ export class RoedyNotificationBell extends HTMLElement {
       const to = event.relatedTarget;
       if (!this.#open || !(to instanceof Node) || this.#pop.contains(to)) return;
       // Tab out of the panel, also back to the button, closes it.
-      if (to === this.#toggle ? !this.#pressing : !this.contains(to)) this.close();
+      if (to === this.#toggle ? !this.#pressing : !this.contains(to) && !this.#under(to)) this.close();
+    });
+    this.#pop.addEventListener('focusin', () => {
+      if (this.#late) this.#redraw();
     });
   }
 
@@ -247,10 +254,7 @@ export class RoedyNotificationBell extends HTMLElement {
   attributeChangedCallback() {
     this.#applyTheme();
     this.#label();
-    if (this.#open) {
-      this.#render('keep');
-      this.#place();
-    }
+    if (this.#open) this.#redraw();
   }
 
   /** Fetches the newest notifications again (a call during a fetch fetches once more after it). */
@@ -261,7 +265,7 @@ export class RoedyNotificationBell extends HTMLElement {
   /** Closes the panel; focus stays where it is (Escape returns it to the button itself). */
   close() {
     if (!this.#open) return;
-    this.#open = false;
+    this.#open = this.#late = false;
     for (const layer of [this.#pop, this.#scrim]) {
       if (this.#popover) {
         if (layer.matches(':popover-open')) layer.hidePopover();
@@ -309,8 +313,19 @@ export class RoedyNotificationBell extends HTMLElement {
   }
 
   readonly #onOutside = (event: Event) => {
-    if (!event.composedPath().includes(this)) this.close();
+    if (!event.composedPath().includes(this) && !this.#under(event.target)) this.close();
   };
+
+  /**
+   * Whether `target` lies in a modal dialog over the panel, or on the ground around it: the focus or a press there does
+   * not close the panel (as `beside` of `@roedy/ui`, which the frame does not load). The panel is in the top layer; it
+   * would cover a dialog that is not, so it closes for that.
+   */
+  #under(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    const dialog = target.closest('[aria-modal="true"]') ?? target.querySelector('[aria-modal="true"]');
+    return !!dialog && !dialog.contains(this) && (!this.#popover || !!dialog.closest('[popover]'));
+  }
 
   /** Closes the panel like Escape: the focus back to what opened it, or to the button. */
   readonly #dismiss = () => {
@@ -346,12 +361,7 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #onChange = ({ list, count, fresh }: NotificationsChange) => {
     if (fresh) this.#announce(fresh);
     this.#label();
-    if (this.#open) {
-      if (list) {
-        this.#render('keep');
-        this.#place();
-      } else this.#update();
-    }
+    if (this.#open) this.#redraw(list);
     if (count) {
       this.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { unread: notifications.unread } }));
     }
@@ -390,15 +400,28 @@ export class RoedyNotificationBell extends HTMLElement {
     else if (fresh.length > 1) this.#live.textContent = fill(t.announceMany, { count: fresh.length });
   }
 
-  /** The panel's control with this `data-key`. */
+  /** The panel's control with this `data-key`, if it can have the focus. */
   #byKey(key: string): HTMLElement | undefined {
-    return [...this.#pop.querySelectorAll<HTMLElement>('[data-key]:not([hidden])')].find(
+    return [...this.#pop.querySelectorAll<HTMLElement>('[data-key]:not([hidden], :disabled)')].find(
       (el) => el.dataset.key === key,
     );
   }
 
   #openItems(): HTMLElement[] {
     return [...this.#pop.querySelectorAll<HTMLElement>('.open')];
+  }
+
+  /**
+   * The open panel's content changed: built anew in its place, or without a new `list` only what `#update` changes.
+   * Under a dialog that has the focus the panel waits as it is: what is to get the focus back must not go meanwhile.
+   */
+  #redraw(list = true) {
+    this.#late = this.#under(this.ownerDocument.activeElement);
+    if (this.#late) return;
+    if (list) {
+      this.#render('keep');
+      this.#place();
+    } else this.#update();
   }
 
   /** The number in the head, and the rows that turned read, where they are. */
