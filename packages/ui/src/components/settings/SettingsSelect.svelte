@@ -15,7 +15,7 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { beside } from '../../beside.ts';
+  import { closeBeside } from '../../beside.ts';
   import Icon from '../Icon.svelte';
 
   interface Option {
@@ -55,7 +55,6 @@
   }: Props = $props();
 
   let open = $state(false);
-  let root = $state<HTMLElement | undefined>();
   let button = $state<HTMLButtonElement | undefined>();
   let list = $state<HTMLElement | undefined>();
   const current = $derived(options.find((o) => o.value === value) ?? options[0]);
@@ -96,25 +95,6 @@
     button?.focus();
   }
 
-  /** A click, the context menu or the focus beside the menu closes its list. */
-  function leave(event: Event) {
-    if (beside(root, event.target)) open = false;
-  }
-
-  /**
-   * While a press moves the focus: that alone does not close the list, only what the press comes to, its click or the
-   * context menu. An open list at the end of the page makes it longer, so closing sooner would move the page under the
-   * pointer, and the click would miss its control or reach another one.
-   */
-  let pressing = false;
-
-  function press() {
-    pressing = true;
-    // The focus moves right with the press. Its release is nothing to wait for: the page may never hear of it (a drag,
-    // the context menu).
-    setTimeout(() => (pressing = false));
-  }
-
   function keydown(event: KeyboardEvent) {
     if (!open) return;
     const all = items();
@@ -138,17 +118,8 @@
   }
 </script>
 
-<svelte:document
-  onmousedowncapture={press}
-  onclickcapture={leave}
-  oncontextmenucapture={leave}
-  onfocusin={(event: FocusEvent) => {
-    if (!pressing) leave(event);
-  }}
-/>
-
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={root} class="pick" class:wide class:up onkeydown={keydown}>
+<div class="pick" class:wide class:up onkeydown={keydown} {@attach closeBeside(() => (open = false))}>
   <button
     bind:this={button}
     id="{id}-b"

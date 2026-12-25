@@ -1,11 +1,10 @@
 <!--
   Picker list: on mobile it fills the sheet (values `pick`, built like the
   shell's `mkSel`); on desktop the pages show the same list as a popover.
-  Used for changing a user's role, and for country and time zone in language
-  and region settings. Keyboard as in the listbox pattern of the WAI-ARIA
-  Authoring Practices: one tab stop on the chosen option (or the first),
-  ↑/↓ move the focus, Home and End jump to the ends; Enter and Space choose.
-  In a sheet its × lets the sheet glide down before it closes (`sheetClose`).
+  Keyboard as in the listbox pattern of the WAI-ARIA Authoring Practices: one
+  tab stop on the chosen option (or the first), ↑/↓ move the focus, Home and
+  End jump to the ends; Enter and Space choose. In a sheet its × lets the
+  sheet glide down before it closes (`sheetClose`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/PickerList.svelte`).
 -->

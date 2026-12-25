@@ -62,6 +62,7 @@ export * from './actions/tooltip.ts';
 export * from './ago.ts';
 export * from './api.ts';
 export * from './app-worker.ts';
+export * from './beside.ts';
 export * from './bytes.ts';
 export * from './color.ts';
 export * from './date.ts';

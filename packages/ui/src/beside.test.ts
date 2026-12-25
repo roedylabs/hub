@@ -1,8 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { beside } from './beside.ts';
+import { fireEvent } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beside, closeBeside } from './beside.ts';
+
+const find = (id: string) => document.getElementById(id)!;
+afterEach(() => (document.body.innerHTML = ''));
 
 describe('beside', () => {
-  const find = (id: string) => document.getElementById(id)!;
   beforeEach(() => {
     document.body.innerHTML = `
       <main id="page"><div id="popup"><button id="inside"></button></div><button id="next"></button></main>
@@ -13,7 +16,6 @@ describe('beside', () => {
         </div>
       </div>`;
   });
-  afterEach(() => (document.body.innerHTML = ''));
 
   it('is everything on the page outside the popup', () => {
     for (const id of ['next', 'page']) expect(beside(find('popup'), find(id))).toBe(true);
@@ -29,5 +31,47 @@ describe('beside', () => {
   it('is not where the focus goes nowhere, nor without a popup', () => {
     for (const target of [null, document, window]) expect(beside(find('popup'), target)).toBe(false);
     for (const root of [null, undefined]) expect(beside(root, find('next'))).toBe(false);
+  });
+});
+
+// What closes a popup with its toggle in one element: `SettingsSelect.test.ts`.
+describe('closeBeside', () => {
+  const close = vi.fn();
+  let off: (() => void) | void;
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <div id="popup"><button id="option"></button></div>
+      <button id="toggle"><span id="label"></span></button><button id="next"></button>`;
+    close.mockClear();
+    off = closeBeside(close, () => find('toggle'))(find('popup'));
+  });
+  afterEach(() => off?.());
+
+  it('takes a toggle elsewhere in the page as part of the popup', async () => {
+    find('toggle').focus();
+    await fireEvent.click(find('label'));
+    await fireEvent.contextMenu(find('toggle'));
+    expect(close).not.toHaveBeenCalled();
+    find('next').focus();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes with a click beside both, which still arrives', async () => {
+    const clicked = vi.fn();
+    find('next').addEventListener('click', clicked);
+    await fireEvent.mouseDown(find('next'));
+    find('next').focus();
+    expect(close).not.toHaveBeenCalled();
+    await fireEvent.click(find('next'));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+
+  it('listens no more once the popup is gone', async () => {
+    off?.();
+    find('next').focus();
+    await fireEvent.click(find('next'));
+    await fireEvent.contextMenu(find('next'));
+    expect(close).not.toHaveBeenCalled();
   });
 });
