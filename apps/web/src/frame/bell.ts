@@ -230,7 +230,7 @@ export class RoedyNotificationBell extends HTMLElement {
       if (to === this.#toggle ? !this.#pressing : !this.contains(to) && !this.#under(to)) this.close();
     });
     this.#pop.addEventListener('focusin', () => {
-      if (this.#late) this.#redraw();
+      if (this.#late) this.#redraw(true);
     });
   }
 
@@ -269,7 +269,7 @@ export class RoedyNotificationBell extends HTMLElement {
   attributeChangedCallback() {
     this.#applyTheme();
     this.#label();
-    if (this.#open) this.#redraw();
+    if (this.#open) this.#redraw(true);
   }
 
   /** Fetches the newest notifications again (a call during a fetch fetches once more after it). */
@@ -378,7 +378,7 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #onChange = ({ list, count, fresh }: NotificationsChange) => {
     if (fresh) this.#announce(fresh);
     this.#label();
-    if (this.#open) this.#redraw(list);
+    if (this.#open) this.#redraw(!!list);
     if (count) {
       this.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { unread: notifications.unread } }));
     }
@@ -432,7 +432,7 @@ export class RoedyNotificationBell extends HTMLElement {
    * The open panel's content changed: built anew in its place, or without a new `list` only what `#update` changes.
    * Under a dialog that has the focus the panel waits as it is: what is to get the focus back must not go meanwhile.
    */
-  #redraw(list = true) {
+  #redraw(list: boolean) {
     this.#late = this.#under(this.ownerDocument.activeElement);
     if (this.#late) return;
     if (list) {

@@ -770,6 +770,18 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.open).toBe(false);
   });
 
+  it('marks the rows as read where they are, without building the list anew', async () => {
+    mockHub([{ status: 200, body: LIST }], { [`POST ${READ_URL}`]: { status: 200, body: { unread: 0 } } });
+    const bell = await mount();
+    toggle(bell).click();
+    const before = rows(bell);
+    expect(before.filter((row) => row.matches('.unread'))).toHaveLength(2);
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    await flush();
+    expect(rows(bell).filter((row) => row.matches('.unread'))).toHaveLength(0);
+    expect(rows(bell).map((row, i) => row === before[i])).toEqual([true, true, true]);
+  });
+
   it('marks all as read and removes a row, keeping focus in the list', async () => {
     const calls = mockHub([{ status: 200, body: LIST }], {
       [`POST ${READ_URL}`]: { status: 200, body: { unread: 0 } },
