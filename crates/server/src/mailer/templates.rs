@@ -131,7 +131,7 @@ impl Context<'_> {
         format!("{}{path}", self.public_url.origin().ascii_serialization())
     }
 
-    /// Date and time in the recipient's formats: "5 November 2026 at 09:26".
+    /// Date and time in the recipient's formats: "November 5, 2026 at 09:26".
     fn date_at_time(&self, at: Timestamp) -> String {
         tf(
             self.lang(),
@@ -568,14 +568,14 @@ pub struct SecurityMfaReset<'a> {
 /// Values of `security_token`.
 struct TokenView<'a> {
     token_name: &'a str,
-    /// "22 January 2027 at 14:57".
+    /// "January 22, 2027 at 14:57".
     until: String,
 }
 
 /// Values of `security_mfa_reset`.
 struct MfaResetView {
     by: String,
-    /// "5 November 2026 at 09:26".
+    /// "November 5, 2026 at 09:26".
     when: String,
 }
 
@@ -796,7 +796,7 @@ struct ExportReadyView<'a> {
     file: &'a str,
     /// "2.4 MB".
     size: String,
-    /// "31 October 2026 at 14:57".
+    /// "October 31, 2026 at 14:57".
     until: String,
     /// Account › Profile, where the download is.
     link: String,
@@ -1232,7 +1232,7 @@ pub(super) mod tests {
             theme,
             format: &format,
             public_url: &public_url,
-            // 24 October 2026, 18:00 in Berlin; "Today" is the 24th.
+            // October 24, 2026, 18:00 in Berlin; "Today" is the 24th.
             now: at("2026-10-24T16:00:00Z"),
         })
     }
@@ -2118,7 +2118,7 @@ pub(super) mod tests {
         let mail = invite().render(&ctx).unwrap();
         assert!(
             mail.text
-                .contains("The link is valid until 30 October 2026."),
+                .contains("The link is valid until October 30, 2026."),
             "{}",
             mail.text
         );

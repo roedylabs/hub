@@ -126,7 +126,7 @@
   "format.ago.minutes.one": "{count} minute ago",
   "format.ago.minutes.other": "{count} minutes ago",
   "format.ago.now": "just now",
-  "format.date": "{day} {month} {year}",
+  "format.date": "{month} {day}, {year}",
   "format.decimal_mark": ".",
   "format.month.1": "January",
   "format.month.10": "October",
