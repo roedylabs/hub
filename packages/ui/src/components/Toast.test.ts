@@ -196,8 +196,9 @@ describe('toast', () => {
         expect(oncancel).not.toHaveBeenCalled();
         expect(dialog.getByRole('dialog').style.translate).toBe('');
       } finally {
-        // jsdom's animation frames run on a timer too: one still waiting here would hold up those of the next tests.
-        vi.runOnlyPendingTimers();
+        // jsdom's animation frames run on a timer too: one still waiting here would hold up those of the next tests. All
+        // timers, not only the waiting ones: with the focus in a field, a frame that changes a style asks for another.
+        vi.runAllTimers();
         vi.useRealTimers();
       }
     });
