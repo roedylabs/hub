@@ -11,17 +11,21 @@
  * and sends only the changed fields with the version via `PUT settings`; at
  * most one request runs, further changes collect until then. On
  * 409 `version_conflict` the own change is applied to the supplied state and
- * goes out again. Guests (without `load()`) change only in the browser.
+ * goes out again; only the automatic time zone does not when another device
+ * has chosen one meanwhile. Guests (without `load()`) change only in the
+ * browser.
  *
  * `lang` is also the UI language: Paraglide reads it here
  * (`overwriteGetLocale`); guests start with the device language
  * (`deviceLang()`), a new account takes it over on the first load, together
  * with the region of the browser's language tag. While the time zone is
  * automatic, `load()` reports the device's zone when it differs, so that the
- * hub's mails and the apps' backends use it. A new region resets the four
- * formats to "Automatic" (`null`), as the server does. Every change also goes
- * to the shared preferences (`#lib/shared-prefs.ts`) that the apps read, and
- * to `@roedy/ui` (`connectSettings`).
+ * hub's mails and the apps' backends use it; when the device changes its zone
+ * while the app is open, or the hub still has another one, the settings load
+ * again as soon as the tab is shown (`followZone()`). A new region resets the
+ * four formats to "Automatic" (`null`), as the server does. Every change also
+ * goes to the shared preferences (`#lib/shared-prefs.ts`) that the apps read,
+ * and to `@roedy/ui` (`connectSettings`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/prefs.svelte.ts`) with
  * the hub's settings: Mail's own (list design, swipe gestures, external
@@ -229,8 +233,10 @@ export class Prefs {
   version = $state(0);
   /** Account settings loaded; before that (and for guests) only local. */
   remote = $state(false);
-  /** Loading the account finished, also failed: from here on the values apply. */
+  /** Loading the account finished, also failed (then without `remote`): from here on the values apply. */
   loaded = $state(false);
+  /** The newest `load()` runs: what is changed meanwhile waits in `#pending` for the account's settings. */
+  loading = $state(false);
   /** Language of the browser for `system`; follows its changes (`languagechange`). */
   #browserLang = $state<Lang>(browserLang());
 
@@ -256,13 +262,24 @@ export class Prefs {
       number_format: this.values.number_format ?? auto.number_format,
     };
   });
+  /**
+   * The browser reports no change of its time zone. Counting up has `timeZone` ask it again: with each `followZone()` and
+   * at the end of every load and save, also of one that failed (only an answer taken over replaces `values`).
+   */
+  #zoneChecks = $state(0);
   /** The time zone that applies: while automatic the device's. */
-  readonly timeZone: string = $derived(effectiveZone(this.values));
+  readonly timeZone: string = $derived.by(() => {
+    void this.#zoneChecks;
+    return effectiveZone(this.values);
+  });
   /** Last error on save; the affected fields are then reset. */
   error = $state<ApiError | Error | null>(null);
   constructor() {
     globalThis.addEventListener?.('languagechange', () => {
       this.#browserLang = browserLang();
+    });
+    globalThis.document?.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void this.followZone(true);
     });
   }
 
@@ -277,10 +294,12 @@ export class Prefs {
   #generation = 0;
   /** Counts `load()` and `reset()`: only the newest load counts, the answer of an earlier one may be older. */
   #loads = 0;
-  /** The newest one runs: what is changed meanwhile waits in `#pending` for the account's settings. */
-  #loading = false;
-  /** The `save()`s that wait for it. */
+  /** The `save()`s that wait for the newest load. */
   #waiting: (() => void)[] = [];
+  /** The device's time zone when the settings last loaded: while the zone is automatic, `#load` reported it then. */
+  #loadedZone: string | undefined;
+  /** The time zone in `#pending`, if there is one, is the device's, which `#load` reports, not one chosen here. */
+  #zoneReported = false;
   /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
   #reverts = 0;
 
@@ -291,10 +310,11 @@ export class Prefs {
    */
   async load(signal?: AbortSignal): Promise<void> {
     const run = ++this.#loads;
-    this.#loading = true;
+    this.loading = true;
     try {
       await this.#load(run, signal);
     } finally {
+      this.#zoneChecks++;
       if (run === this.#loads) {
         this.loaded = true;
         // Without the account's settings such a change stays in this browser; a later load does not send it.
@@ -329,15 +349,39 @@ export class Prefs {
     }
     // Automatic time zone: the device's, so that mails and the apps' backends use it too.
     const zone = deviceZone();
+    this.#loadedZone = zone;
     if (this.values.time_zone_auto && zone && zone !== this.values.time_zone) patch.time_zone = zone;
     // Also with nothing of its own: what was changed while this loaded goes out now. It stays on top: the browser's
-    // region resets the formats, but not one chosen meanwhile.
-    this.set({ ...patch, ...this.#pending });
+    // region resets the formats, but not one chosen meanwhile. Neither does the device's time zone replace a chosen one.
+    this.set({ ...patch, ...this.#pending }, !('time_zone' in this.#pending) || this.#zoneReported);
+  }
+
+  /**
+   * The device may be in another time zone by now: called when the tab is shown again (`shown`) and when the connection
+   * is back. The times follow at once (`timeZone`). While the zone is automatic the settings load again, and `#load`
+   * reports the new one as at the start – not when "automatic" was switched off on another device meanwhile, which the
+   * fresh settings tell. What is being saved comes first: the report would wait behind it and could be out of date by
+   * then. If they do not load, nothing says so and the next call tries again. Returns whether this call had them load,
+   * also when that failed.
+   */
+  async followZone(shown = false): Promise<boolean> {
+    const generation = this.#generation;
+    this.#zoneChecks++;
+    await this.settled();
+    if (generation !== this.#generation || !this.remote || this.loading || !this.values.time_zone_auto) return false;
+    const zone = deviceZone();
+    // The last load reported it. The hub may have another one all the same: saving it failed, one chosen here took its
+    // place and was not saved, or another device reported its own. Only the tab sees to that, not the connection: a
+    // report that gets no answer would bring the next return about itself, over and over.
+    const known = zone === this.#loadedZone && (!shown || zone === this.#confirmed.time_zone);
+    if (!zone || known) return false;
+    await this.load().catch(() => {});
+    return true;
   }
 
   /** The newest load is over, or a sign-out ended it. */
   #endLoading(): void {
-    this.#loading = false;
+    this.loading = false;
     for (const go of this.#waiting.splice(0)) go();
   }
 
@@ -359,15 +403,19 @@ export class Prefs {
     trimSharedPrefs();
   }
 
-  /** Changes settings; for signed-in accounts also on the server. A new region resets the formats to automatic. */
-  set(change: Partial<Settings>): void {
+  /**
+   * Changes settings; for signed-in accounts also on the server. A new region resets the formats to automatic.
+   * `reported` is for `#load`: a time zone among them is the device's.
+   */
+  set(change: Partial<Settings>, reported = false): void {
     const patch: Partial<Settings> =
       'region' in change && change.region !== this.values.region
         ? { ...Object.fromEntries(FORMAT_KEYS.map((key) => [key, null])), ...change }
         : change;
     Object.assign(this.values, patch);
     this.share();
-    if (!this.remote && !this.#loading) return;
+    if ('time_zone' in patch) this.#zoneReported = reported;
+    if (!this.remote && !this.loading) return;
     this.#pending = { ...this.#pending, ...patch };
     // A running request then takes along what was added in the meantime, a running `load()` sends it at its end.
     if (this.remote && !this.#inflight) this.#idle = this.#flush();
@@ -383,7 +431,7 @@ export class Prefs {
     const generation = this.#generation;
     const reverts = this.#reverts;
     this.set(change);
-    if (!this.remote && this.#loading) await new Promise<void>((go) => this.#waiting.push(go));
+    if (!this.remote && this.loading) await new Promise<void>((go) => this.#waiting.push(go));
     await this.settled();
     return this.remote && generation === this.#generation && reverts === this.#reverts;
   }
@@ -410,10 +458,19 @@ export class Prefs {
     if (this.#inflight || Object.keys(this.#pending).length === 0) return;
     const generation = this.#generation;
     const patch = this.#pending;
+    const reported = 'time_zone' in patch && this.#zoneReported;
     this.#inflight = patch;
     this.#pending = {};
     try {
       for (let attempt = 1; ; attempt++) {
+        // The device's time zone goes out, also again, only while the zone is automatic and no newer one waits: one that
+        // was chosen on another device meanwhile stays.
+        if (reported && (!this.#confirmed.time_zone_auto || 'time_zone' in this.#pending)) {
+          delete patch.time_zone;
+          this.#assign('time_zone', this.#pending.time_zone ?? this.#confirmed.time_zone);
+          this.share();
+        }
+        if (Object.keys(patch).length === 0) break;
         let stored: StoredSettings;
         try {
           stored = await api<StoredSettings>('PUT', 'settings', { version: this.version, settings: patch });
@@ -442,6 +499,7 @@ export class Prefs {
       this.share();
       this.error = error instanceof Error ? error : new Error(String(error));
     } finally {
+      this.#zoneChecks++;
       if (generation === this.#generation) this.#inflight = null;
     }
     if (generation === this.#generation && Object.keys(this.#pending).length > 0) await this.#flush();
