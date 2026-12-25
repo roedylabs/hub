@@ -495,13 +495,16 @@ describe('<roedy-notification-bell>', () => {
       expect(focused(bell)).toBe(panel(bell));
     });
 
-    describe('with popovers', () => {
-      // jsdom has none, and no `showModal()` either; it knows their states only as selectors that match nothing. Here
+    // Without them the panel lies in the page.
+    describe.each([
+      ['with popovers', true],
+      ['without popovers', false],
+    ])('%s', (_, popovers) => {
+      // jsdom has neither popovers nor `showModal()`; it knows their states only as selectors that match nothing. Here
       // `data-open` stands for them.
       const states = (selector: string) => selector.replaceAll(/:modal|:popover-open/g, '[data-open]');
-      const popovers = {
-        showPopover: vi.fn(),
-        hidePopover: vi.fn(),
+      const browser = {
+        ...(popovers && { showPopover: vi.fn(), hidePopover: vi.fn() }),
         closest(this: Element, selector: string) {
           return Element.prototype.closest.call(this, states(selector));
         },
@@ -509,9 +512,9 @@ describe('<roedy-notification-bell>', () => {
           return Element.prototype.querySelectorAll.call(this, states(selector));
         },
       };
-      beforeEach(() => void Object.assign(HTMLElement.prototype, popovers));
+      beforeEach(() => void Object.assign(HTMLElement.prototype, browser));
       afterEach(() => {
-        for (const name of Object.keys(popovers)) Reflect.deleteProperty(HTMLElement.prototype, name);
+        for (const name of Object.keys(browser)) Reflect.deleteProperty(HTMLElement.prototype, name);
       });
 
       /** Adds `html` to the page: a dialog, on its ground or as its own. */
@@ -519,15 +522,20 @@ describe('<roedy-notification-bell>', () => {
         document.body.insertAdjacentHTML('beforeend', html);
         return document.body.lastElementChild as HTMLElement;
       }
-      const CLOSED = '<div popover="manual"><div aria-modal="true"></div></div>';
       const OPEN = '<div popover="manual" data-open><div aria-modal="true"><button></button></div></div>';
 
       it.each([
-        ['stays open under one in an open popover', OPEN, true],
-        ['stays open under one of the browser’s own', '<dialog open data-open><button></button></dialog>', true],
-        ['closes for one that would lie under it', '<div><div aria-modal="true"><button></button></div></div>', false],
-        ['closes for one that is not modal', '<dialog open><button></button></dialog>', false],
-      ])('%s', async (_, html, open) => {
+        ['stays open', 'one in an open popover', OPEN],
+        ['stays open', 'one of the browser’s own', '<dialog open data-open><button></button></dialog>'],
+        // From the top layer the panel would cover it.
+        [
+          popovers ? 'closes' : 'stays open',
+          'one in the page',
+          '<div><div aria-modal="true"><button></button></div></div>',
+        ],
+        ['closes', 'one that is not modal', '<dialog open><button></button></dialog>'],
+      ])('%s under %s', async (does, _, html) => {
+        const open = does === 'stays open';
         const { bell } = await onRow();
         const ground = add(html);
         ground.querySelector('button')!.focus();
@@ -538,7 +546,9 @@ describe('<roedy-notification-bell>', () => {
 
       it('is not kept by one that waits closed in the page: it shows what comes, and a click outside closes it', async () => {
         const { bell, row } = await onRow({ status: 200, body: { ...LIST, unread: 3 } });
-        add(CLOSED);
+        const closed = add('<div popover="manual"><div aria-modal="true"></div></div>').firstElementChild!;
+        // jsdom lays nothing out: where the state does not say it, the dialog does.
+        if (!popovers) closed.checkVisibility = () => false;
         // Nothing has the focus: the panel looks for a dialog in the whole page.
         row.blur();
         count(3);

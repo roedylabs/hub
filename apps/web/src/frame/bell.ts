@@ -104,10 +104,19 @@ const TOPIC_ICONS = new Map<string, IconName>([
 ]);
 
 /**
- * A modal dialog in the top layer, where one can lie over the open panel: the browser's own (`showModal()`), or one
- * in an open popover.
+ * The modal dialogs that can lie over the open panel, all in the top layer as the panel is: the browser's own
+ * (`showModal()`), and those in an open popover.
  */
-const ON_TOP = 'dialog:modal, [aria-modal="true"]:popover-open, :popover-open [aria-modal="true"]';
+const MODAL_ON_TOP = 'dialog:modal, [aria-modal="true"]:popover-open, :popover-open [aria-modal="true"]';
+/**
+ * The same without popovers, where the panel lies in the page and every modal dialog covers it. A browser that does
+ * not know `:modal` either ignores only that part in `:is()`, and not the whole list.
+ */
+const MODAL_IN_PAGE = ':is(dialog:modal), [aria-modal="true"]';
+
+/** Whether a dialog shows, and does not wait closed in the page (as in `beside` of `@roedy/ui`). */
+const shows = (dialog: Element) =>
+  typeof dialog.checkVisibility !== 'function' || dialog.checkVisibility({ visibilityProperty: true });
 
 export class RoedyNotificationBell extends HTMLElement {
   static readonly observedAttributes = ['theme', 'lang', 'align'];
@@ -329,9 +338,9 @@ export class RoedyNotificationBell extends HTMLElement {
    */
   #under(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false;
-    const modal = this.#popover ? ON_TOP : '[aria-modal="true"]';
+    const modal = this.#popover ? MODAL_ON_TOP : MODAL_IN_PAGE;
     return [target.closest(modal), ...target.querySelectorAll(modal)].some(
-      (dialog) => dialog && !dialog.contains(this),
+      (dialog) => dialog && !dialog.contains(this) && shows(dialog),
     );
   }
 
