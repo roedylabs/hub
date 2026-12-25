@@ -21,11 +21,11 @@
  * with the region of the browser's language tag. While the time zone is
  * automatic, `load()` reports the device's zone when it differs, so that the
  * hub's mails and the apps' backends use it; when the device changes its zone
- * while the app is open, or the report was not saved, the settings load again
- * as soon as the tab is shown (`followZone()`). A new region resets the four
- * formats to "Automatic" (`null`), as the server does. Every change also goes
- * to the shared preferences (`#lib/shared-prefs.ts`) that the apps read, and
- * to `@roedy/ui` (`connectSettings`).
+ * while the app is open, or the hub still has another one, the settings load
+ * again as soon as the tab is shown (`followZone()`). A new region resets the
+ * four formats to "Automatic" (`null`), as the server does. Every change also
+ * goes to the shared preferences (`#lib/shared-prefs.ts`) that the apps read,
+ * and to `@roedy/ui` (`connectSettings`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/prefs.svelte.ts`) with
  * the hub's settings: Mail's own (list design, swipe gestures, external
@@ -262,12 +262,11 @@ export class Prefs {
       number_format: this.values.number_format ?? auto.number_format,
     };
   });
-  /** The device's time zone as last read (`followZone()`). */
-  #deviceZone = $state(deviceZone());
+  /** Counts `followZone()`: the browser reports no change of its time zone, so each call has `timeZone` ask it again. */
+  #zoneChecks = $state(0);
   /** The time zone that applies: while automatic the device's. */
   readonly timeZone: string = $derived.by(() => {
-    // `effectiveZone` asks the browser, which reports no change: this one makes it ask again.
-    void this.#deviceZone;
+    void this.#zoneChecks;
     return effectiveZone(this.values);
   });
   /** Last error on save; the affected fields are then reset. */
@@ -277,11 +276,7 @@ export class Prefs {
       this.#browserLang = browserLang();
     });
     globalThis.document?.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible') return;
-      // Reported, but not saved: once more. Only here, not when the connection is back: a report that gets no answer
-      // would bring the next return about itself, over and over.
-      if (this.#zoneUnsaved) this.#loadedZone = undefined;
-      void this.followZone();
+      if (document.visibilityState === 'visible') void this.followZone(true);
     });
   }
 
@@ -298,12 +293,8 @@ export class Prefs {
   #loads = 0;
   /** The `save()`s that wait for the newest load. */
   #waiting: (() => void)[] = [];
-  /**
-   * The device's time zone when the settings last loaded: while the zone is automatic, the server has it since then,
-   * unless saving it failed (`#zoneUnsaved`).
-   */
+  /** The device's time zone when the settings last loaded: while the zone is automatic, `#load` reported it then. */
   #loadedZone: string | undefined;
-  #zoneUnsaved = false;
   /** The time zone in `#pending`, if there is one, is the device's, which `#load` reports, not one chosen here. */
   #zoneReported = false;
   /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
@@ -355,7 +346,6 @@ export class Prefs {
     // Automatic time zone: the device's, so that mails and the apps' backends use it too.
     const zone = deviceZone();
     this.#loadedZone = zone;
-    this.#zoneUnsaved = false;
     if (this.values.time_zone_auto && zone && zone !== this.values.time_zone) patch.time_zone = zone;
     // Also with nothing of its own: what was changed while this loaded goes out now. It stays on top: the browser's
     // region resets the formats, but not one chosen meanwhile. Neither does the device's time zone replace a chosen one.
@@ -363,19 +353,24 @@ export class Prefs {
   }
 
   /**
-   * The device may be in another time zone by now: called when the tab is shown again and when the connection is back.
-   * The times follow at once (`timeZone`). While the zone is automatic the settings load again, and `#load` reports the
-   * new one as at the start – not when "automatic" was switched off on another device meanwhile, which the fresh
-   * settings tell. What is being saved comes first: the report would wait behind it and could be out of date by then.
-   * If they do not load, nothing says so and the next call tries again. Returns whether this call had them load, also
-   * when that failed.
+   * The device may be in another time zone by now: called when the tab is shown again (`shown`) and when the connection
+   * is back. The times follow at once (`timeZone`). While the zone is automatic the settings load again, and `#load`
+   * reports the new one as at the start – not when "automatic" was switched off on another device meanwhile, which the
+   * fresh settings tell. What is being saved comes first: the report would wait behind it and could be out of date by
+   * then. If they do not load, nothing says so and the next call tries again. Returns whether this call had them load,
+   * also when that failed.
    */
-  async followZone(): Promise<boolean> {
+  async followZone(shown = false): Promise<boolean> {
     const generation = this.#generation;
-    this.#deviceZone = deviceZone();
+    this.#zoneChecks++;
     await this.settled();
-    if (generation !== this.#generation || !this.remote || this.loading) return false;
-    if (!this.values.time_zone_auto || this.#deviceZone === this.#loadedZone) return false;
+    if (generation !== this.#generation || !this.remote || this.loading || !this.values.time_zone_auto) return false;
+    const zone = deviceZone();
+    // The last load reported it. The hub may have another one all the same: saving it failed, one chosen here took its
+    // place and was not saved, or another device reported its own. Only the tab sees to that, not the connection: a
+    // report that gets no answer would bring the next return about itself, over and over.
+    const known = zone === this.#loadedZone && (!shown || zone === this.#confirmed.time_zone);
+    if (!zone || known) return false;
     await this.load().catch(() => {});
     return true;
   }
@@ -496,7 +491,6 @@ export class Prefs {
         this.#assign(key, this.#confirmed[key]);
         this.#reverts++;
       }
-      if (reported) this.#zoneUnsaved = true;
       // The apps and the pages without sign-in follow the rollback too.
       this.share();
       this.error = error instanceof Error ? error : new Error(String(error));
