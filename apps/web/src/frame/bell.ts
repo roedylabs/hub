@@ -142,10 +142,14 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #need: NotificationsNeed = { shown: () => this.#open };
   /** The pointer is down on the button. */
   #pressing = false;
-  /** The dialog over the panel that had the focus when the content changed: what is new waits for it (`#redraw`). */
+  /** The dialog over the panel that has the focus: the panel stays as it is until that is back (`#redraw`). */
   #cover: Element | null = null;
-  /** Tells when that dialog goes, however it does (closed, hidden, removed): its size changes then. */
-  readonly #gone = new ResizeObserver(() => setTimeout(this.#catchUp, BACK));
+  /** Something new waits for that. */
+  #late = false;
+  /** Tells when the dialog goes, however it does (closed, hidden, removed): its size changes then. */
+  readonly #watch = new ResizeObserver(() => this.#look());
+  /** Runs once the dialog is gone: the page still has this moment to put the focus back. */
+  #moment: ReturnType<typeof setTimeout> | undefined;
   /** What opened the panel through `show(opener)`: Escape returns the focus there instead of to the button. */
   #opener: HTMLElement | null = null;
   #leave: (() => void) | null = null;
@@ -230,10 +234,12 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#pop.addEventListener('focusout', (event) => {
       const to = event.relatedTarget;
       if (!this.#open || !(to instanceof Node) || this.#pop.contains(to)) return;
+      const cover = this.#under(to);
+      if (cover) this.#wait(cover);
       // Tab out of the panel, also back to the button, closes it.
-      if (to === this.#toggle ? !this.#pressing : !this.contains(to) && !this.#under(to)) this.close();
+      else if (to === this.#toggle ? !this.#pressing : !this.contains(to)) this.close();
     });
-    this.#pop.addEventListener('focusin', this.#catchUp);
+    this.#pop.addEventListener('focusin', () => this.#wait(null));
   }
 
   /** Whether the panel is open. */
@@ -282,7 +288,7 @@ export class RoedyNotificationBell extends HTMLElement {
   /** Closes the panel; focus stays where it is (Escape returns it to the button itself). */
   close() {
     if (!this.#open) return;
-    this.#open = false;
+    this.#open = this.#late = false;
     this.#wait(null);
     for (const layer of [this.#pop, this.#scrim]) {
       if (this.#popover) {
@@ -432,32 +438,37 @@ export class RoedyNotificationBell extends HTMLElement {
 
   /**
    * The open panel's content changed: built anew in its place, or without a new `list` only what `#update` changes.
-   * Under a dialog that has the focus the panel waits as it is, until the focus is back or the dialog gone: what is to
-   * get the focus back must not go meanwhile.
+   * Under a dialog that has the focus the panel stays as it is: what is to get the focus back must not go meanwhile.
    */
   #redraw(list: boolean) {
-    // What waited may be a new list.
-    const anew = list || this.#cover !== null;
-    this.#wait(this.#under(this.ownerDocument.activeElement));
-    if (this.#cover) return;
-    if (anew) {
+    this.#look();
+    if (this.#cover) this.#late = true;
+    else if (list) {
       this.#render('keep');
       this.#place();
     } else this.#update();
   }
 
-  /** What is new waits for this dialog, or for none. */
-  #wait(cover: Element | null) {
-    if (cover === this.#cover) return;
-    this.#cover = cover;
-    this.#gone.disconnect();
-    if (cover) this.#gone.observe(cover);
+  /** Looks for the dialog that has the focus. With none left the page has a moment to put it back, until it is `over`. */
+  #look(over = false) {
+    const cover = this.#under(this.ownerDocument.activeElement);
+    if (cover || over) this.#wait(cover);
+    else if (this.#cover) this.#moment ??= setTimeout(() => this.#look(true), BACK);
   }
 
-  /** Shows what waited: the focus is back in the panel, or the dialog gone without giving it back. */
-  readonly #catchUp = () => {
-    if (this.#cover) this.#redraw(true);
-  };
+  /** The panel waits for the focus that this dialog has. With `null` it no longer does, and shows what is new. */
+  #wait(cover: Element | null) {
+    clearTimeout(this.#moment);
+    this.#moment = undefined;
+    if (cover !== this.#cover) {
+      this.#cover = cover;
+      this.#watch.disconnect();
+      if (cover) this.#watch.observe(cover);
+    }
+    if (cover || !this.#late) return;
+    this.#late = false;
+    this.#redraw(true);
+  }
 
   /** The number in the head, and the rows that turned read, where they are. */
   #update() {

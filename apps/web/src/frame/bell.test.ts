@@ -651,25 +651,73 @@ describe('<roedy-notification-bell>', () => {
         expect(focused(bell)?.dataset.key).toBe('open:N2');
       });
 
-      it('shows a new list that waited also when the number alone changes first after the dialog', async () => {
+      it('sees with the next change, too, that the dialog is gone, and still has the list that waited', async () => {
         const { bell } = await onRow(LONGER);
         const ground = add(OPEN);
         enter(ground);
         count(3);
         await settle();
+        stopClock();
         ground.remove();
+        // The number alone.
         count(4);
+        expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+        vi.advanceTimersByTime(100);
         expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+      });
+
+      it('gives the page its whole moment to put the focus back, whatever the dialog did right before', async () => {
+        const { bell, row } = await onRow(LONGER);
+        const ground = add(OPEN);
+        enter(ground);
+        count(3);
+        await settle();
+        stopClock();
+        resized();
+        vi.advanceTimersByTime(50);
+        ground.remove();
+        resized();
+        vi.advanceTimersByTime(60);
+        // Back again, and gone for good: the moment starts anew.
+        document.body.append(ground);
+        enter(ground);
+        resized();
+        vi.advanceTimersByTime(10);
+        ground.remove();
+        resized();
+        vi.advanceTimersByTime(90);
+        row.focus();
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(focused(bell)?.dataset.key).toBe('open:N2');
+      });
+
+      it('waits in that moment also for a list that comes only then', async () => {
+        const { bell, row } = await onRow(LONGER);
+        const ground = add(OPEN);
+        enter(ground);
+        stopClock();
+        ground.remove();
+        count(3);
+        await vi.advanceTimersByTimeAsync(90);
+        expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+        row.focus();
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(focused(bell)?.dataset.key).toBe('open:N2');
       });
 
       it('leaves the dialog alone once it is closed itself', async () => {
         const { bell } = await onRow(LONGER);
-        enter(add(OPEN));
+        const ground = add(OPEN);
+        enter(ground);
         count(3);
         await settle();
-        expect(watched).toHaveLength(1);
+        expect(watched).toEqual([ground.firstElementChild]);
+        stopClock();
+        ground.remove();
+        resized();
         bell.close();
         expect(watched).toEqual([]);
+        expect(vi.getTimerCount()).toBe(0);
       });
     });
   });
