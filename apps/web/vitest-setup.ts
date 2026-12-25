@@ -71,3 +71,11 @@ if (typeof window !== 'undefined' && typeof window.ResizeObserver !== 'function'
     disconnect() {}
   };
 }
+
+// jsdom draws all frames of a window with one timer and starts the next only once that has run. A test can leave it
+// behind on its fake clock, and no later test of the file would get a frame: here every frame has a timer of its own.
+if (typeof window !== 'undefined') {
+  const view = document.defaultView!;
+  window.requestAnimationFrame = (callback) => view.setTimeout(() => callback(performance.now()), 1000 / 60);
+  window.cancelAnimationFrame = (id) => view.clearTimeout(id);
+}
