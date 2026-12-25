@@ -1,11 +1,11 @@
 // Account › Language & region: each language ("System" in an English and a German browser), a member with a country,
 // formats and a time zone of their own, each menu open (the country's at its last choice, the time zone's with one that
 // is none of its choices on top), "Saved" after a choice and after switching the automatic time zone off, saving
-// failed, the language switched on the page, settings that did not load, the notice bar above the page, and the page in
-// German ("No connection" over it: `account-offline.mjs`). The defaults also on the laptop (one column beside the full
-// sidebar), the narrow desktop and a phone of 360 px. A scenario fails when a name, a value, an example, an option or
-// the toast's one line is cut off, or when an open menu reaches out of the window. The clock stands at 12:58 on a day
-// in July: the longest time and the longest names of the zones (summer time).
+// failed, the language switched on the page, the notice bar above the page, and the page in German ("No connection"
+// over it: `account-offline.mjs`; settings that did not load: `settings-missing.mjs`). The defaults also on the laptop
+// (one column beside the full sidebar), the narrow desktop and a phone of 360 px. A scenario fails when a name, a
+// value, an example, an option or the toast's one line is cut off, or when an open menu reaches out of the window. The
+// clock stands at 12:58 on a day in July: the longest time and the longest names of the zones (summer time).
 export default ({ mock, underBar, BANNER, SESSION }) => {
   const path = '/hub/account/language';
   const ALL = ['desktop', 'laptop', 'narrow', 'mobile', 'small'];
@@ -148,16 +148,6 @@ export default ({ mock, underBar, BANNER, SESSION }) => {
         await ready(page);
         await page.getByRole('radio', { name: 'Deutsch' }).first().click();
         await shown('Sprache')(page);
-      },
-    },
-    {
-      id: 'language settings missing',
-      ...at({}, { 'GET settings': { status: 500, body: { error: 'internal' } } }),
-      prepare: async (page) => {
-        await ready(page);
-        await pick(page, 'country', 'Austria');
-        await holds(page, 'date', 'Automatic (28.07.2026)');
-        await whole(page);
       },
     },
     {

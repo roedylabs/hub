@@ -18,10 +18,12 @@
  * (`deviceLang()`), a new account takes it over on the first load, together
  * with the region of the browser's language tag. While the time zone is
  * automatic, `load()` reports the device's zone when it differs, so that the
- * hub's mails and the apps' backends use it. A new region resets the four
- * formats to "Automatic" (`null`), as the server does. Every change also goes
- * to the shared preferences (`#lib/shared-prefs.ts`) that the apps read, and
- * to `@roedy/ui` (`connectSettings`).
+ * hub's mails and the apps' backends use it; when the device changes its zone
+ * while the app is open, the settings load again as soon as the tab is shown
+ * (`followZone()`). A new region resets the four formats to "Automatic"
+ * (`null`), as the server does. Every change also goes to the shared
+ * preferences (`#lib/shared-prefs.ts`) that the apps read, and to `@roedy/ui`
+ * (`connectSettings`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/prefs.svelte.ts`) with
  * the hub's settings: Mail's own (list design, swipe gestures, external
@@ -229,8 +231,10 @@ export class Prefs {
   version = $state(0);
   /** Account settings loaded; before that (and for guests) only local. */
   remote = $state(false);
-  /** Loading the account finished, also failed: from here on the values apply. */
+  /** Loading the account finished, also failed (then without `remote`): from here on the values apply. */
   loaded = $state(false);
+  /** The newest `load()` runs: what is changed meanwhile waits in `#pending` for the account's settings. */
+  loading = $state(false);
   /** Language of the browser for `system`; follows its changes (`languagechange`). */
   #browserLang = $state<Lang>(browserLang());
 
@@ -256,13 +260,22 @@ export class Prefs {
       number_format: this.values.number_format ?? auto.number_format,
     };
   });
+  /** The device's time zone as last read (`followZone()`). */
+  #deviceZone = $state(deviceZone());
   /** The time zone that applies: while automatic the device's. */
-  readonly timeZone: string = $derived(effectiveZone(this.values));
+  readonly timeZone: string = $derived.by(() => {
+    // `effectiveZone` asks the browser, which reports no change: this one makes it ask again.
+    void this.#deviceZone;
+    return effectiveZone(this.values);
+  });
   /** Last error on save; the affected fields are then reset. */
   error = $state<ApiError | Error | null>(null);
   constructor() {
     globalThis.addEventListener?.('languagechange', () => {
       this.#browserLang = browserLang();
+    });
+    globalThis.document?.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void this.followZone();
     });
   }
 
@@ -277,10 +290,10 @@ export class Prefs {
   #generation = 0;
   /** Counts `load()` and `reset()`: only the newest load counts, the answer of an earlier one may be older. */
   #loads = 0;
-  /** The newest one runs: what is changed meanwhile waits in `#pending` for the account's settings. */
-  #loading = false;
-  /** The `save()`s that wait for it. */
+  /** The `save()`s that wait for the newest load. */
   #waiting: (() => void)[] = [];
+  /** The device's time zone when the settings last loaded: while the zone is automatic, the server has it since then. */
+  #loadedZone: string | undefined;
   /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
   #reverts = 0;
 
@@ -291,7 +304,7 @@ export class Prefs {
    */
   async load(signal?: AbortSignal): Promise<void> {
     const run = ++this.#loads;
-    this.#loading = true;
+    this.loading = true;
     try {
       await this.#load(run, signal);
     } finally {
@@ -329,15 +342,31 @@ export class Prefs {
     }
     // Automatic time zone: the device's, so that mails and the apps' backends use it too.
     const zone = deviceZone();
+    this.#loadedZone = zone;
     if (this.values.time_zone_auto && zone && zone !== this.values.time_zone) patch.time_zone = zone;
     // Also with nothing of its own: what was changed while this loaded goes out now. It stays on top: the browser's
     // region resets the formats, but not one chosen meanwhile.
     this.set({ ...patch, ...this.#pending });
   }
 
+  /**
+   * The device may be in another time zone by now: called when the tab is shown again and when the connection is back.
+   * The times follow at once (`timeZone`). While the zone is automatic the settings load again, and `#load` reports the
+   * new one as at the start – not when "automatic" was switched off on another device meanwhile, which the fresh
+   * settings tell. What is being saved comes first: the report would wait behind it and could be out of date by then.
+   * If they do not load, nothing says so and the next call tries again.
+   */
+  async followZone(): Promise<void> {
+    const generation = this.#generation;
+    this.#deviceZone = deviceZone();
+    await this.settled();
+    if (generation !== this.#generation || !this.remote || this.loading) return;
+    if (this.values.time_zone_auto && this.#deviceZone !== this.#loadedZone) await this.load().catch(() => {});
+  }
+
   /** The newest load is over, or a sign-out ended it. */
   #endLoading(): void {
-    this.#loading = false;
+    this.loading = false;
     for (const go of this.#waiting.splice(0)) go();
   }
 
@@ -367,7 +396,7 @@ export class Prefs {
         : change;
     Object.assign(this.values, patch);
     this.share();
-    if (!this.remote && !this.#loading) return;
+    if (!this.remote && !this.loading) return;
     this.#pending = { ...this.#pending, ...patch };
     // A running request then takes along what was added in the meantime, a running `load()` sends it at its end.
     if (this.remote && !this.#inflight) this.#idle = this.#flush();
@@ -383,7 +412,7 @@ export class Prefs {
     const generation = this.#generation;
     const reverts = this.#reverts;
     this.set(change);
-    if (!this.remote && this.#loading) await new Promise<void>((go) => this.#waiting.push(go));
+    if (!this.remote && this.loading) await new Promise<void>((go) => this.#waiting.push(go));
     await this.settled();
     return this.remote && generation === this.#generation && reverts === this.#reverts;
   }

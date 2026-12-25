@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { m } from '#lib/paraglide/messages.js';
-import { SettingsFrameData, settingsGroups, settingsHints, settingsSubs } from '#lib/settings-frame.svelte.ts';
+import {
+  SettingsFrameData,
+  settingsGroups,
+  settingsHints,
+  settingsSubs,
+  type SubInput,
+} from '#lib/settings-frame.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs, RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -8,7 +14,16 @@ import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 
 const NOW = Date.parse('2026-12-07T10:00:00Z');
 const values = (over: Partial<Settings> = {}): Settings => ({ ...RESET0, time_zone: 'UTC', ...over });
-const base = { values: values(), mfa: true, mfaRequired: false, recoveryUnused: 10, now: NOW };
+const BERLIN = 'Europe/Berlin';
+const base = {
+  values: values(),
+  missing: false,
+  zone: BERLIN,
+  mfa: true,
+  mfaRequired: false,
+  recoveryUnused: 10,
+  now: NOW,
+};
 
 afterEach(resetSignedIn);
 
@@ -54,8 +69,18 @@ describe('the account’s answer', () => {
 });
 
 describe('what is set right now (the phone’s list)', () => {
-  const subs = (over: Partial<Settings> = {}, mfa: boolean | null = true, failed = false) =>
-    settingsSubs({ name: 'Alex Example', email: 'alex@example.com', values: values(over), mfa, failed, now: NOW });
+  const subs = (over: Partial<Settings> = {}, more: Partial<SubInput> = {}) =>
+    settingsSubs({
+      name: 'Alex Example',
+      email: 'alex@example.com',
+      values: values(over),
+      missing: false,
+      zone: BERLIN,
+      mfa: true,
+      failed: false,
+      now: NOW,
+      ...more,
+    });
 
   it('says it on every row of the account’s list', () => {
     expect(subs({ mode: 'light' })).toEqual({
@@ -81,9 +106,21 @@ describe('what is set right now (the phone’s list)', () => {
   });
 
   it('says whether multi-factor is on: its line stays free until it is known, and out when it could not be loaded', () => {
-    expect(subs({}, false).security).toBe('Multi-factor off');
-    expect(subs({}, null).security).toBeNull();
-    expect(subs({}, null, true).security).toBe('');
+    expect(subs({}, { mfa: false }).security).toBe('Multi-factor off');
+    expect(subs({}, { mfa: null }).security).toBeNull();
+    expect(subs({}, { mfa: null, failed: true }).security).toBe('');
+  });
+
+  it('leaves out what the settings say when they did not load: a default is no choice', () => {
+    expect(subs({ mode: 'light', bell: false }, { missing: true })).toEqual({
+      profile: 'Alex Example · alex@example.com',
+      security: 'Multi-factor on',
+      notifications: '',
+      log: 'Last 90 days',
+      appearance: '',
+      language: '',
+      general: '',
+    });
   });
 
   it('says on Notifications how the bell rings: paused before off, quiet hours only while it is on', () => {
@@ -101,13 +138,13 @@ describe('what is set right now (the phone’s list)', () => {
   });
 
   it('names the zone that applies, by its first place', () => {
-    // While automatic the device's (the tests': Europe/Berlin), whatever is stored.
-    expect(subs({ time_zone: 'Asia/Tokyo', time_zone_auto: true }).language).toBe('English · Berlin');
-    const chosen = (time_zone: string) => subs({ time_zone, time_zone_auto: false }).language;
-    expect(chosen('Asia/Tokyo')).toBe('English · Tokyo');
-    expect(chosen('America/Los_Angeles')).toBe('English · Los Angeles');
+    // Whatever is stored: while automatic it is the device's (`prefs.timeZone`).
+    expect(subs({ time_zone: 'Asia/Tokyo' }).language).toBe('English · Berlin');
+    const applies = (zone: string) => subs({}, { zone }).language;
+    expect(applies('Asia/Tokyo')).toBe('English · Tokyo');
+    expect(applies('America/Los_Angeles')).toBe('English · Los Angeles');
     // Not one of the choices: the place of its IANA name.
-    expect(chosen('America/Argentina/Buenos_Aires')).toBe('English · Buenos Aires');
+    expect(applies('America/Argentina/Buenos_Aires')).toBe('English · Buenos Aires');
     expect(subs({ lang: 'system' }).language).toBe('System · Berlin');
   });
 });
@@ -147,18 +184,30 @@ describe('settings hints', () => {
     expect(settingsHints({ ...base, values: values({ pause_until: over }) }).hints.notifications).toBe('');
   });
 
+  it('says nothing on Notifications when the settings did not load, not even what was changed while they loaded', () => {
+    for (const changed of [{ bell: false }, { pause_until: new Date(NOW + 3_600_000).toISOString() }]) {
+      const { hints, warns } = settingsHints({ ...base, missing: true, recoveryUnused: 1, values: values(changed) });
+      expect(hints).toEqual({ security: 'Only 1 recovery code left', notifications: '' });
+      expect(warns.security).toBe(true);
+    }
+  });
+
   it('says "tomorrow" by the time zone that applies, shortly before and after midnight', () => {
-    // The pause ends at 08:00 in the device's zone (the tests': Europe/Berlin), which applies, not the stored one.
-    const hint = (time_zone: string, now: string) =>
+    const hint = (zone: string, ends: string, now: string) =>
       settingsHints({
         ...base,
-        values: values({ pause_until: '2026-12-08T07:00:00Z', time_zone }),
+        values: values({ pause_until: ends, time_zone: 'Asia/Tokyo' }),
+        zone,
         now: Date.parse(now),
       }).hints.notifications;
-    for (const zone of ['Asia/Tokyo', 'America/New_York']) {
-      expect(hint(zone, '2026-12-07T22:59:00Z')).toBe('Paused until tomorrow, 08:00');
-      expect(hint(zone, '2026-12-07T23:01:00Z')).toBe('Paused until 08:00');
-    }
+    // The pause ends at 08:00 in the device's zone (the tests': Europe/Berlin), which applies, not the stored one.
+    expect(hint(BERLIN, '2026-12-08T07:00:00Z', '2026-12-07T22:59:00Z')).toBe('Paused until tomorrow, 08:00');
+    expect(hint(BERLIN, '2026-12-08T07:00:00Z', '2026-12-07T23:01:00Z')).toBe('Paused until 08:00');
+    // At 08:00 in the chosen one.
+    const chosen = 'America/New_York';
+    prefs.set({ time_zone: chosen, time_zone_auto: false });
+    expect(hint(chosen, '2026-12-08T13:00:00Z', '2026-12-08T04:59:00Z')).toBe('Paused until tomorrow, 08:00');
+    expect(hint(chosen, '2026-12-08T13:00:00Z', '2026-12-08T05:01:00Z')).toBe('Paused until 08:00');
   });
 
   it('puts the hints on the rows; a warning takes the place of the phone’s line', () => {

@@ -2,12 +2,12 @@
  * axe-core over the pages before and around the sign-in and over the frame of
  * settings and administration (header, sidebar, the phone's bar and list, a
  * sub-page, the page's main action, account menu, the confirmation in both
- * tones and while it runs, "No connection"; desktop and mobile) and over the
- * error pages (every state, desktop and mobile), each in the light and the dark
- * theme (`data-mode` on `<html>`). jsdom draws nothing, so the colour contrast
- * is left to the browser audit (scripts/a11y/audit.mjs); everything else axe
- * checks (names, roles, labels, ARIA, landmarks inside the page) runs here on
- * every `pnpm test`.
+ * tones and while it runs, "No connection", settings that did not load; desktop
+ * and mobile) and over the error pages (every state, desktop and mobile), each
+ * in the light and the dark theme (`data-mode` on `<html>`). jsdom draws
+ * nothing, so the colour contrast is left to the browser audit
+ * (scripts/a11y/audit.mjs); everything else axe checks (names, roles, labels,
+ * ARIA, landmarks inside the page) runs here on every `pnpm test`.
  */
 import { fireEvent, render, screen, type RenderResult } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
@@ -758,6 +758,20 @@ const SHELL: Case[] = [
         phone: true,
         then: () => window.dispatchEvent(new Event('offline')),
         sees: '#net-t',
+      }),
+  ],
+  [
+    'shell: the account’s settings did not load (desktop)',
+    () => shell('/hub/account/appearance', { routes: { 'GET settings': [SERVER_ERROR] }, sees: 'main [role="alert"]' }),
+  ],
+  [
+    'shell: the account’s settings did not load (mobile, German)',
+    () =>
+      shell('/hub/account/language', {
+        phone: true,
+        german: true,
+        routes: { 'GET settings': [SERVER_ERROR] },
+        sees: 'main [role="alert"]',
       }),
   ],
   [

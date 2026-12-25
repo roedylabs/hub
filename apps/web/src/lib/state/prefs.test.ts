@@ -9,6 +9,19 @@ function stored(json: Record<string, unknown> = {}, version = 1) {
   return { version, settings: { ...RESET0, ...json } };
 }
 
+/** The device is in this time zone from now on; no event tells of it. */
+function moveTo(timeZone: string) {
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+    timeZone,
+  } as Intl.ResolvedDateTimeFormatOptions);
+}
+
+/** The tab is shown again; what it asks for, and what follows from it, has its answer unless that hangs. */
+async function showTab() {
+  document.dispatchEvent(new Event('visibilitychange'));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -119,6 +132,168 @@ describe('prefs', () => {
     expect(prefs.timeZone).toBe('Asia/Tokyo');
   });
 
+  it('follows the device to another time zone when the tab is shown again, and reports it once', async () => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored({ font_size: 'large' }) }, { body: stored({ font_size: 'large' }) }],
+      'PUT settings': [{ body: stored({ font_size: 'large', time_zone: 'Asia/Tokyo' }, 2) }],
+    });
+    await prefs.load();
+    expect(prefs.timeZone).toBe('Europe/Berlin');
+    moveTo('Asia/Tokyo');
+    const showing = showTab();
+    // The times do not wait for the server.
+    expect(prefs.timeZone).toBe('Asia/Tokyo');
+    await showing;
+    // The server has it now: the next time asks for nothing.
+    await showTab();
+    expect(calls.map((c) => [c.method, c.body])).toEqual([
+      ['GET', undefined],
+      ['GET', undefined],
+      ['PUT', { version: 1, settings: { time_zone: 'Asia/Tokyo' } }],
+    ]);
+    expect(prefs.values).toMatchObject({ font_size: 'large', time_zone: 'Asia/Tokyo', time_zone_auto: true });
+  });
+
+  it.each([
+    ['the device is still in the same time zone', {}, 'Europe/Berlin'],
+    ['the time zone is chosen', { time_zone_auto: false }, 'Asia/Tokyo'],
+  ])('asks for nothing when the tab is shown again and %s', async (_, json, device) => {
+    const { calls } = mockApi({ 'GET settings': [{ body: stored(json) }] });
+    await prefs.load();
+    moveTo(device);
+    await showTab();
+    expect(calls).toHaveLength(1);
+    expect(prefs.timeZone).toBe('Europe/Berlin');
+  });
+
+  it('asks for nothing when the tab is hidden', async () => {
+    const { calls } = mockApi({ 'GET settings': [{ body: stored() }] });
+    await prefs.load();
+    moveTo('Asia/Tokyo');
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await showTab();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('follows the device without the account’s settings too, but asks for nothing then', async () => {
+    const { calls } = mockApi({ 'GET settings': [{ status: 500, body: { error: 'internal' } }] });
+    // A guest.
+    moveTo('Asia/Tokyo');
+    await showTab();
+    expect(prefs.timeZone).toBe('Asia/Tokyo');
+    expect(calls).toEqual([]);
+    await expect(prefs.load()).rejects.toThrow();
+    moveTo('America/New_York');
+    await showTab();
+    expect(prefs.timeZone).toBe('America/New_York');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('leaves the new time zone to a load that runs when the tab is shown again', async () => {
+    let answer = (): void => {};
+    const { calls } = mockApi({
+      'GET settings': [
+        { body: stored() },
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored() });
+          }),
+      ],
+      'PUT settings': [{ body: stored({ time_zone: 'Asia/Tokyo' }, 2) }],
+    });
+    await prefs.load();
+    const again = prefs.load();
+    moveTo('Asia/Tokyo');
+    const showing = showTab();
+    answer();
+    await again;
+    await showing;
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'GET', 'PUT']);
+  });
+
+  it('stays silent when the settings do not load again for the new time zone, and tries the next time', async () => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, { status: 500, body: { error: 'internal' } }, { body: stored() }],
+      'PUT settings': [{ body: stored({ time_zone: 'Asia/Tokyo' }, 2) }],
+    });
+    await prefs.load();
+    moveTo('Asia/Tokyo');
+    await showTab();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'GET']);
+    expect([prefs.error, prefs.remote, prefs.timeZone]).toEqual([null, true, 'Asia/Tokyo']);
+    await showTab();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'GET', 'GET', 'PUT']);
+    expect(prefs.values.time_zone).toBe('Asia/Tokyo');
+  });
+
+  it('keeps a time zone chosen on another device meanwhile instead of reporting this one’s', async () => {
+    const { calls } = mockApi({
+      'GET settings': [
+        { body: stored() },
+        { body: stored({ time_zone_auto: false, time_zone: 'America/New_York' }, 2) },
+      ],
+    });
+    await prefs.load();
+    moveTo('Asia/Tokyo');
+    await showTab();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'GET']);
+    expect(prefs.timeZone).toBe('America/New_York');
+  });
+
+  it('waits for a save that runs before it loads the settings for the new time zone', async () => {
+    let answer = (): void => {};
+    const large = { font_size: 'large' };
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, { body: stored(large, 2) }],
+      'PUT settings': [
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored(large, 2) });
+          }),
+        { body: stored({ ...large, time_zone: 'America/New_York' }, 3) },
+      ],
+    });
+    await prefs.load();
+    prefs.set({ font_size: 'large' });
+    moveTo('Asia/Tokyo');
+    await showTab();
+    // Further on already: that one counts.
+    moveTo('America/New_York');
+    await showTab();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT']);
+    answer();
+    await vi.waitFor(() => expect(calls).toHaveLength(4));
+    await prefs.settled();
+    expect(calls.slice(2).map((c) => [c.method, c.body])).toEqual([
+      ['GET', undefined],
+      ['PUT', { version: 2, settings: { time_zone: 'America/New_York' } }],
+    ]);
+    expect(prefs.values).toMatchObject({ ...large, time_zone: 'America/New_York' });
+  });
+
+  it('asks for nothing for the next account when a sign-out came while it waited for a save', async () => {
+    let answer = (): void => {};
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, { body: stored({ time_zone: 'America/New_York' }, 7) }],
+      'PUT settings': [
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored({ font_size: 'large' }, 2) });
+          }),
+      ],
+    });
+    await prefs.load();
+    prefs.set({ font_size: 'large' });
+    moveTo('Asia/Tokyo');
+    await showTab();
+    prefs.reset();
+    moveTo('America/New_York');
+    await prefs.load();
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'GET']);
+  });
+
   it('shares a newer state from another tab that a conflict brings', async () => {
     mockApi({
       'GET settings': [{ body: stored() }],
@@ -190,6 +365,27 @@ describe('prefs', () => {
       true,
     ]);
     expect(prefs.values.density).toBe('comfortable');
+  });
+
+  it('keeps a value changed again when the answer to the save before it arrives', async () => {
+    const answers: (() => void)[] = [];
+    const later = (json: Record<string, unknown>, version: number) => () =>
+      new Promise<{ body: unknown }>((resolve) => answers.push(() => resolve({ body: stored(json, version) })));
+    mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [later({ font_size: 'large' }, 2), later({ font_size: 'small' }, 3)],
+    });
+    await prefs.load();
+    prefs.set({ font_size: 'large' });
+    prefs.set({ font_size: 'small' });
+    answers[0]!();
+    // The first one is stored, the second on its way: the page shows the second all along.
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    expect(prefs.version).toBe(2);
+    expect(prefs.values.font_size).toBe('small');
+    answers[1]!();
+    await prefs.settled();
+    expect(prefs.values.font_size).toBe('small');
   });
 
   it('tells a page that nothing is saved without the account’s settings and after a sign-out', async () => {

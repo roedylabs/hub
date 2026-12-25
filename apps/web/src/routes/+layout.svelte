@@ -45,9 +45,15 @@
   without the sidebar, under the brand, "Roedy Hub". Exactly one `main` per route: the
   shell's, otherwise the page's own (`#lib/landmark.ts`).
 
-  In the administration "No connection" covers the frame when the browser
-  goes offline or a request gets no answer, and tries again by itself
-  (`Reconnect`); what is entered stays.
+  In the administration and in Account "No connection" covers the frame when
+  the browser goes offline or a request gets no answer, and tries again by
+  itself (`Reconnect`); what is entered stays.
+
+  When the account's settings did not load, the pages of Account that show
+  them would have only the defaults, as if they were set. The frame says so in
+  their place, with "Try again" (`SettingsMissing`), and the phone's list
+  leaves their lines out. On every page they load again by themselves once the
+  hub answers after a lost connection.
 
   The frame's notice bar (`<roedy-notice-bar>`: maintenance mode, banner) sits
   at the top of every page, the error pages included. In maintenance mode a
@@ -94,6 +100,7 @@
     Header,
     type HeaderValues,
     type HubEntryKey,
+    isApiError,
     network,
     NetworkError,
     Reconnect,
@@ -124,6 +131,7 @@
   import HubBell from '#lib/components/HubBell.svelte';
   import HubSearchField from '#lib/components/search/HubSearchField.svelte';
   import HubSearchScreen from '#lib/components/search/HubSearchScreen.svelte';
+  import SettingsMissing from '#lib/components/SettingsMissing.svelte';
   import { hubGroups, hubTabs } from '#lib/hub-nav.ts';
   import { langChoices } from '#lib/language.ts';
   import { maintenanceNote } from '#lib/maintenance-note.ts';
@@ -144,7 +152,13 @@
     sectionOf,
   } from '#lib/settings-nav.ts';
   import { pausedUntil } from '#lib/notifications-page.svelte.ts';
-  import { settingsFrame, settingsGroups, settingsHints, settingsSubs } from '#lib/settings-frame.svelte.ts';
+  import {
+    SETTINGS_PAGES,
+    settingsFrame,
+    settingsGroups,
+    settingsHints,
+    settingsSubs,
+  } from '#lib/settings-frame.svelte.ts';
   // Registers what happens when the session ends in another tab or from outside.
   import '#lib/state/account.ts';
   import { push } from '#lib/push.svelte.ts';
@@ -160,17 +174,33 @@
   // An error the gateway answered with: the page shows it without loading anything else.
   const gatewayError = gatewayErrorIn();
 
+  /** The account's settings did not load: what `prefs` has are the defaults, and what was changed on them since. */
+  const settingsMissing = $derived(session.authed && prefs.loaded && !prefs.remote);
+
   /**
-   * Session, then the account's settings (theme, language); without them the defaults apply. A browser with push
-   * registers again for this session (`push.resume`). A session whose recovery codes the required setup showed and
-   * Continue has not confirmed counts as signed out (the server answers 401 `codes_unconfirmed`). `signal` ends the
-   * loading early (an attempt of the offline page that hangs); `false` when the hub did not answer, so that the offline
-   * page waits for its next attempt.
+   * Loads the account's settings: at the start, with "Try again" and once the hub answers again. A failure stays silent
+   * here, what is missing says so itself. After 401 the session has ended, and the frame leads to the sign-in; but only
+   * while this attempt counts: one that another replaced, such as the previous account's, says nothing about it.
+   */
+  async function loadSettings(): Promise<void> {
+    try {
+      await prefs.load();
+    } catch (error) {
+      if (settingsMissing && !prefs.loading && isApiError(error, 401)) void session.refreshUser().catch(() => {});
+    }
+  }
+
+  /**
+   * Session, then the account's settings (theme, language); without them the defaults apply, and Account says so
+   * (`settingsMissing`). A browser with push registers again for this session (`push.resume`). A session whose recovery
+   * codes the required setup showed and Continue has not confirmed counts as signed out (the server answers 401
+   * `codes_unconfirmed`). `signal` ends the loading early (an attempt of the offline page that hangs); `false` when the
+   * hub did not answer, so that the offline page waits for its next attempt.
    */
   async function start(signal?: AbortSignal): Promise<boolean> {
     await session.load(signal);
     if (session.status === 'error') return session.failure !== 'offline';
-    if (session.authed) await prefs.load().catch(() => {});
+    if (session.authed) await loadSettings();
     if (session.authed && session.user) push.resume(session.user.id).catch(() => {});
     return true;
   }
@@ -458,6 +488,11 @@
 
   /** The settings themselves (`/hub/account/…`): what is set and what needs a look, for the sidebar and the list. */
   const settingsArea = $derived(shell && section === 'account');
+  /** The open page when it shows the account's settings and they are missing: the frame says so in its place. */
+  const missingPage = $derived.by(() => {
+    const open = settingsArea && settingsMissing ? pageOf(path) : null;
+    return open && SETTINGS_PAGES.includes(open.id) ? open : null;
+  });
   // Another account (or none): nothing of the previous one stays. Before the loading below, so that on the first
   // page the reset doesn't discard what that loads.
   $effect(() => {
@@ -494,6 +529,8 @@
           name: session.userName,
           email: session.user?.email ?? '',
           values: prefs.values,
+          missing: settingsMissing,
+          zone: prefs.timeZone,
           mfa: settingsFrame.mfa,
           failed: settingsFrame.failed,
           now: frameNow,
@@ -504,6 +541,8 @@
     settingsArea
       ? settingsHints({
           values: prefs.values,
+          missing: settingsMissing,
+          zone: prefs.timeZone,
           mfa: settingsFrame.mfa,
           mfaRequired: settingsFrame.mfaRequired,
           recoveryUnused: settingsFrame.recoveryUnused,
@@ -574,9 +613,14 @@
   // of the requests a page sends at once, one can fail and the next be answered. An offline phase can also end without
   // an answer (`reached` is empty then); the message stays until there is one. When only the browser said "offline",
   // `network` knows nothing of it: the message's own attempts close it.
+  // On every page the account's settings load again when they are missing. Not while they load: often it is their own
+  // answer that ends the offline phase, and a new attempt would discard it. When they are there, the device may have
+  // moved to another time zone meanwhile.
   $effect(() =>
     network.onReturn(() => {
       if (network.reached.size) net.close();
+      if (prefs.remote) void prefs.followZone();
+      else if (settingsMissing && !prefs.loading) void loadSettings();
     }),
   );
   // Only when the layout goes.
@@ -766,6 +810,26 @@
     if (scroller) scroller.scrollTop = 0;
   });
 
+  // The page and "Couldn't load your settings" take each other's place, at the same address: the control that had the
+  // focus goes, and the focus would fall back on the document. The heading, which both have, takes it. "No connection"
+  // can lie over them meanwhile and gives the focus back when it closes; when that control is gone, the same applies.
+  let contentFocus: { path: string; covered: boolean; within: boolean } | null = null;
+  $effect.pre(() => {
+    void missingPage;
+    const covered = net.open;
+    const at = path;
+    const before = contentFocus?.path === at ? contentFocus : null;
+    // Under the message it is where it was when that opened.
+    const within = before?.covered ? before.within : !!untrack(() => scroller)?.contains(document.activeElement);
+    contentFocus = { path: at, covered, within };
+    if (!before || !within) return;
+    void tick().then(() => {
+      const now = document.activeElement;
+      if (at !== path || (now && now !== document.body && now.isConnected)) return;
+      document.getElementById('st-h1')?.focus({ preventScroll: true });
+    });
+  });
+
   /** Document title per route (WCAG 2.4.2). */
   const title = $derived(
     pageTitle({ path, appName: session.appName, auth: guest.title, error: forbidden ? '403' : null }),
@@ -786,9 +850,20 @@
 />
 <svelte:body onkeydown={onShortcut} />
 
-<!-- Page content; administration without admin rights "Access denied". -->
+<!-- Page content; administration without admin rights "Access denied"; settings that did not load say so. -->
 {#snippet content()}
-  {#if forbidden}<ErrorView code="403" appName={session.appName} />{:else}{@render children()}{/if}
+  {#if forbidden}<ErrorView code="403" appName={session.appName} />
+  {:else if missingPage}
+    <!-- Its own instance per page: each of them announces it. -->
+    {#key missingPage.id}
+      <SettingsMissing
+        title={missingPage.label}
+        lead={missingPage.desc}
+        busy={prefs.loading}
+        onretry={() => void loadSettings()}
+      />
+    {/key}
+  {:else}{@render children()}{/if}
 {/snippet}
 
 {#snippet notices()}<roedy-notice-bar

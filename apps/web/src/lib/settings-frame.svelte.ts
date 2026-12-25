@@ -6,10 +6,12 @@
  * administration's pages with what each is for (`sub`) and a count where one
  * has it (`badge`: the updates available). Multi-factor comes from the server
  * when the settings open (`load`); the rest from the session and the
- * settings. The same answer keeps `session.systemMail` current for the pages:
- * the configuration is from the start of the web app.
+ * settings – nothing of these when they did not load (`missing`), since the
+ * defaults would look like a choice. The same answer keeps
+ * `session.systemMail` current for the pages: the configuration is from the
+ * start of the web app.
  */
-import { api, effectiveZone, type SettingsNavBadge, type SettingsNavGroup, type SettingsNavRow } from '@roedy/ui';
+import { api, type SettingsNavBadge, type SettingsNavGroup, type SettingsNavRow } from '@roedy/ui';
 import { modeLabel } from '#lib/appearance.ts';
 import { langName } from '#lib/language.ts';
 import { pauseText } from '#lib/notifications-page.svelte.ts';
@@ -70,10 +72,17 @@ export class SettingsFrameData {
 
 export const settingsFrame = new SettingsFrameData();
 
+/** The pages (`PanelPage.id`) that show the account's settings; the others do without them. */
+export const SETTINGS_PAGES: readonly string[] = ['notifications', 'appearance', 'language', 'general'];
+
 export interface SubInput {
   name: string;
   email: string;
   values: Settings;
+  /** The account's settings did not load: `values` are the defaults. */
+  missing: boolean;
+  /** The time zone that applies (`prefs.timeZone`). */
+  zone: string;
   mfa: boolean | null;
   /** Whether multi-factor is on could not be loaded. */
   failed: boolean;
@@ -83,6 +92,10 @@ export interface SubInput {
 
 export interface HintInput {
   values: Settings;
+  /** The account's settings did not load: `values` are the defaults, or what was changed while they loaded. */
+  missing: boolean;
+  /** The time zone that applies (`prefs.timeZone`). */
+  zone: string;
   mfa: boolean | null;
   /** The organization requires a second step of this account. */
   mfaRequired: boolean;
@@ -101,9 +114,9 @@ export interface SettingsHints {
 export const CODES_LOW = 2;
 
 /** "Paused until …" while a pause runs; otherwise empty. */
-function pausedText(values: Settings, now: number): string {
+function pausedText({ values, zone, now }: Pick<SubInput, 'values' | 'zone' | 'now'>): string {
   const pause = values.pause_until ? Date.parse(values.pause_until) : NaN;
-  return pause > now ? m.settings_sub_paused({ t: pauseText(pause, now, effectiveZone(values)) }) : '';
+  return pause > now ? m.settings_sub_paused({ t: pauseText(pause, now, zone) }) : '';
 }
 
 function codesText(n: number): string {
@@ -115,18 +128,15 @@ function codesText(n: number): string {
 /**
  * What needs a look (canvas "Settings › Account", sidebar): Security in the error colour with a mark when the
  * organization requires a second step and none is set up, or {@link CODES_LOW} or fewer recovery codes are left;
- * Notifications quietly while paused or with the bell off.
+ * Notifications quietly while paused or with the bell off, as long as the settings did not fail to load.
  */
 export function settingsHints(input: HintInput): SettingsHints {
   const mfaMissing = input.mfaRequired && input.mfa === false;
   const codesLow = input.mfa === true && input.recoveryUnused !== null && input.recoveryUnused <= CODES_LOW;
   const security = mfaMissing ? m.settings_hint_mfa_required() : codesLow ? codesText(input.recoveryUnused ?? 0) : '';
-  const paused = pausedText(input.values, input.now);
+  const notifications = pausedText(input) || (!input.values.bell ? m.settings_sub_bell_off() : '');
   return {
-    hints: {
-      security,
-      notifications: paused || (!input.values.bell ? m.settings_sub_bell_off() : ''),
-    },
+    hints: { security, notifications: input.missing ? '' : notifications },
     warns: { security: mfaMissing || codesLow },
   };
 }
@@ -135,22 +145,23 @@ export function settingsHints(input: HintInput): SettingsHints {
 export function settingsSubs(input: SubInput): Record<string, string | null> {
   const v = input.values;
   const notifications =
-    pausedText(v, input.now) ||
+    pausedText(input) ||
     (!v.bell
       ? m.settings_sub_bell_off()
       : v.quiet_hours
         ? `${m.settings_sub_bell_on()} · ${m.settings_sub_quiet()}`
         : m.settings_sub_bell_on());
   const security = input.mfa === null ? null : input.mfa ? m.settings_sub_mfa_on() : m.settings_sub_mfa_off();
-  return {
+  const subs = {
     profile: `${input.name} · ${input.email}`,
     security: input.failed ? '' : security,
     notifications,
     log: m.settings_sub_log(),
     appearance: modeLabel(v.mode ?? 'system'),
-    language: `${v.lang === 'system' ? m.appearance_mode_system() : langName(v.lang)} · ${zonePlace(effectiveZone(v))}`,
+    language: `${v.lang === 'system' ? m.appearance_mode_system() : langName(v.lang)} · ${zonePlace(input.zone)}`,
     general: m.settings_sub_undo({ s: v.undo_delay }),
   };
+  return input.missing ? { ...subs, ...Object.fromEntries(SETTINGS_PAGES.map((id) => [id, ''])) } : subs;
 }
 
 /**
