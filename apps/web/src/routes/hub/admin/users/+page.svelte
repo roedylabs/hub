@@ -176,15 +176,15 @@
   let roles = $state<HTMLElement>();
   const roleButton = () => document.getElementById('ad-sel-role');
 
-  // Opened, the list takes the focus on the chosen role (the first while the selection's roles differ).
+  // Opened, the list takes the focus on the chosen role (the first while the selection's roles differ): at once, any
+  // later it could take it from "No connection", under which the list stays open.
   $effect(() => {
     const list = roles;
     if (!list) return;
-    const timer = setTimeout(() => {
+    untrack(() => {
       const options = list.querySelectorAll<HTMLElement>('[role="option"]');
       (list.querySelector<HTMLElement>('[aria-selected="true"]') ?? options[0])?.focus();
-    }, 0);
-    return () => clearTimeout(timer);
+    });
   });
 
   function pickRole(role: RoleCard) {

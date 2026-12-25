@@ -282,7 +282,8 @@ describe('Administration › Users', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Change role' }));
     const roles = view.getByRole('listbox');
     const chosen = within(roles).getByRole('option', { selected: true });
-    await vi.waitFor(() => expect(chosen).toHaveFocus());
+    // As the list opens: any later it could take the focus from the message.
+    expect(chosen).toHaveFocus();
     const lost = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
     const message = lost.getByRole('alertdialog', { name: 'No connection' });
     const retry = within(message).getByRole('button', { name: 'Try now' });
