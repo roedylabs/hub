@@ -5,6 +5,12 @@
 import type { Attachment } from 'svelte/attachments';
 import { on } from 'svelte/events';
 
+const MODAL = '[aria-modal="true"]';
+
+/** Whether a dialog shows, and does not wait closed in the page. */
+const shows = (dialog: Element) =>
+  typeof dialog.checkVisibility !== 'function' || dialog.checkVisibility({ visibilityProperty: true });
+
 /**
  * Whether `target` lies beside `root`, an open popup with its toggle: the focus or a click there closes it. Not in a
  * dialog laid over the page ("No connection") or on the ground around it: the popup waits under it and gets the focus
@@ -12,7 +18,7 @@ import { on } from 'svelte/events';
  */
 export function beside(root: Element | null | undefined, target: EventTarget | null): boolean {
   if (!root || !(target instanceof Element) || root.contains(target)) return false;
-  const dialog = target.closest('[aria-modal="true"]') ?? target.querySelector('[aria-modal="true"]');
+  const dialog = target.closest(MODAL) ?? [...target.querySelectorAll(MODAL)].find(shows);
   return !dialog || dialog.contains(root);
 }
 

@@ -28,6 +28,12 @@ describe('beside', () => {
     for (const id of ['option', 'ok', 'ground']) expect(beside(find('own'), find(id))).toBe(false);
   });
 
+  it('is the ground around a dialog that waits closed in the page', () => {
+    // jsdom lays nothing out: the dialog says itself that it does not show.
+    find('over').checkVisibility = () => false;
+    expect(beside(find('popup'), find('ground'))).toBe(true);
+  });
+
   it('is not where the focus goes nowhere, nor without a popup', () => {
     for (const target of [null, document, window]) expect(beside(find('popup'), target)).toBe(false);
     for (const root of [null, undefined]) expect(beside(root, find('next'))).toBe(false);
