@@ -628,7 +628,9 @@ cannot be reached, a retry.
   a modal dialog that the page shows over it in the top layer: after one
   opened with `showModal()` the browser puts the focus back by itself; after
   one in an open popover (`aria-modal="true"`, like "No connection") the page
-  puts it back on what had it, the bell's `shadowRoot.activeElement`. As a
+  puts it back, within 100 ms, on what had it, the bell's
+  `shadowRoot.activeElement`. While the dialog has the focus the list stays
+  as it is; what is new shows after it, even if the focus stays away. As a
   sheet it follows the finger down and closes past 30 % of its height or when
   flicked, springs back otherwise, and a list scrolled down scrolls first;
   Escape and a tap on the scrim let it glide down (380 ms, taking no taps or

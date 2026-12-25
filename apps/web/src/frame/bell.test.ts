@@ -430,6 +430,31 @@ describe('<roedy-notification-bell>', () => {
     const count = (unread: number) => {
       for (const listener of live.listeners) listener(unread);
     };
+    /** The list with one more, `N4`. */
+    const newer = { ...LIST.notifications[0], id: 'N4', title: 'Reminder', created_at: minutesAgo(0) };
+    const LONGER = { status: 200, body: { ...LIST, notifications: [newer, ...LIST.notifications], unread: 3 } };
+    const ids = (bell: Bell) => rows(bell).map((row) => row.dataset.id);
+
+    // jsdom lays nothing out: here the test says when the dialog that the panel watches changes its size.
+    let watched: Element[] = [];
+    let resized = () => {};
+    beforeEach(() => {
+      watched = [];
+      class Sizes {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe(element: Element) {
+          watched.push(element);
+        }
+        disconnect() {
+          watched = [];
+        }
+      }
+      vi.stubGlobal('ResizeObserver', Sizes);
+    });
+    /** From here on the test moves the time. */
+    const stopClock = () => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW });
 
     /** The panel open, with the focus on the notification `N2`. */
     async function onRow(...later: Reply[]) {
@@ -464,11 +489,7 @@ describe('<roedy-notification-bell>', () => {
     });
 
     it('shows what came meanwhile once the focus is back, and keeps it on its notification', async () => {
-      const newer = { ...LIST.notifications[0], id: 'N4', title: 'Reminder', created_at: minutesAgo(0) };
-      const { bell, row } = await onRow({
-        status: 200,
-        body: { ...LIST, notifications: [newer, ...LIST.notifications], unread: 3 },
-      });
+      const { bell, row } = await onRow(LONGER);
       const { answered } = await noConnection();
       // The hub answers the bell before the message has asked it again.
       count(3);
@@ -476,9 +497,25 @@ describe('<roedy-notification-bell>', () => {
       expect(toggle(bell).getAttribute('aria-label')).toBe('Notifications, 3 unread');
       expect(row.isConnected).toBe(true);
       answered();
-      expect(rows(bell).map((r) => r.dataset.id)).toEqual(['N4', 'N3', 'N2', 'N1']);
+      expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
       expect(focused(bell)?.dataset.key).toBe('open:N2');
       expect(shadow(bell).querySelector('.pill')!.textContent).toBe('3 new');
+    });
+
+    it('shows it also when nothing had the focus before, and the message gives it back to nothing', async () => {
+      const { bell, row } = await onRow(LONGER);
+      row.blur();
+      const { ground, answered } = await noConnection();
+      count(3);
+      await settle();
+      expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+      expect(watched).toEqual([ground.firstElementChild]);
+      stopClock();
+      answered();
+      resized();
+      vi.advanceTimersByTime(100);
+      expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+      expect(document.activeElement).toBe(document.body);
     });
 
     it('keeps the focus in the panel when nothing is left to mark as read meanwhile', async () => {
@@ -522,11 +559,20 @@ describe('<roedy-notification-bell>', () => {
         document.body.insertAdjacentHTML('beforeend', html);
         return document.body.lastElementChild as HTMLElement;
       }
-      const OPEN = '<div popover="manual" data-open><div aria-modal="true"><button></button></div></div>';
+      // For jsdom a popover never shows, and what does not show gets no focus.
+      const OPEN =
+        '<div popover="manual" data-open style="display: block"><div aria-modal="true"><button></button></div></div>';
+      const NATIVE = '<dialog open data-open><button></button></dialog>';
+      /** The dialog gets the focus, as when a page opens one. */
+      function enter(ground: HTMLElement) {
+        const button = ground.querySelector('button')!;
+        button.focus();
+        expect(document.activeElement).toBe(button);
+      }
 
       it.each([
         ['stays open', 'one in an open popover', OPEN],
-        ['stays open', 'one of the browser’s own', '<dialog open data-open><button></button></dialog>'],
+        ['stays open', 'one of the browser’s own', NATIVE],
         // From the top layer the panel would cover it.
         [
           popovers ? 'closes' : 'stays open',
@@ -538,7 +584,7 @@ describe('<roedy-notification-bell>', () => {
         const open = does === 'stays open';
         const { bell } = await onRow();
         const ground = add(html);
-        ground.querySelector('button')!.focus();
+        enter(ground);
         expect(bell.open).toBe(open);
         press(ground);
         expect(bell.open).toBe(open);
@@ -560,6 +606,70 @@ describe('<roedy-notification-bell>', () => {
         over.remove();
         press(document.body);
         expect(bell.open).toBe(false);
+      });
+
+      it.each([
+        ['is removed', OPEN, (ground: HTMLElement) => ground.remove()],
+        ['closes', NATIVE, (ground: HTMLElement) => ground.removeAttribute('data-open')],
+      ])('shows what came meanwhile once the dialog %s, without the focus too', async (_, html, go) => {
+        const { bell } = await onRow(LONGER);
+        const ground = add(html);
+        enter(ground);
+        count(3);
+        await settle();
+        stopClock();
+        // Another size alone, as in a window made narrower, does not say that it is gone.
+        resized();
+        vi.advanceTimersByTime(100);
+        expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+        go(ground);
+        resized();
+        vi.advanceTimersByTime(100);
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(watched).toEqual([]);
+      });
+
+      it('waits for the next dialog that has the focus, and then a moment for the focus', async () => {
+        const { bell, row } = await onRow(LONGER);
+        const [first, second] = [add(OPEN), add(OPEN)];
+        enter(first);
+        count(3);
+        await settle();
+        stopClock();
+        enter(second);
+        first.remove();
+        resized();
+        vi.advanceTimersByTime(100);
+        expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+        expect(watched).toEqual([second.firstElementChild]);
+        second.remove();
+        resized();
+        vi.advanceTimersByTime(90);
+        // Its notification is still the same element.
+        row.focus();
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(focused(bell)?.dataset.key).toBe('open:N2');
+      });
+
+      it('shows a new list that waited also when the number alone changes first after the dialog', async () => {
+        const { bell } = await onRow(LONGER);
+        const ground = add(OPEN);
+        enter(ground);
+        count(3);
+        await settle();
+        ground.remove();
+        count(4);
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+      });
+
+      it('leaves the dialog alone once it is closed itself', async () => {
+        const { bell } = await onRow(LONGER);
+        enter(add(OPEN));
+        count(3);
+        await settle();
+        expect(watched).toHaveLength(1);
+        bell.close();
+        expect(watched).toEqual([]);
       });
     });
   });

@@ -59,7 +59,7 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
   });
 }
 
-// jsdom lacks ResizeObserver; `bind:clientWidth` needs it (setup page).
+// jsdom lacks ResizeObserver; `bind:clientWidth` (setup page) and the notification bell need it.
 if (typeof window !== 'undefined' && typeof window.ResizeObserver !== 'function') {
   window.ResizeObserver = class {
     readonly callback: ResizeObserverCallback;
