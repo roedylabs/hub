@@ -1001,18 +1001,14 @@ mod tests {
         }
     }
 
-    /// A ready copy of the account's data: at the bell in both languages with
-    /// the expiry in the user's time zone (Berlin by default) and date
-    /// format, and one mail.
+    /// A ready copy of the account's data: at the bell in both languages and
+    /// in one mail, with the expiry in the user's time zone (Berlin by
+    /// default). The month is spelled out, although the date format of this
+    /// account, in English and without a country, is `iso`.
     #[test]
     fn a_ready_copy_goes_to_the_bell_and_by_mail() {
         let conn = conn();
         let id = add(&conn, "max@example.com", Role::User);
-        let settings = settings::Settings {
-            date_format: Some(settings::DateFormat::De),
-            ..settings::Settings::default()
-        };
-        settings::save(&conn, &id, 0, &settings).unwrap();
         let ready = Ready {
             ready_at: "2026-12-13T23:30:00.000Z".into(),
             expires_at: "2026-12-20T23:30:00.000Z".into(),

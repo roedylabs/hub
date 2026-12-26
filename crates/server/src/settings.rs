@@ -187,9 +187,9 @@ choice!(
     }
 );
 choice!(
-    /// Date in digits. The hub's mails spell `de` out with the month's name
-    /// ("October 25, 2026"), which the contract allows for running text
-    /// (§ 6.1); the others they write in digits.
+    /// Date in digits, for the lists and tables of the apps. Running text
+    /// spells the month out whatever the format ("October 25, 2026"), also in
+    /// the hub's own mails and notices (contract § 6.1).
     DateFormat {
         /// "25.10.2026"
         De = "de",
@@ -628,13 +628,12 @@ impl Stored {
         self.settings.formats(self.lang)
     }
 
-    /// Time zone, formats and language of the user's mails.
+    /// Time zone, clock and language of the user's mails and notices. Without
+    /// the date format: they spell the month out ([`DateFormat`]).
     pub fn format(&self) -> Format {
-        let formats = self.formats();
         Format::new(
             self.settings.time_zone.as_str(),
-            formats.date,
-            formats.time,
+            self.formats().time,
             self.lang,
         )
     }
@@ -742,7 +741,7 @@ pub fn lang_of(conn: &Connection, user_id: &str) -> anyhow::Result<Language> {
     Ok(load(conn, user_id)?.lang)
 }
 
-/// Time zone, formats and language of a user's mails ([`Stored::format`]).
+/// Time zone, clock and language of a user's mails ([`Stored::format`]).
 pub fn format_of(conn: &Connection, user_id: &str) -> anyhow::Result<Format> {
     Ok(load(conn, user_id)?.format())
 }
@@ -752,9 +751,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::db::repo::users::{
-        Role,
-        tests::{add, conn},
+    use crate::{
+        db::repo::users::{
+            Role,
+            tests::{add, conn},
+        },
+        i18n::{t, tf},
     };
 
     fn changes(value: Value) -> Map<String, Value> {
@@ -978,6 +980,62 @@ mod tests {
             mail.time("2026-10-30T13:07:00Z".parse().unwrap()),
             "2:07 PM"
         );
+    }
+
+    /// The date format is for digits in the lists and tables of the apps:
+    /// they get the one that applies, while the hub's own mails and notices
+    /// spell the month out with every one of them.
+    #[test]
+    fn mails_spell_the_month_out_with_every_date_format() {
+        let at = "2026-10-30T13:07:00Z".parse().unwrap();
+        let german = tf(
+            Language::German,
+            "format.date",
+            &[
+                ("day", &30),
+                ("month", &t(Language::German, "format.month.10")),
+                ("year", &2026),
+            ],
+        );
+        for (lang, spelled_out, without_region) in [
+            (Language::English, "October 30, 2026", "iso"),
+            (Language::German, german.as_str(), "de"),
+        ] {
+            for (region, automatic) in [
+                (None, without_region),
+                (Some(Region::Germany), "de"),
+                (Some(Region::Austria), "de"),
+                (Some(Region::Switzerland), "de"),
+                (Some(Region::France), "dmy"),
+                (Some(Region::Italy), "dmy"),
+                (Some(Region::Netherlands), "dmy"),
+                (Some(Region::Spain), "dmy"),
+                (Some(Region::UnitedKingdom), "dmy"),
+                (Some(Region::UnitedStates), "us"),
+            ] {
+                for (date_format, applies) in [
+                    (None, automatic),
+                    (Some(DateFormat::De), "de"),
+                    (Some(DateFormat::Dmy), "dmy"),
+                    (Some(DateFormat::Iso), "iso"),
+                    (Some(DateFormat::Us), "us"),
+                ] {
+                    let stored = Stored {
+                        version: 1,
+                        settings: Settings {
+                            region,
+                            date_format,
+                            ..Settings::default()
+                        },
+                        rewrite: false,
+                        lang,
+                    };
+                    let case = (lang, region, date_format);
+                    assert_eq!(stored.app_prefs().date_format, applies, "{case:?}");
+                    assert_eq!(stored.format().date(at), spelled_out, "{case:?}");
+                }
+            }
+        }
     }
 
     #[test]

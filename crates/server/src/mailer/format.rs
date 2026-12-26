@@ -1,39 +1,38 @@
-//! Details in mails – dates, times and names – in the recipient's time zone
-//! and formats (`time_zone`, `date_format`, `time_format` of their settings,
+//! Details in mails and notices – dates, times and names – in the recipient's
+//! time zone and on their clock (`time_zone`, `time_format` of their settings,
 //! `crate::settings`), with the words of their language (month names,
-//! "Today") from the locale files. For recipients without an account
-//! (invitations) the default formats apply in the inviter's language.
+//! "Today") from the locale files. A date always spells the month out: their
+//! `date_format` is for digits, in the lists and tables of the apps. For
+//! recipients without an account (invitations) the defaults apply in the
+//! inviter's language.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/mailer/format.rs`) without
-//! intervals, plus the date format `dmy`; sizes for the audit log.
+//! intervals and dates in digits; sizes for the audit log.
 
 use jiff::{Timestamp, tz::TimeZone};
 
 pub use crate::api::sessions::short_ip;
 use crate::{
     i18n::{plural, t, tf},
-    settings::{DateFormat, Language, TimeFormat},
+    settings::{Language, TimeFormat},
 };
 
 /// Default time zone, as in Roedy Mail.
 pub const DEFAULT_TZ: &str = "Europe/Berlin";
 
-/// Time zone, formats and language of a recipient.
+/// Time zone, clock and language of a recipient.
 #[derive(Debug, Clone)]
 pub struct Format {
     tz: TimeZone,
-    date: DateFormat,
     time: TimeFormat,
     lang: Language,
 }
 
 impl Default for Format {
-    /// The default zone, the date spelled out and the 24-hour clock, in
-    /// English.
+    /// The default zone and the 24-hour clock, in English.
     fn default() -> Self {
         Self {
             tz: named_zone(DEFAULT_TZ),
-            date: DateFormat::De,
             time: TimeFormat::H24,
             lang: Language::default(),
         }
@@ -41,17 +40,16 @@ impl Default for Format {
 }
 
 impl Format {
-    /// Time zone as IANA name (unknown → default), formats and language.
-    pub fn new(tz: &str, date: DateFormat, time: TimeFormat, lang: Language) -> Self {
+    /// Time zone as IANA name (unknown → default), clock and language.
+    pub fn new(tz: &str, time: TimeFormat, lang: Language) -> Self {
         Self {
             tz: named_zone(tz),
-            date,
             time,
             lang,
         }
     }
 
-    /// The same formats in `lang`: for recipients without settings
+    /// The same zone and clock in `lang`: for recipients without settings
     /// (invitations).
     #[must_use]
     pub fn with_lang(self, lang: Language) -> Self {
@@ -63,26 +61,20 @@ impl Format {
         self.lang
     }
 
-    /// Date: `de` spelled out with the month's name ("October 30, 2026", in
-    /// German "30. Oktober 2026"), `dmy` "30/10/2026", `iso` "2026-10-30",
-    /// `us` "10/30/2026".
+    /// Date with the month's name, the way the language writes it: "October
+    /// 30, 2026", in German "30. Oktober 2026".
     pub fn date(&self, at: Timestamp) -> String {
         let at = at.to_zoned_datetime(self.tz.clone());
         let (year, month, day) = (at.year(), at.month(), at.day());
-        match self.date {
-            DateFormat::De => tf(
-                self.lang,
-                "format.date",
-                &[
-                    ("day", &day),
-                    ("month", &t(self.lang, &format!("format.month.{month}"))),
-                    ("year", &year),
-                ],
-            ),
-            DateFormat::Dmy => format!("{day:02}/{month:02}/{year:04}"),
-            DateFormat::Iso => format!("{year:04}-{month:02}-{day:02}"),
-            DateFormat::Us => format!("{month:02}/{day:02}/{year:04}"),
-        }
+        tf(
+            self.lang,
+            "format.date",
+            &[
+                ("day", &day),
+                ("month", &t(self.lang, &format!("format.month.{month}"))),
+                ("year", &year),
+            ],
+        )
     }
 
     /// Time: "15:57" with the suffix of the language if it has one, or
@@ -233,12 +225,7 @@ mod tests {
         // 30.10. 23:30 UTC is already the 31st in Berlin.
         assert_eq!(format.date(at("2026-10-30T23:30:00Z")), "October 31, 2026");
         assert_eq!(format.date(at("2026-03-01T12:00:00Z")), "March 1, 2026");
-        let new_york = Format::new(
-            "America/New_York",
-            DateFormat::De,
-            TimeFormat::H24,
-            Language::English,
-        );
+        let new_york = Format::new("America/New_York", TimeFormat::H24, Language::English);
         assert_eq!(
             new_york.date(at("2026-10-31T02:00:00Z")),
             "October 30, 2026"
@@ -271,42 +258,22 @@ mod tests {
 
     #[test]
     fn unknown_zone_falls_back() {
-        let format = Format::new(
-            "Mars/Olympus",
-            DateFormat::De,
-            TimeFormat::H24,
-            Language::English,
-        );
+        let format = Format::new("Mars/Olympus", TimeFormat::H24, Language::English);
         assert_eq!(format.time(at("2026-10-24T13:57:00Z")), "15:57");
     }
 
     #[test]
-    fn formats_in_digits_and_on_the_12_hour_clock() {
+    fn times_on_the_12_and_24_hour_clock() {
         let at_ = at("2026-10-30T13:07:00Z");
-        let with = |date, time| Format::new("Europe/London", date, time, Language::German);
-        assert_eq!(
-            with(DateFormat::Dmy, TimeFormat::H12).date(at_),
-            "30/10/2026"
-        );
-        assert_eq!(
-            with(DateFormat::Iso, TimeFormat::H12).date(at_),
-            "2026-10-30"
-        );
-        assert_eq!(
-            with(DateFormat::Us, TimeFormat::H12).date(at_),
-            "10/30/2026"
-        );
-        assert_eq!(with(DateFormat::Us, TimeFormat::H12).time(at_), "1:07 PM");
+        let with = |time| Format::new("Europe/London", time, Language::German);
+        assert_eq!(with(TimeFormat::H12).time(at_), "1:07 PM");
         let midnight = at("2026-10-30T00:05:00Z");
-        assert_eq!(
-            with(DateFormat::Us, TimeFormat::H12).time(midnight),
-            "12:05 AM"
-        );
+        assert_eq!(with(TimeFormat::H12).time(midnight), "12:05 AM");
         let noon = at("2026-10-30T12:00:00Z");
-        assert_eq!(with(DateFormat::Us, TimeFormat::H12).time(noon), "12:00 PM");
+        assert_eq!(with(TimeFormat::H12).time(noon), "12:00 PM");
         // The 24-hour clock keeps the language's suffix.
         assert_eq!(
-            with(DateFormat::Iso, TimeFormat::H24).time(at_),
+            with(TimeFormat::H24).time(at_),
             tf(Language::German, "format.time_24h", &[("time", &"13:07")])
         );
     }
