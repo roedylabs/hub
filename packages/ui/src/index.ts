@@ -76,6 +76,7 @@ export * from './keys.ts';
 export * from './landmark.ts';
 export * from './licenses.svelte.ts';
 export * from './links.ts';
+export * from './logo.ts';
 export * from './no-connection.svelte.ts';
 export * from './prefs.ts';
 export * from './settings.svelte.ts';

@@ -41,6 +41,7 @@
   import { subscribe } from '../../../../frame/live.ts';
   import { BELL_MESSAGES } from '../../../../frame/messages.ts';
   import { when } from '../../../../frame/notifications.ts';
+  import { LOGOS } from '#lib/brand.ts';
   import {
     NotificationSettings,
     type Channel,
@@ -357,6 +358,7 @@
   <SettingsCard id="nguard" bare {isMobile}>
     <SettingsHero
       id="nguard"
+      eyebrowLogo={LOGOS.hub}
       eyebrow={m.nt_eyebrow({ app })}
       title={tone === 'ok'
         ? m.nt_ok_title()

@@ -138,9 +138,9 @@ export const ACCENTS = {
 export type AccentName = keyof typeof ACCENTS;
 
 /**
- * The colour of each app, fixed and the same for everyone: its accent (`data-accent`) and the plate of its logo
- * (`APP_ICONS`). No colour is used twice. `hub` is Roedy Hub itself, the product: the pages before the sign-in and
- * the error pages; `start`, `account` and `admin` are its entries.
+ * The colour of each app, fixed and the same for everyone: its accent (`data-accent`) and the plate of its logo. No
+ * colour is used twice. `hub` is Roedy Hub itself, the product: the pages before the sign-in and the error pages;
+ * `start`, `account` and `admin` are its entries.
  */
 export const APP_COLORS = {
   hub: 'apricot',
@@ -152,87 +152,6 @@ export const APP_COLORS = {
   contacts: 'sky',
 } as const satisfies Record<string, AccentName>;
 export type AppColorName = keyof typeof APP_COLORS;
-
-/**
- * A shape of a logo's mark, a path on a 48 × 48 grid, by its layer: `back` is the ink at 55 %, `fill` the full ink,
- * `front` the full ink with a rim in the plate's colour that sets it off from what lies behind it, `outline` that
- * rim alone (3 wide), `line` a stroke in the plate's colour with round ends, `width` wide.
- */
-export interface AppIconShape {
-  layer: 'back' | 'fill' | 'front' | 'outline' | 'line';
-  d: string;
-  width?: number;
-}
-
-/** The three app tiles behind the marks of Start and Admin, at the top right. */
-const TILES_BEHIND = [
-  { layer: 'back', d: 'M23 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
-  { layer: 'back', d: 'M35 6h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z' },
-  { layer: 'back', d: 'M35 18h4a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3z' },
-] as const satisfies readonly AppIconShape[];
-
-/**
- * The hub's own logos, those of Roedy Hub itself and of its entries Start, Account and Admin: a plate in their colour
- * (`plate`, from `APP_COLORS`; the ink on it for the mark) with a mark in two layers, drawn in the order given.
- * `AppIcon` of `@roedy/ui` and the hub's frame draw them. Every other app brings its logo in its manifest (`icon`,
- * `entries[].icon`).
- */
-export const APP_ICONS = {
-  /** Roedy Hub, on apricot: four app tiles in front of their connections to three points. */
-  hub: {
-    plate: APP_COLORS.hub,
-    mark: [
-      {
-        // The three lines, each into its point: one path, so that where they meet they are no darker.
-        layer: 'back',
-        d: 'M15.8 10h3v6.4a1.5 1.5 0 0 1-3 0zM32.94 12.94l2.12 2.12-4.4 4.4a1.5 1.5 0 0 1-2.12-2.12zM38 29.2v3h-6.4a1.5 1.5 0 0 1 0-3zM17.3 5.6a4.2 4.2 0 1 1 0 8.4 4.2 4.2 0 0 1 0-8.4zM34.8 8a5.2 5.2 0 1 1 0 10.4 5.2 5.2 0 0 1 0-10.4zM38.2 26.5a4.2 4.2 0 1 1 0 8.4 4.2 4.2 0 0 1 0-8.4z',
-      },
-      {
-        layer: 'front',
-        d: 'M9.5 19.4h2.8a3.5 3.5 0 0 1 3.5 3.5v2.8a3.5 3.5 0 0 1-3.5 3.5h-2.8a3.5 3.5 0 0 1-3.5-3.5v-2.8a3.5 3.5 0 0 1 3.5-3.5zM22.3 19.4h2.8a3.5 3.5 0 0 1 3.5 3.5v2.8a3.5 3.5 0 0 1-3.5 3.5h-2.8a3.5 3.5 0 0 1-3.5-3.5v-2.8a3.5 3.5 0 0 1 3.5-3.5zM9.5 32.2h2.8a3.5 3.5 0 0 1 3.5 3.5v2.8a3.5 3.5 0 0 1-3.5 3.5h-2.8a3.5 3.5 0 0 1-3.5-3.5v-2.8a3.5 3.5 0 0 1 3.5-3.5zM22.3 32.2h2.8a3.5 3.5 0 0 1 3.5 3.5v2.8a3.5 3.5 0 0 1-3.5 3.5h-2.8a3.5 3.5 0 0 1-3.5-3.5v-2.8a3.5 3.5 0 0 1 3.5-3.5z',
-      },
-    ],
-  },
-  /** Roedy Start, on honey: a dashboard in front of the apps' tiles. */
-  start: {
-    plate: APP_COLORS.start,
-    mark: [
-      ...TILES_BEHIND,
-      {
-        // The card, and its three panels drawn the other way round: they are cut out of it and show the plate.
-        layer: 'front',
-        d: 'M11.4 17h15.2a5.4 5.4 0 0 1 5.4 5.4v14.2a5.4 5.4 0 0 1-5.4 5.4h-15.2a5.4 5.4 0 0 1-5.4-5.4v-14.2a5.4 5.4 0 0 1 5.4-5.4zM12.3 21.2a2.1 2.1 0 0 0-2.1 2.1v12.4a2.1 2.1 0 0 0 2.1 2.1h3.25a2.1 2.1 0 0 0 2.1-2.1v-12.4a2.1 2.1 0 0 0-2.1-2.1zM22.45 21.2a2.1 2.1 0 0 0-2.1 2.1v2.75a2.1 2.1 0 0 0 2.1 2.1h3.25a2.1 2.1 0 0 0 2.1-2.1v-2.75a2.1 2.1 0 0 0-2.1-2.1zM22.45 30.85a2.1 2.1 0 0 0-2.1 2.1v2.75a2.1 2.1 0 0 0 2.1 2.1h3.25a2.1 2.1 0 0 0 2.1-2.1v-2.75a2.1 2.1 0 0 0-2.1-2.1z',
-      },
-    ],
-  },
-  /** Roedy Account, on orchid: a person in front of a card. */
-  account: {
-    plate: APP_COLORS.account,
-    mark: [
-      { layer: 'back', d: 'M19 7h19a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4V11a4 4 0 0 1 4-4z' },
-      { layer: 'line', d: 'M31 15h6.5M31 21.5h4.5', width: 2.8 },
-      {
-        layer: 'outline',
-        d: 'M7 41c0-7.5 5.4-12 12-12s12 4.5 12 12M19 12.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z',
-      },
-      { layer: 'fill', d: 'M7 41c0-7.5 5.4-12 12-12s12 4.5 12 12z' },
-      { layer: 'fill', d: 'M19 12.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z' },
-    ],
-  },
-  /** Roedy Admin, on lavender: a shield with a tick in front of three tiles. */
-  admin: {
-    plate: APP_COLORS.admin,
-    mark: [
-      ...TILES_BEHIND,
-      {
-        layer: 'front',
-        d: 'M19 14.5l10.2 3.6a2.6 2.6 0 0 1 1.8 2.5v6.6c0 6.6-4.6 11.2-12 13.8-7.4-2.6-12-7.2-12-13.8v-6.6a2.6 2.6 0 0 1 1.8-2.5z',
-      },
-      { layer: 'line', d: 'M13.6 27.6l3.9 3.9 7-8', width: 3 },
-    ],
-  },
-} as const satisfies Record<string, { plate: PaletteName; mark: readonly AppIconShape[] }>;
-export type AppIconName = keyof typeof APP_ICONS;
 
 /** The accent where nothing names another: the hub's apricot. */
 export const DEFAULT_ACCENT: AccentName = 'apricot';

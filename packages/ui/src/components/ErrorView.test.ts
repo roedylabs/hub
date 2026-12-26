@@ -3,12 +3,15 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ErrorCode } from '../errors.ts';
+import { BOARD } from '../logos.test.data.ts';
 import { connectSettings } from '../settings.svelte.ts';
 import { ui } from '../state/ui.svelte.ts';
 import ErrorView from './ErrorView.svelte';
 
 const nav = vi.hoisted(() => ({ assign: vi.fn(), reload: vi.fn() }));
 const DESKTOP = window.innerWidth;
+/** Whose error page it is: the logo and the name the app passes in. */
+const APP = { logo: BOARD, appName: 'Roedy Hub' };
 
 /** Inside a layout's `main` (`setInMain`, which needs a layout around the page). */
 const landmark = vi.hoisted(() => ({ inMain: false }));
@@ -161,7 +164,7 @@ describe.each([
     const [main, second] = state.retry ? [a.retry, a.home] : [a.home, a.back];
     for (const mobile of [false, true]) {
       phone(mobile);
-      const view = render(ErrorView, { code: state.code, appName: 'Roedy Hub' });
+      const view = render(ErrorView, { code: state.code, ...APP });
       const card = view.getByRole('main');
       expect(within(card).getByRole('heading', { level: 1, name: state.title[i] })).toBeInTheDocument();
       expect(within(card).getByText(state.text[i])).toBeInTheDocument();
@@ -191,7 +194,7 @@ describe.each([
 describe('error page', () => {
   it('leads to the overview and back on 404, with the heading focused', async () => {
     stubLocation();
-    const view = render(ErrorView, { code: '404', appName: 'Roedy Hub' });
+    const view = render(ErrorView, { code: '404', ...APP });
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.getByRole('heading', { level: 1, name: 'Page not found' })).toHaveFocus();
     expect(view.queryByRole('button', { name: 'Try again' })).toBeNull();
@@ -218,7 +221,7 @@ describe('error page', () => {
       vi.useFakeTimers();
       stubLocation();
       phone(mobile);
-      const view = render(ErrorView, { code: '502', appName: 'Roedy Hub' });
+      const view = render(ErrorView, { code: '502', ...APP });
       const button = view.getByRole('button', { name: 'Try again' });
       expect(button).toHaveAttribute('aria-disabled', 'false');
       expect(button).toHaveAttribute('aria-busy', 'false');
@@ -242,7 +245,7 @@ describe('error page', () => {
 
   it.each([false, true])('hands the focus on across the phone’s width (phone at first: %s)', (mobile) => {
     phone(mobile);
-    const view = render(ErrorView, { code: '502', appName: 'Roedy Hub' });
+    const view = render(ErrorView, { code: '502', ...APP });
     // The heading has it from entering, then each action; the main one moves between the card and the bottom bar.
     const targets = [
       () => view.getByRole('heading', { level: 1 }),
@@ -263,7 +266,7 @@ describe('error page', () => {
   });
 
   it('takes no focus across the phone’s width that it did not have', () => {
-    render(ErrorView, { code: '502', appName: 'Roedy Hub' });
+    render(ErrorView, { code: '502', ...APP });
     (document.activeElement as HTMLElement).blur();
     phone(true);
     flushSync();
@@ -273,7 +276,7 @@ describe('error page', () => {
   it('runs its own "Try again" and offers it again afterwards', async () => {
     vi.useFakeTimers();
     const retry = vi.fn(() => Promise.resolve());
-    const view = render(ErrorView, { code: '500', appName: 'Roedy Hub', retry });
+    const view = render(ErrorView, { code: '500', ...APP, retry });
     await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
     await vi.advanceTimersByTimeAsync(900);
     expect(retry).toHaveBeenCalledOnce();
@@ -285,7 +288,7 @@ describe('error page', () => {
     const signOut = vi.fn();
     const view = render(ErrorView, {
       code: 'maintenance',
-      appName: 'Roedy Hub',
+      ...APP,
       note: 'New hardware.\nExpected back at about 2:00 PM.',
       signOut,
     });
@@ -296,32 +299,29 @@ describe('error page', () => {
     expect(signOut).toHaveBeenCalledOnce();
   });
 
-  it.each([false, true])(
-    'shows the hub’s logo beside the name it gets, and no links under the card (phone: %s)',
-    (mobile) => {
-      phone(mobile);
-      const view = render(ErrorView, { code: '404', appName: 'Roedy Hub' });
-      const brand = view.container.querySelector<HTMLElement>('.brand')!;
-      expect(within(brand).getByText('Roedy Hub')).toBeInTheDocument();
-      const logo = brand.querySelector<HTMLElement>('.logo .app-icon')!;
-      expect(logo).toHaveAttribute('data-app', 'hub');
-      expect(logo).toHaveAttribute('aria-hidden', 'true');
-      expect(logo.style.getPropertyValue('--plate')).toBe('var(--apricot)');
-      expect(view.queryByRole('contentinfo')).toBeNull();
-      expect(view.queryAllByRole('link')).toEqual([]);
-    },
-  );
+  it.each([false, true])('shows the logo and the name it gets, and no links under the card (phone: %s)', (mobile) => {
+    phone(mobile);
+    const view = render(ErrorView, { code: '404', ...APP });
+    const brand = view.container.querySelector<HTMLElement>('.brand')!;
+    expect(within(brand).getByText('Roedy Hub')).toBeInTheDocument();
+    const logo = brand.querySelector<HTMLElement>('.logo .app-icon')!;
+    expect(logo).toHaveAttribute('data-app', 'board');
+    expect(logo).toHaveAttribute('aria-hidden', 'true');
+    expect(logo.style.getPropertyValue('--plate')).toBe(BOARD.plate.base);
+    expect(view.queryByRole('contentinfo')).toBeNull();
+    expect(view.queryAllByRole('link')).toEqual([]);
+  });
 
   it('names the second action in German', () => {
     connectSettings({ lang: () => 'de' });
-    const view = render(ErrorView, { code: 'maintenance', appName: 'Roedy Hub', signOut: () => {} });
+    const view = render(ErrorView, { code: 'maintenance', ...APP, signOut: () => {} });
     expect(view.getByRole('button', { name: 'Abmelden' })).toBeInTheDocument();
   });
 
   it.each([false, true])('shows only the card’s content inside a layout’s main (phone: %s)', (mobile) => {
     landmark.inMain = true;
     phone(mobile);
-    const view = render(ErrorView, { code: '403', appName: 'Roedy Hub' });
+    const view = render(ErrorView, { code: '403', ...APP });
     // The frame has its own brand, bars and landmarks.
     expect(view.queryByRole('main')).toBeNull();
     expect(view.queryByRole('banner')).toBeNull();

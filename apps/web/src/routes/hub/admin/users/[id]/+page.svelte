@@ -35,6 +35,7 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { tiltOf } from '#lib/apps.ts';
+  import { LOGOS } from '#lib/brand.ts';
   import LoadingRow from '#lib/components/LoadingRow.svelte';
   import { m } from '#lib/paraglide/messages.js';
   import { personValues, type PersonButton, type PersonPage } from '#lib/person.ts';
@@ -151,6 +152,7 @@
     <SettingsCard id="uhero" bare {isMobile}>
       <SettingsHero
         id="uhero"
+        eyebrowLogo={LOGOS.hub}
         eyebrow={u.eyebrow}
         title={u.name}
         text={u.sub}
@@ -209,7 +211,7 @@
             first={i === 0}
             label={h.name}
             desc={h.desc}
-            tile={{ app: h.app }}
+            tile={{ logo: LOGOS[h.app] }}
             val={h.value}
             valStyle={h.open ? 'plain' : 'muted'}
             {isMobile}

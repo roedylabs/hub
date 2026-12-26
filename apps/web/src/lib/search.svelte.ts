@@ -32,8 +32,9 @@
  * HubSearch.reset}).
  */
 import type { Attachment } from 'svelte/attachments';
-import { api, ApiError, type HubEntryKey, type IconName } from '@roedy/ui';
+import { api, ApiError, type IconName } from '@roedy/ui';
 import { shownEntries, type HomeApp, type ShownEntry } from '#lib/apps.ts';
+import type { HubEntryKey } from '#lib/brand.ts';
 import type { HubAccess } from '#lib/hub-access.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { NOTIFICATIONS_PATH, hubPageName } from '#lib/routes.ts';

@@ -51,6 +51,7 @@
     usersText,
     type AppStatus,
   } from '#lib/apps.ts';
+  import { LOGOS } from '#lib/brand.ts';
   import AddressField from '#lib/components/AddressField.svelte';
   import PairingCode from '#lib/components/PairingCode.svelte';
   import { m } from '#lib/paraglide/messages.js';
@@ -265,12 +266,12 @@
     <div class="apps" class:mob={isMobile}>
       <div class="row st-hub">
         <a class="go" href={resolve('/hub/admin/apps/hub')} aria-label={linkName(hub)}></a>
-        <span class="logo" aria-hidden="true"><AppIcon app="hub" size={44} /></span>
+        <span class="logo" aria-hidden="true"><AppIcon logo={LOGOS.hub} size={44} /></span>
         <span class="text">
           {@render lines(hub, 'ap-hub')}
           <span class="ents" aria-hidden="true">
             {#each ownEntries as e (e.app)}
-              <span class="ent"><AppIcon app={e.app} size={18} />{e.name}</span>
+              <span class="ent"><AppIcon logo={LOGOS[e.app]} size={18} />{e.name}</span>
             {/each}
           </span>
           {@render statusLine(hub)}

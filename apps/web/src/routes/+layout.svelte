@@ -98,8 +98,8 @@
     failText,
     gatewayErrorIn,
     Header,
+    type HeaderBrand,
     type HeaderValues,
-    type HubEntryKey,
     network,
     NetworkError,
     Reconnect,
@@ -126,6 +126,7 @@
   import { navBadge, refreshUpdatesBadge, updatesBadge } from '#lib/admin-updates.svelte.ts';
   import { shownEntries } from '#lib/apps.ts';
   import { areaAccent } from '#lib/area.ts';
+  import { LOGOS, type HubEntryKey } from '#lib/brand.ts';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import HubBell from '#lib/components/HubBell.svelte';
   import HubSearchField from '#lib/components/search/HubSearchField.svelte';
@@ -622,32 +623,74 @@
   $effect(() => network.onReturn(connectionBack));
 
   /**
-   * The hub's entry that is open, the header's plate: Start on the hub's own pages ("Roedy Start", to the home page),
-   * on the desktop Account on its pages ("Roedy Account", to Profile) and Administration on its own ("Roedy Admin", to
-   * Users) – for an account without the rights ("Access denied") the hub's brand (asked on 2026-12-10: the canvas does
-   * not draw it) and no entry at all (`null`): the apps menu marks none, its Start leads home.
+   * The hub's entry that is open: Start on the hub's own pages, Account and Administration on theirs – for an account
+   * without the rights ("Access denied") no entry at all (`null`): the apps menu marks none, its Start leads home.
    */
   const entry: HubEntryKey | null = $derived(
     section === 'account' ? 'account' : section === 'admin' ? (forbidden ? null : 'admin') : 'home',
   );
+  /**
+   * The header's plate, that of the open entry: "Roedy Start" (to the home page) and, on the desktop, "Roedy Account"
+   * (to Profile) or "Roedy Admin" (to Users); where none is open the hub's brand (asked on 2026-12-10: the canvas does
+   * not draw it).
+   */
+  const brand: HeaderBrand = $derived.by(() => {
+    switch (entry) {
+      case 'home':
+        return { logo: LOGOS.start, name: m.apps_hub_start_name(), open: brandHome };
+      case 'account':
+        return { logo: LOGOS.account, name: m.apps_hub_account_name(), href: accountHref, open: () => go(accountHref) };
+      case 'admin':
+        return { logo: LOGOS.admin, name: m.apps_hub_admin_name(), href: adminHref, open: () => go(adminHref) };
+      default:
+        return { logo: LOGOS.hub, name: m.app_name(), open: brandHome };
+    }
+  });
 
   /** What the avatar and its menu call the account: by its name, without one by its address. */
   const accountName = $derived(session.userName || (session.user?.email ?? ''));
   const header: HeaderValues = $derived({
     isMobile: ui.isMobile,
     isTablet: ui.isTablet,
-    // The brand's name, where no entry is open: the product's, in every language.
-    appName: m.app_name(),
+    brand,
     accountOpen: ui.menu === 'account',
     userName: accountName,
     initials: session.initials,
     avatarPhoto: session.avatar.photo,
     avatarSoft: avatar.soft,
     avatarSoftFg: avatar.softFg,
-    entry,
-    accountHref,
-    adminHref: session.isAdmin ? adminHref : null,
     appsOpen: ui.menu === 'apps',
+    // The hub's entries: Start, Account and, for administrators, Admin.
+    entries: [
+      {
+        key: 'home',
+        name: m.switcher_hub(),
+        logo: LOGOS.start,
+        href: HOME,
+        current: entry === 'home',
+        open: brandHome,
+      },
+      {
+        key: 'account',
+        name: m.switcher_account(),
+        logo: LOGOS.account,
+        href: accountHref,
+        current: entry === 'account',
+        open: () => go(accountHref),
+      },
+      ...(session.isAdmin
+        ? [
+            {
+              key: 'admin',
+              name: m.switcher_admin(),
+              logo: LOGOS.admin,
+              href: adminHref,
+              current: entry === 'admin',
+              open: () => go(adminHref),
+            },
+          ]
+        : []),
+    ],
     apps: shownEntries(myApps.apps).map((e) => ({
       key: e.key,
       slug: e.slug,
@@ -848,7 +891,7 @@
 
 <!-- Page content; administration without admin rights "Access denied"; settings that did not load say so. -->
 {#snippet content()}
-  {#if forbidden}<ErrorView code="403" appName={session.appName} />
+  {#if forbidden}<ErrorView code="403" logo={LOGOS.hub} appName={session.appName} />
   {:else if missingPage}
     <!-- Its own instance per page: each of them announces it. -->
     {#key missingPage.id}
@@ -912,13 +955,14 @@
 {#if session.status === 'error' && !gatewayError && !page.error}
   <div class="page">
     {@render notices()}
-    <ErrorView code={session.failure ?? '500'} appName={session.appName} retry={start} />
+    <ErrorView code={session.failure ?? '500'} logo={LOGOS.hub} appName={session.appName} retry={start} />
   </div>
 {:else if maintenancePage}
   <div class="page">
     {@render notices()}
     <ErrorView
       code="maintenance"
+      logo={LOGOS.hub}
       appName={session.appName}
       note={maintenanceNote(session.maintenance, prefs.lang)}
       retry={start}
@@ -941,10 +985,6 @@
         {accountPop}
         {search}
         tools={bell}
-        homeHref={HOME}
-        goHome={brandHome}
-        openAccount={() => go(accountHref)}
-        openAdmin={() => go(adminHref)}
         toggleAccount={() => ui.toggleMenu('account')}
         {toggleApps}
         toggleSidebar={forbidden ? undefined : () => ui.toggleSidebar()}
@@ -952,7 +992,7 @@
         sidebarId={SIDEBAR_ID}
       />
     {:else if hubPage && !searching}
-      <Header {...header} tools={hubBell} goHome={brandHome} openAccountSheet={() => ui.toggleMenu('account')} />
+      <Header {...header} tools={hubBell} openAccountSheet={() => ui.toggleMenu('account')} />
     {/if}
     <div class={ui.isMobile ? 'm-page' : 'body'}>
       {#if ui.isMobile}
@@ -1022,14 +1062,8 @@
         <Sheet label={m.tab_apps()} onclose={() => ui.closeMenu()}>
           <AppsMenu
             isMobile
+            entries={header.entries}
             apps={header.apps ?? []}
-            current={entry}
-            homeHref={HOME}
-            goHome={brandHome}
-            {accountHref}
-            openAccount={() => go(accountHref)}
-            adminHref={header.adminHref}
-            openAdmin={() => go(adminHref)}
             close={() => ui.closeMenu()}
             dismiss={() => ui.closeMenu()}
           />

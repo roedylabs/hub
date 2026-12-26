@@ -19,6 +19,7 @@
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import { AppIcon, Icon } from '@roedy/ui';
+  import { LOGOS } from '#lib/brand.ts';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
   import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -65,7 +66,7 @@
     <figure class="mail" aria-labelledby="si-mail-note" style:margin-top={mobile ? '22px' : '24px'}>
       <div class="card">
         <div class="from">
-          <span class="logo" aria-hidden="true"><AppIcon app="hub" fill /></span>
+          <span class="logo" aria-hidden="true"><AppIcon logo={LOGOS.hub} fill /></span>
           <span class="sender">{session.appName}</span>
           <span class="when">{m.login_sent_pv_now()}</span>
         </div>

@@ -1,18 +1,18 @@
 <!--
   The apps menu, the same in every Roedy app (decided on 2026-12-09): on the
   desktop the popover under the header's button, on the phone the content of
-  a sheet (`isMobile`). "Apps" over the hub's entries – Start (the home page),
-  Account and, for administrators, Admin, each with its logo (`AppIcon`) and
-  by its short name without "Roedy", the same in every language –, a line,
-  then the apps the user can open – of an app with entries
-  its entries in its place – each with its icon on a neutral plate and its
-  name; an offline app is pale. Three columns. The entry that is open is
-  marked (`aria-current="page"`), it alone is tilted (2026-12-10),
-  and only closes the menu, the focus back on its button (`dismiss`); the
-  others run their navigation (`goHome`, `openAccount`, `openAdmin`; without
-  one the browser follows the link), an app opens its address in this tab.
-  Where none of the entries is open (`current: null`, "Access denied") none is
-  marked and each one navigates.
+  a sheet (`isMobile`). "Apps" over the entries of the app that shows it
+  (`entries`; the hub's: Start, Account and, for administrators, Admin), each
+  with its logo (`AppIcon`) and its short name, a line, then the apps the user
+  can open – of an app with entries its entries in its place – each with its
+  icon on a neutral plate and its name; an offline app is pale. Three columns.
+  Entries or apps alone come without the line. The entry that is open
+  (`current`) is marked (`aria-current="page"`), it alone is tilted
+  (2026-12-10), and only closes the menu, the focus back on its button
+  (`dismiss`); the others run their navigation (`open`; without one the
+  browser follows the link), an app opens its address in this tab. Where none
+  of the entries is open ("Access denied") none is marked and each one
+  navigates.
 
   The popover follows the menu pattern (WAI-ARIA APG): the first item takes
   the focus when the menu opens; ←/→ move by one item, ↑/↓ by a row (across
@@ -28,14 +28,13 @@
   import type { Attachment } from 'svelte/attachments';
   import AppIcon from './AppIcon.svelte';
   import { texts } from '../i18n.ts';
-  import type { AppsMenuItem, HubEntryKey } from '../shell.ts';
+  import type { AppsMenuEntry, AppsMenuItem } from '../shell.ts';
   import { sheetClose } from '../sheet-close.ts';
   import { plainClick } from '../links.ts';
 
   const t = texts({
-    // The entries' names are names: Start, Account and Admin in German too.
-    en: { title: 'Apps', offline: 'Offline', start: 'Start', account: 'Account', admin: 'Admin' },
-    de: { title: 'Apps', offline: 'Offline', start: 'Start', account: 'Account', admin: 'Admin' },
+    en: { title: 'Apps', offline: 'Offline' },
+    de: { title: 'Apps', offline: 'Offline' },
   });
 
   interface Props {
@@ -43,17 +42,9 @@
     id?: string | undefined;
     /** The phone: the content of a sheet (`Sheet`) instead of the popover. */
     isMobile?: boolean | undefined;
+    /** The app's own entries, in their order, before the apps. */
+    entries?: AppsMenuEntry[] | undefined;
     apps: AppsMenuItem[];
-    /** The hub's entry that is open: marked, and it only closes the menu; `null` where none of them is. */
-    current: HubEntryKey | null;
-    homeHref: string;
-    goHome?: (() => void) | undefined;
-    /** Account: its first page (Profile). */
-    accountHref: string;
-    openAccount?: (() => void) | undefined;
-    /** Administration: its first page; `null` without administrator rights. */
-    adminHref: string | null;
-    openAdmin?: (() => void) | undefined;
     close: () => void;
     /** Closes the menu and puts the focus back on its button: the open entry leads nowhere, the focus would be lost. */
     dismiss: () => void;
@@ -67,31 +58,24 @@
 
   const COLUMNS = 3;
 
-  /** The hub's entries in their order, with where they lead and their navigation. */
-  const hub = $derived(
-    [
-      { key: 'home' as const, name: t.start(), href: props.homeHref, open: props.goHome },
-      { key: 'account' as const, name: t.account(), href: props.accountHref, open: props.openAccount },
-      ...(props.adminHref
-        ? [{ key: 'admin' as const, name: t.admin(), href: props.adminHref, open: props.openAdmin }]
-        : []),
-    ].map(({ open, ...entry }) => {
-      const current = entry.key === props.current;
+  /** The entries with what a click on them does. */
+  const entries = $derived(
+    (props.entries ?? []).map(({ open, ...entry }) => {
       // The open entry only closes the menu (focus back on its button); another one closes it and runs its navigation.
-      const run = current
+      const run = entry.current
         ? (glide ?? props.dismiss)
         : open &&
           (() => {
             props.close();
             open();
           });
-      return { ...entry, current, onclick: plainClick(run) };
+      return { ...entry, onclick: plainClick(run) };
     }),
   );
 
   /**
-   * The item a row above or below `index` in the same column, the rows counted per grid (the hub's entries, then the
-   * apps, each in rows of three); beyond the ends the first or last item.
+   * The item a row above or below `index` in the same column, the rows counted per grid (the entries, then the apps,
+   * each in rows of three); beyond the ends the first or last item.
    */
   function vertical(sizes: number[], index: number, step: 1 | -1): number {
     const rows: { start: number; length: number }[] = [];
@@ -143,26 +127,28 @@
   };
 </script>
 
-{#snippet entries()}
-  <div class="grid" role={phone ? undefined : 'none'}>
-    {#each hub as entry (entry.key)}
-      <a
-        class="item"
-        role={phone ? undefined : 'menuitem'}
-        tabindex={phone ? undefined : -1}
-        href={entry.href}
-        aria-current={entry.current ? 'page' : undefined}
-        onclick={entry.onclick}
-      >
-        <span class="tile" aria-hidden="true">
-          <AppIcon app={entry.key === 'home' ? 'start' : entry.key} fill />
-        </span>
-        <span class="name">{entry.name}</span>
-      </a>
-    {/each}
-  </div>
+{#snippet grids()}
+  {#if entries.length > 0}
+    <div class="grid" role={phone ? undefined : 'none'}>
+      {#each entries as entry (entry.key)}
+        <!-- eslint-disable svelte/no-navigation-without-resolve -- the app resolves its entries' addresses itself -->
+        <a
+          class="item"
+          role={phone ? undefined : 'menuitem'}
+          tabindex={phone ? undefined : -1}
+          href={entry.href}
+          aria-current={entry.current ? 'page' : undefined}
+          onclick={entry.onclick}
+        >
+          <span class="tile" aria-hidden="true"><AppIcon logo={entry.logo} fill /></span>
+          <span class="name">{entry.name}</span>
+        </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
+      {/each}
+    </div>
+  {/if}
+  {#if entries.length > 0 && props.apps.length > 0}<div class="sep" role="separator"></div>{/if}
   {#if props.apps.length > 0}
-    <div class="sep" role="separator"></div>
     <div class="grid" role={phone ? undefined : 'none'}>
       {#each props.apps as app (app.key)}
         <!-- eslint-disable svelte/no-navigation-without-resolve -- the app's own path, outside the hub's routes -->
@@ -188,10 +174,10 @@
 <div class={phone ? 'phone' : 'pop'} data-pop={phone ? undefined : '1'} id={props.id}>
   <div class="title" id="{uid}-title">{t.title()}</div>
   {#if phone}
-    {@render entries()}
+    {@render grids()}
   {:else}
     <div class="menu" role="menu" aria-labelledby="{uid}-title" tabindex="-1" {@attach menu}>
-      {@render entries()}
+      {@render grids()}
     </div>
   {/if}
   {#if props.apps.some((app) => app.offline)}<span id="{uid}-off" hidden>{t.offline()}</span>{/if}
@@ -238,7 +224,7 @@
     gap: 8px;
   }
 
-  /* The line between the hub's entries and the apps */
+  /* The line between the entries and the apps */
   .sep {
     height: 1.5px;
     margin: 10px 6px;
@@ -313,7 +299,7 @@
     height: 100%;
   }
 
-  /* The hub's entries: the logo fills its tile (`AppIcon`), here without the plate's edge */
+  /* The entries: the logo fills its tile (`AppIcon`), here without the plate's edge */
   .tile :global(.app-icon) {
     box-shadow: none;
   }

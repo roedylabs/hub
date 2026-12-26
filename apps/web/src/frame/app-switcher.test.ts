@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APP_ICONS } from '@roedy/tokens';
 import { violations } from '@roedy/ui/testing';
+import { LOGOS } from '#lib/brand.ts';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
 import {
@@ -288,11 +288,11 @@ describe('frame', () => {
   });
 
   it('draws the entries’ logos on their plates, tilts only the hub’s open entry', () => {
-    // Start on honey, Account on orchid, Admin on lavender, the page's colours where it sets them; the same in light
-    // and dark.
-    expect(CSS).toContain('.logo.start{--_plate:var(--honey,#f2c46b);--_plateink:var(--honey-ink,#3d2a00)}');
-    expect(CSS).toContain('.logo.account{--_plate:var(--orchid,#da98d9);--_plateink:var(--orchid-ink,#3d103e)}');
-    expect(CSS).toContain('.logo.admin{--_plate:var(--lavender,#b0a2f2);--_plateink:var(--lavender-ink,#21134d)}');
+    // Start on honey, Account on orchid, Admin on lavender: the hub's own colours, the same in light and dark and
+    // whatever the page's palette is.
+    expect(CSS).toContain('.logo.start{--_plate:#f2c46b;--_plateink:#3d2a00}');
+    expect(CSS).toContain('.logo.account{--_plate:#da98d9;--_plateink:#3d103e}');
+    expect(CSS).toContain('.logo.admin{--_plate:#b0a2f2;--_plateink:#21134d}');
     expect(CSS).toContain('.tile.logo{background:var(--_plate);color:var(--_plateink)}');
     // Only the logos the menu shows.
     expect([...CSS.matchAll(/\.logo\.(\w+)\{/g)].map((match) => match[1])).toEqual(['start', 'account', 'admin']);
@@ -395,7 +395,7 @@ describe('<roedy-app-switcher>', () => {
     const startLogo = home!.querySelector('.tile')!;
     expect(startLogo.className).toBe('tile logo start');
     expect([...startLogo.querySelectorAll('path')].map((path) => path.getAttribute('class'))).toEqual(
-      APP_ICONS.start.mark.map((shape) => shape.layer),
+      LOGOS.start.mark.map((shape) => shape.layer),
     );
     expect(startLogo.querySelector('img')).toBeNull();
     expect(account).toHaveAccessibleName('Account');
@@ -403,7 +403,7 @@ describe('<roedy-app-switcher>', () => {
     expect(accountLogo.className).toBe('tile logo account');
     expect(accountLogo.querySelector('svg')).toHaveAttribute('viewBox', '0 0 48 48');
     expect([...accountLogo.querySelectorAll('path')].map((path) => path.getAttribute('class'))).toEqual(
-      APP_ICONS.account.mark.map((shape) => shape.layer),
+      LOGOS.account.mark.map((shape) => shape.layer),
     );
     expect(accountLogo.querySelector('path.line')).toHaveAttribute('stroke-width', '2.8');
     expect(accountLogo.querySelector('path.back')).not.toHaveAttribute('stroke-width');
@@ -417,7 +417,7 @@ describe('<roedy-app-switcher>', () => {
     const adminLogo = admin!.querySelector('.tile')!;
     expect(adminLogo.className).toBe('tile logo admin');
     expect([...adminLogo.querySelectorAll('path')].map((path) => path.getAttribute('d'))).toEqual(
-      APP_ICONS.admin.mark.map((shape) => shape.d),
+      LOGOS.admin.mark.map((shape) => shape.d),
     );
     for (const tile of menu.querySelectorAll('.tile')) expect(tile).toHaveAttribute('aria-hidden', 'true');
     // The hub's entries in a grid of their own: only there a tile is tilted, and only the open entry's.

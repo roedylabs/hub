@@ -1,7 +1,8 @@
 // A radio option as a card of its own (the invitation's role): the whole card picks it, the chosen one lights up.
-// A value: muted, or a fact in the text's colour. A row without effect right now. A logo of the hub as the tile.
+// A value: muted, or a fact in the text's colour. A row without effect right now. A logo as the tile.
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { TASKS } from '../../logos.test.data.ts';
 import { violations } from '../../testing/axe.ts';
 import SettingsRow from './SettingsRow.svelte';
 
@@ -30,18 +31,18 @@ describe('SettingsRow without effect (`off`)', () => {
   });
 });
 
-describe('SettingsRow with a logo of the hub', () => {
+describe('SettingsRow with a logo', () => {
   it('shows it flat on its own plate, in place of the icon', () => {
     const { container } = render(SettingsRow, {
       id: 'ent-admin',
       label: 'Admin',
-      tile: { icon: 'ti-apps', app: 'admin' },
+      tile: { icon: 'ti-apps', logo: TASKS },
       isMobile: false,
     });
     const tile = container.querySelector('.tile');
     expect(tile).toHaveStyle({ 'box-shadow': 'none', transform: 'rotate(0deg)' });
     expect(tile?.querySelectorAll('svg')).toHaveLength(1);
-    expect(tile?.querySelector('[data-app="admin"]')).not.toBeNull();
+    expect(tile?.querySelector('[data-app="tasks"]')).not.toBeNull();
   });
 });
 
