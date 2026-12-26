@@ -3,7 +3,7 @@ import { ui } from '@roedy/ui';
 import { DataExport, type DataCopy } from '#lib/data-export.svelte.ts';
 import { downloadBlob } from '#lib/download.ts';
 import { READ_TIMEOUT_MS } from '#lib/profile.svelte.ts';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 vi.mock('#lib/download.ts', () => ({ downloadBlob: vi.fn(() => true) }));
@@ -31,6 +31,9 @@ const SIGNED_OUT: Answer = { status: 401, body: { error: 'unauthorized' } };
 const OTHER_ACCOUNT: Answer = { status: 409, body: { error: 'account_mismatch' } };
 const NOT_FOUND: Answer = { status: 404, body: { error: 'not_found' } };
 const FILE: Answer = { raw: 'PK' };
+/** No answer at all. Only to this request if the hub answers when it is asked, else the connection is lost. */
+const UNANSWERED = () => Promise.reject(new TypeError('Failed to fetch'));
+const hubIsThere = () => ({ [ASKED]: [{ body: {} }] });
 
 /** An answer that only arrives with `release()`. */
 function later(answer: Answer) {
@@ -433,15 +436,65 @@ describe('when it fails', () => {
 
   it('says so and leaves the copy as it is', async () => {
     for (const [copy, click, route] of CLICKS) {
-      // An answer that says no, and none at all.
-      for (const [answers, text] of [
-        [[FAILED], 'That didn’t work. Please try again.'],
-        [[], 'No connection. Please try again.'],
+      // An answer that says no, and none at all: with the connection lost, or only to this request.
+      for (const [answer, hub, text] of [
+        [FAILED, {}, 'That didn’t work. Please try again.'],
+        [UNANSWERED, {}, 'No connection. Please try again.'],
+        [UNANSWERED, hubIsThere(), 'That didn’t work. Please try again.'],
       ] as const) {
-        const { exp } = await shown(copy, { [route]: [...answers] });
+        // A download is tried a second time while the hub is there.
+        const { exp } = await shown(copy, { [route]: [answer, answer], [READ]: [is(copy)], ...hub });
         await exp[click]();
         expect(ui.toast).toMatchObject({ text, error: true });
         expect([exp.copy, exp.busy, exp.failed]).toEqual([copy, null, false]);
+        ui.toasts.dismiss();
+      }
+    }
+  });
+
+  it('reads the state once after a click whose answer alone got lost: it may have arrived all the same', async () => {
+    for (const [copy, click, route, read, now] of [
+      [null, 'request', REQUEST, is(PREPARING), PREPARING],
+      [PREPARING, 'remove', REMOVE, is(null), null],
+      [READY, 'remove', REMOVE, is(null), null],
+      // Only once, also when that fails.
+      [READY, 'remove', REMOVE, FAILED, READY],
+    ] as const) {
+      const { exp, calls } = await shown(copy, { [route]: [UNANSWERED], [READ]: [read], ...hubIsThere() });
+      await exp[click]();
+      expect(sent(calls)).toEqual([route, READ]);
+      expect(exp.copy).toEqual(now);
+      expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true });
+      ui.toasts.dismiss();
+    }
+    // A download changes nothing: only the request itself goes out once more.
+    const { exp, calls } = await shown(READY, { [DOWNLOAD]: [UNANSWERED, UNANSWERED], ...hubIsThere() });
+    await exp.download();
+    expect(sent(calls)).toEqual([DOWNLOAD, DOWNLOAD]);
+  });
+
+  it('reads it anew then when a read from before the click is still on its way', async () => {
+    const old = later(is(READY));
+    const { exp, calls } = await shown(READY, {
+      [READ]: [old.reply, is(null)],
+      [REMOVE]: [UNANSWERED],
+      ...hubIsThere(),
+    });
+    const read = exp.read();
+    await exp.remove();
+    expect(sent(calls)).toEqual([READ, REMOVE]);
+    old.release();
+    await read;
+    expect(exp.copy).toBeNull();
+    expect(sent(calls)).toEqual([READ, REMOVE, READ]);
+  });
+
+  it('reads nothing after an answer that says no, nor with the connection lost: its return does that', async () => {
+    for (const [copy, click, route] of CLICKS) {
+      for (const answer of [FAILED, UNANSWERED]) {
+        const { exp, calls } = await shown(copy, { [route]: [answer] });
+        await exp[click]();
+        expect(sent(calls)).toEqual([route]);
         ui.toasts.dismiss();
       }
     }

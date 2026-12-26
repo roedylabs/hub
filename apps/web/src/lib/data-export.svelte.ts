@@ -16,8 +16,12 @@
  * none, as everywhere in the hub: they get what belongs to the account that is
  * signed in. One instance per account: after `dispose` whatever still arrives
  * writes nothing and says nothing.
+ *
+ * A change without an answer may have arrived all the same, so the state is
+ * read once more: here when only the answer got lost, by the page once a lost
+ * connection is back.
  */
-import { api, apiBlob, isApiError, loadFailText, ui } from '@roedy/ui';
+import { api, apiBlob, isApiError, isOffline, loadFailText, network, ui } from '@roedy/ui';
 import { downloadBlob } from '#lib/download.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { READ_TIMEOUT_MS } from '#lib/profile.svelte.ts';
@@ -171,6 +175,8 @@ export class DataExport {
       this.#due = false;
       done();
     } catch (error) {
+      // The hub may have done it all the same, and only its answer got lost. A lost connection reads on its return.
+      if (isOffline(error) && !network.offline) this.#due = true;
       this.#failed(error);
     } finally {
       this.busy = null;
@@ -178,7 +184,7 @@ export class DataExport {
     }
   }
 
-  /** A click that failed changes nothing: the toast says so, unless the session has ended or is another account's. */
+  /** A click failed: the toast says so, unless the session has ended or is another account's. */
   #failed(error: unknown): void {
     if (this.#disposed) return;
     if (isApiError(error, 401) || isApiError(error, 409, 'account_mismatch')) void this.#syncSession();

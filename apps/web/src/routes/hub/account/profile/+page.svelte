@@ -129,9 +129,10 @@
     });
   });
 
-  // The copy of the data. "Ready" comes by asking again while it is being prepared; with the connection the card asks in
-  // any state, as a click without an answer may have arrived. Otherwise a copy only expires or is changed elsewhere:
-  // "Download" notices when it is gone, and the page reads the state each time it opens.
+  // The copy of the data. "Ready" comes by asking again while it is being prepared; once a lost connection is back the
+  // card asks in any state, as a click without an answer may have arrived (when only the answer got lost, `DataExport`
+  // asks by itself). Otherwise a copy only expires or is changed elsewhere: "Download" notices when it is gone, and the
+  // page reads the state each time it opens.
   const EXPORT_POLL_MS = 3_000;
   const dataCopy = $derived(dataExport?.copy);
   const copyState = $derived(dataCopy?.state);
