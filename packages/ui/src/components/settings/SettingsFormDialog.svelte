@@ -87,7 +87,13 @@
     const field = focus ? document.getElementById(focus) : null;
     const target =
       field && box?.contains(field) ? field : box?.querySelector<HTMLElement>(single ? '#st-fm-ok' : '#st-fm-c');
-    const timer = setTimeout(() => target?.focus({ preventScroll: true }), 60);
+    const before = document.activeElement;
+    const timer = setTimeout(() => {
+      // Something in front of the dialog took the focus meanwhile (a message over everything): it stays there.
+      const active = document.activeElement;
+      if (active && active !== before && active !== document.body && !box?.contains(active)) return;
+      target?.focus({ preventScroll: true });
+    }, 60);
     return () => clearTimeout(timer);
   });
 

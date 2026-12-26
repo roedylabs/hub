@@ -106,6 +106,30 @@ describe('SettingsFormDialog', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(named.getByLabelText('Name')));
   });
 
+  it('leaves the focus with a message that came in front of it meanwhile', () => {
+    vi.useFakeTimers();
+    const opener = document.createElement('button');
+    const message = document.createElement('button');
+    document.body.append(opener);
+    try {
+      for (const extra of [{}, { focus: 'fm-name' }, { isMobile: true }]) {
+        opener.focus();
+        const view = invite(extra);
+        // Such as "No connection": it goes onto the body, and its button takes the focus.
+        document.body.append(message);
+        message.focus();
+        vi.advanceTimersByTime(100);
+        expect(message).toHaveFocus();
+        message.remove();
+        view.unmount();
+      }
+    } finally {
+      opener.remove();
+      message.remove();
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the focus inside and returns it to what opened the dialog', async () => {
     const opener = document.createElement('button');
     document.body.append(opener);

@@ -1,8 +1,9 @@
 // Page tests of Settings › Security; the flows' rules (requests, errors, races) are in `#lib/security.test.ts`.
-import { fireEvent, within } from '@testing-library/svelte';
+import { fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
-import { ui } from '@roedy/ui';
+import { Reconnect, ui } from '@roedy/ui';
+import NoConnection from '#lib/components/auth/NoConnection.svelte';
 import type { ListedSession, MfaOverview } from '#lib/security.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -131,6 +132,21 @@ describe('Security page', () => {
     expect(view.getByRole('region', { name: 'Couldn’t load the security settings' })).toContainElement(card);
     await fireEvent.click(within(card).getByRole('button', { name: 'Try again' }));
     await loaded(view);
+  });
+
+  it('leaves the focus with "No connection" when the connection is lost as a form opens', async () => {
+    const view = renderPage();
+    await loaded(view);
+    const change = view.getByRole('button', { name: 'Change password' });
+    change.focus();
+    await fireEvent.click(change);
+    const lost = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
+    const again = lost.getByRole('button', { name: 'Try now' });
+    await vi.waitFor(() => expect(again).toHaveFocus());
+    // The form would have taken it by now.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(view.getByLabelText('New password')).toBeInTheDocument();
+    expect(again).toHaveFocus();
   });
 
   it('changes the password in its tile', async () => {

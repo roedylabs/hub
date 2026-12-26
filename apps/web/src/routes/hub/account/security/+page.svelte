@@ -203,8 +203,11 @@
     tablet: 'ti-device-tablet',
   };
 
+  /** Once it shows, unless something in front of the page took the focus meanwhile ("No connection"): it stays there. */
   function focusSoon(id: string) {
-    setTimeout(() => document.getElementById(id)?.focus(), 40);
+    setTimeout(() => {
+      if (!document.activeElement?.closest('[aria-modal="true"]')) document.getElementById(id)?.focus();
+    }, 40);
   }
 
   // The confirmation of "Sign out all others", above the header (`ui.pageDialog`).
