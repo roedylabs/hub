@@ -36,7 +36,9 @@
  * Accessibility: a non-modal dialog (`role="dialog"`, not a menu, since
  * every row has two actions) labelled by its title; the button says how
  * many are unread. Escape closes it and returns focus to the button, Tab
- * out of it or a click outside closes it; ↑/↓ move between the rows.
+ * out of it or a click outside closes it; ↑/↓ move between the rows. Under
+ * a modal dialog that comes over it ("No connection") it stays open as it
+ * is, and shows what is new after it.
  *
  * Plain DOM in a shadow root without dependencies at runtime, like the app
  * switcher (the gestures come from `@roedy/ui/swipe`, plain DOM as well): a
@@ -76,6 +78,8 @@ export const ALL_PATH = '/hub/start/notifications';
 const GAP = 14;
 const EDGE = 12;
 const OVER = 6;
+/** How long the page has to put the focus back into the panel once a dialog over it is gone, in ms. */
+const BACK = 100;
 
 let sharedSheet: CSSStyleSheet | undefined;
 
@@ -101,6 +105,21 @@ const TOPIC_ICONS = new Map<string, IconName>([
   ['users', 'userPlus'],
 ]);
 
+/**
+ * The modal dialogs that can lie over the open panel, all in the top layer as the panel is: the browser's own
+ * (`showModal()`), and those in an open popover.
+ */
+const MODAL_ON_TOP = 'dialog:modal, [aria-modal="true"]:popover-open, :popover-open [aria-modal="true"]';
+/**
+ * The same without popovers, where the panel lies in the page and every modal dialog covers it. A browser that does
+ * not know `:modal` either ignores only that part in `:is()`, and not the whole list.
+ */
+const MODAL_IN_PAGE = ':is(dialog:modal), [aria-modal="true"]';
+
+/** Whether a dialog shows, and does not wait closed in the page (as in `beside` of `@roedy/ui`). */
+const shows = (dialog: Element) =>
+  typeof dialog.checkVisibility !== 'function' || dialog.checkVisibility({ visibilityProperty: true });
+
 export class RoedyNotificationBell extends HTMLElement {
   static readonly observedAttributes = ['theme', 'lang', 'align'];
 
@@ -123,6 +142,14 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #need: NotificationsNeed = { shown: () => this.#open };
   /** The pointer is down on the button. */
   #pressing = false;
+  /** The dialog over the panel that has the focus: the panel stays as it is until that is back (`#redraw`). */
+  #cover: Element | null = null;
+  /** Something new waits for that. */
+  #late = false;
+  /** Tells when the dialog goes, however it does (closed, hidden, removed): its size changes then. */
+  readonly #watch = new ResizeObserver(() => this.#look());
+  /** Runs once the dialog is gone: the page still has this moment to put the focus back. */
+  #moment: ReturnType<typeof setTimeout> | undefined;
   /** What opened the panel through `show(opener)`: Escape returns the focus there instead of to the button. */
   #opener: HTMLElement | null = null;
   #leave: (() => void) | null = null;
@@ -208,8 +235,9 @@ export class RoedyNotificationBell extends HTMLElement {
       const to = event.relatedTarget;
       if (!this.#open || !(to instanceof Node) || this.#pop.contains(to)) return;
       // Tab out of the panel, also back to the button, closes it.
-      if (to === this.#toggle ? !this.#pressing : !this.contains(to)) this.close();
+      if (to === this.#toggle ? !this.#pressing : !this.contains(to) && !this.#under(to)) this.close();
     });
+    this.#pop.addEventListener('focusin', () => this.#wait(null));
   }
 
   /** Whether the panel is open. */
@@ -247,10 +275,7 @@ export class RoedyNotificationBell extends HTMLElement {
   attributeChangedCallback() {
     this.#applyTheme();
     this.#label();
-    if (this.#open) {
-      this.#render('keep');
-      this.#place();
-    }
+    if (this.#open) this.#redraw(true);
   }
 
   /** Fetches the newest notifications again (a call during a fetch fetches once more after it). */
@@ -261,7 +286,8 @@ export class RoedyNotificationBell extends HTMLElement {
   /** Closes the panel; focus stays where it is (Escape returns it to the button itself). */
   close() {
     if (!this.#open) return;
-    this.#open = false;
+    this.#open = this.#late = false;
+    this.#wait(null);
     for (const layer of [this.#pop, this.#scrim]) {
       if (this.#popover) {
         if (layer.matches(':popover-open')) layer.hidePopover();
@@ -272,6 +298,7 @@ export class RoedyNotificationBell extends HTMLElement {
     removeEventListener('resize', this.#place);
     removeEventListener('scroll', this.#place, true);
     this.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
+    this.ownerDocument.removeEventListener('focusin', this.#onFocus, true);
     this.dispatchEvent(new Event('toggle'));
   }
 
@@ -304,13 +331,29 @@ export class RoedyNotificationBell extends HTMLElement {
     addEventListener('resize', this.#place, { passive: true });
     addEventListener('scroll', this.#place, { passive: true, capture: true });
     this.ownerDocument.addEventListener('pointerdown', this.#onOutside, true);
+    this.ownerDocument.addEventListener('focusin', this.#onFocus, true);
     this.dispatchEvent(new Event('toggle'));
     notifications.freshen();
   }
 
   readonly #onOutside = (event: Event) => {
-    if (!event.composedPath().includes(this)) this.close();
+    if (!event.composedPath().includes(this) && !this.#under(event.target)) this.close();
   };
+
+  /** A dialog that takes the focus makes the panel wait, also the next one within the moment after the one before. */
+  readonly #onFocus = () => this.#look();
+
+  /**
+   * The modal dialog over the panel that `target` lies in, or on the ground around: the focus or a press there does not
+   * close the panel (as `beside` of `@roedy/ui`, which the frame does not load). The panel is in the top layer; it
+   * would cover a dialog that is not, so it closes for that.
+   */
+  #under(target: EventTarget | null): Element | null {
+    if (!(target instanceof Element)) return null;
+    const modal = this.#popover ? MODAL_ON_TOP : MODAL_IN_PAGE;
+    const dialogs = [target.closest(modal), ...target.querySelectorAll(modal)];
+    return dialogs.find((dialog) => dialog && !dialog.contains(this) && shows(dialog)) ?? null;
+  }
 
   /** Closes the panel like Escape: the focus back to what opened it, or to the button. */
   readonly #dismiss = () => {
@@ -346,12 +389,7 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #onChange = ({ list, count, fresh }: NotificationsChange) => {
     if (fresh) this.#announce(fresh);
     this.#label();
-    if (this.#open) {
-      if (list) {
-        this.#render('keep');
-        this.#place();
-      } else this.#update();
-    }
+    if (this.#open) this.#redraw(!!list);
     if (count) {
       this.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { unread: notifications.unread } }));
     }
@@ -390,15 +428,49 @@ export class RoedyNotificationBell extends HTMLElement {
     else if (fresh.length > 1) this.#live.textContent = fill(t.announceMany, { count: fresh.length });
   }
 
-  /** The panel's control with this `data-key`. */
+  /** The panel's control with this `data-key`, if it can have the focus. */
   #byKey(key: string): HTMLElement | undefined {
-    return [...this.#pop.querySelectorAll<HTMLElement>('[data-key]:not([hidden])')].find(
+    return [...this.#pop.querySelectorAll<HTMLElement>('[data-key]:not([hidden], :disabled)')].find(
       (el) => el.dataset.key === key,
     );
   }
 
   #openItems(): HTMLElement[] {
     return [...this.#pop.querySelectorAll<HTMLElement>('.open')];
+  }
+
+  /**
+   * The open panel's content changed: built anew in its place, or without a new `list` only what `#update` changes.
+   * Under a dialog that has the focus the panel stays as it is: what is to get the focus back must not go meanwhile.
+   */
+  #redraw(list: boolean) {
+    this.#look();
+    if (this.#cover) this.#late = true;
+    else if (list) {
+      this.#render('keep');
+      this.#place();
+    } else this.#update();
+  }
+
+  /** Looks for the dialog that has the focus. With none left the page has a moment to put it back, until it is `over`. */
+  #look(over = false) {
+    const cover = this.#under(this.ownerDocument.activeElement);
+    if (cover || over) this.#wait(cover);
+    else if (this.#cover) this.#moment ??= setTimeout(() => this.#look(true), BACK);
+  }
+
+  /** The panel waits for the focus that this dialog has. With `null` it no longer does, and shows what is new. */
+  #wait(cover: Element | null) {
+    clearTimeout(this.#moment);
+    this.#moment = undefined;
+    if (cover !== this.#cover) {
+      this.#cover = cover;
+      this.#watch.disconnect();
+      if (cover) this.#watch.observe(cover);
+    }
+    if (cover || !this.#late) return;
+    this.#late = false;
+    this.#redraw(true);
   }
 
   /** The number in the head, and the rows that turned read, where they are. */

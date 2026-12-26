@@ -3,14 +3,16 @@
   Account", `codeFld()`): two fields side by side – "Authenticator app", which
   app the code comes from (several: a menu, preselected the app used last,
   each option saying when it was used; one: the app as a fixed value), and
-  the code as six boxes in two halves, as on the sign-in page. The real input
-  lies invisibly on the boxes (paste, autofill "one-time-code", the phone's
-  keyboard); the box being typed into lifts with the accent ring and a
-  blinking caret, an error colours every box. A wrong code names the app.
+  the code as six boxes in two halves, as on the sign-in page. A click or the
+  focus beside the menu closes it, a dialog laid over the page leaves it open.
+  The real input lies invisibly on the boxes (paste, autofill "one-time-code",
+  the phone's keyboard); the box being typed into lifts with the accent ring
+  and a blinking caret, an error colours every box. A wrong code names the app.
   Without apps only the code: the code of an app being added, or when the
   apps could not be loaded (the server then checks it against every app).
 -->
 <script lang="ts">
+  import { closeOnOutside } from '../../beside.ts';
   import Icon from '../Icon.svelte';
   import type { SettingsCodeApp as CodeApp } from '../../settings-frame.ts';
 
@@ -120,7 +122,7 @@
   <div class="field" class:mob={isMobile}>
     <div class="top"><span class="lbl" id="{id}-app-l">{appLabel}</span></div>
     {#if many}
-      <div class="pick" data-pop>
+      <div class="pick" {@attach closeOnOutside(() => (open = false))}>
         <button
           bind:this={button}
           id="{id}-app"

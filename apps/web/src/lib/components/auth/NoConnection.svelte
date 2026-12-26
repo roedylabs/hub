@@ -11,8 +11,9 @@
   entered is lost; a status panel counts down to the next attempt, its bar
   running empty (sweeping while checking); "Try now" attempts at once. Panel
   and button never change size, so nothing moves between waiting and
-  checking. The focus moves to the button and Tab stays on it; closing puts
-  it back, in a question onto the dialog, which then places it itself.
+  checking. The focus moves to the button and stays there, with Tab and with a
+  press beside it; closing puts it back, in a question onto the dialog, which
+  then places it itself.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/NoConnection.svelte`),
   in the setup's design.
@@ -50,14 +51,22 @@
   );
   const barTr = $derived(busy || net.left >= net.total || !ui.motion ? 'none' : 'width 1s linear');
 
-  /** Inside a part a modal dialog made inert (`focustrap`): focus cannot go there. */
+  /** What has the focus: inside a custom element (the bell's panel) the document names only that element. */
+  function focused(): HTMLElement | null {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el instanceof HTMLElement ? el : null;
+  }
+
+  /** Inside a part a modal dialog made inert (`focustrap`), also around a custom element: focus cannot go there. */
   function inert(el: HTMLElement): boolean {
-    for (let cur: HTMLElement | null = el; cur; cur = cur.parentElement) if (cur.inert) return true;
+    for (let cur: Node | null = el; cur; cur = cur instanceof ShadowRoot ? cur.host : cur.parentNode)
+      if (cur instanceof HTMLElement && cur.inert) return true;
     return false;
   }
 
   onMount(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const before = focused();
     const own = box;
     const cover = layer;
     if (cover) {
@@ -70,6 +79,7 @@
       }
       // Here, not in the markup: Svelte would listen on the document, as an open sheet does for Escape.
       cover.addEventListener('keydown', onKey);
+      cover.addEventListener('mousedown', onPress);
     }
     void tick().then(() => button?.focus({ preventScroll: true }));
     return () => {
@@ -89,6 +99,11 @@
       under?.focus({ preventScroll: true });
     };
   });
+
+  /** A press beside "Try now" leaves the focus on it: the keys would reach the screen behind ("/" its search). */
+  function onPress(e: MouseEvent) {
+    if (!button?.contains(e.target as Node)) e.preventDefault();
+  }
 
   /** Keys never reach the screen behind it (its Enter); Tab stays on "Try now". */
   function onKey(e: KeyboardEvent) {

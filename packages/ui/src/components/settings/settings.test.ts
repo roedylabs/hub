@@ -1,7 +1,7 @@
 // The settings' building blocks: keyboard and state details the pages rely on.
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import { typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
 import { ui } from '../../state/ui.svelte.ts';
@@ -407,6 +407,94 @@ describe('SettingsCode', () => {
     expect(view.getByLabelText('Code from the new app')).toBeInTheDocument();
     expect(view.queryByRole('button')).toBeNull();
     expect(view.container.querySelector('.app')).toBeNull();
+  });
+
+  describe('list of apps', () => {
+    let next: HTMLButtonElement;
+    beforeEach(() => (next = document.body.appendChild(document.createElement('button'))));
+    afterEach(() => next.remove());
+
+    /** The list open, with the focus on the chosen app. */
+    async function opened() {
+      const onapp = vi.fn();
+      const view = render(SettingsCode, {
+        id: 'code',
+        appLabel: 'Authenticator app',
+        codeLabel: 'Code',
+        apps: [
+          { id: 'a', name: 'Phone', sub: 'Never used' },
+          { id: 'b', name: 'Tablet', sub: 'Used yesterday' },
+        ],
+        appId: 'b',
+        onapp,
+        value: '',
+        oninput: vi.fn(),
+        isMobile: false,
+      });
+      await fireEvent.click(view.getByRole('button', { name: /Tablet/ }));
+      const chosen = view.getByRole('option', { selected: true });
+      await vi.waitFor(() => expect(chosen).toHaveFocus());
+      return { view, list: view.getByRole('listbox'), chosen, onapp };
+    }
+
+    it.each(['the code', 'the page'])(
+      'closes with a click on %s beside it, not on the press before it',
+      async (where) => {
+        const { view, list, onapp } = await opened();
+        const there = where === 'the code' ? view.getByLabelText('Code') : next;
+        await fireEvent.mouseDown(there);
+        // The press takes the focus along.
+        there.focus();
+        await tick();
+        expect(list).toBeInTheDocument();
+        await fireEvent.mouseUp(there);
+        await fireEvent.click(there);
+        expect(list).not.toBeInTheDocument();
+        expect(there).toHaveFocus();
+        expect(onapp).not.toHaveBeenCalled();
+      },
+    );
+
+    it('closes when the focus goes on beside it, and stays when it goes nowhere', async () => {
+      const { list, chosen } = await opened();
+      // Another window.
+      chosen.blur();
+      await tick();
+      expect(list).toBeInTheDocument();
+      // "/": the search.
+      next.focus();
+      await tick();
+      expect(list).not.toBeInTheDocument();
+      expect(next).toHaveFocus();
+    });
+
+    it('stays open with a click on the list itself, and its button closes it', async () => {
+      const { view, list } = await opened();
+      await fireEvent.mouseDown(list);
+      await fireEvent.click(list);
+      expect(list).toBeInTheDocument();
+      const button = view.getByRole('button', { name: /Tablet/ });
+      await fireEvent.mouseDown(button);
+      button.focus();
+      await fireEvent.click(button);
+      expect(list).not.toBeInTheDocument();
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('waits under a dialog laid over the page, which gives the focus back to its app', async () => {
+      const { list, chosen } = await opened();
+      const over = document.body.appendChild(document.createElement('div'));
+      over.setAttribute('aria-modal', 'true');
+      const retry = over.appendChild(document.createElement('button'));
+      retry.focus();
+      await fireEvent.click(retry);
+      expect(list).toBeInTheDocument();
+      over.remove();
+      chosen.focus();
+      await tick();
+      expect(list).toBeInTheDocument();
+      expect(chosen).toHaveFocus();
+    });
   });
 });
 

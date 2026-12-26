@@ -1,5 +1,6 @@
+import { render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_PREFS } from '@roedy/ui';
+import { DEFAULT_PREFS, Reconnect } from '@roedy/ui';
 import { pointer, violations } from '@roedy/ui/testing';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
@@ -7,6 +8,7 @@ import { BELL_CSS } from './bell-styles.ts';
 import { BELL_MESSAGES } from './messages.ts';
 import { icon } from './icons.ts';
 import { PREFS_KEY, setTimeFormat } from './time.ts';
+import NoConnection from '#lib/components/auth/NoConnection.svelte';
 import { NOTIFICATIONS_PATH } from '#lib/routes.ts';
 import { writeSharedPrefs } from '#lib/shared-prefs.ts';
 
@@ -422,6 +424,329 @@ describe('<roedy-notification-bell>', () => {
     expect(bell.open).toBe(false);
   });
 
+  describe('under a dialog that comes over it', () => {
+    const press = (target: Element) =>
+      target.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+    const count = (unread: number) => {
+      for (const listener of live.listeners) listener(unread);
+    };
+    /** The list with one more, `N4`. */
+    const newer = { ...LIST.notifications[0], id: 'N4', title: 'Reminder', created_at: minutesAgo(0) };
+    const LONGER = { status: 200, body: { ...LIST, notifications: [newer, ...LIST.notifications], unread: 3 } };
+    const ids = (bell: Bell) => rows(bell).map((row) => row.dataset.id);
+
+    // jsdom lays nothing out: here the test says when the dialog that the panel watches changes its size.
+    let watched: Element[] = [];
+    let resized = () => {};
+    beforeEach(() => {
+      watched = [];
+      class Sizes {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe(element: Element) {
+          watched.push(element);
+        }
+        disconnect() {
+          watched = [];
+        }
+      }
+      vi.stubGlobal('ResizeObserver', Sizes);
+    });
+    /** From here on the test moves the time. */
+    const stopClock = () => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW });
+
+    /** The panel open, with the focus on the notification `N2`. */
+    async function onRow(...later: Reply[]) {
+      mockHub([{ status: 200, body: LIST }, ...later]);
+      const bell = await mount();
+      toggle(bell).click();
+      const row = rows(bell)[1]!.querySelector<HTMLElement>('.open')!;
+      row.focus();
+      return { bell, row };
+    }
+
+    /** "No connection" over the page, once it has the focus. */
+    async function noConnection() {
+      const view = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
+      const message = view.getByRole('alertdialog', { name: 'No connection' });
+      const retry = within(message).getByRole('button', { name: 'Try now' });
+      await vi.waitFor(() => expect(document.activeElement).toBe(retry));
+      return { retry, ground: message.parentElement!, answered: () => view.unmount() };
+    }
+
+    it('stays open under "No connection", also when that is pressed, and gets the focus back', async () => {
+      const { bell, row } = await onRow();
+      const { retry, ground, answered } = await noConnection();
+      expect(bell.open).toBe(true);
+      for (const target of [ground, retry]) press(target);
+      expect(bell.open).toBe(true);
+      answered();
+      expect(focused(bell)).toBe(row);
+      // And closes like before.
+      press(document.body);
+      expect(bell.open).toBe(false);
+    });
+
+    it('shows what came meanwhile once the focus is back, and keeps it on its notification', async () => {
+      const { bell, row } = await onRow(LONGER);
+      const { answered } = await noConnection();
+      // The hub answers the bell before the message has asked it again.
+      count(3);
+      await settle();
+      expect(toggle(bell).getAttribute('aria-label')).toBe('Notifications, 3 unread');
+      expect(row.isConnected).toBe(true);
+      answered();
+      expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+      expect(focused(bell)?.dataset.key).toBe('open:N2');
+      expect(shadow(bell).querySelector('.pill')!.textContent).toBe('3 new');
+    });
+
+    it('shows it also when nothing had the focus before, and the message gives it back to nothing', async () => {
+      const { bell, row } = await onRow(LONGER);
+      row.blur();
+      const { ground, answered } = await noConnection();
+      count(3);
+      await settle();
+      expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+      expect(watched).toEqual([ground.firstElementChild]);
+      stopClock();
+      answered();
+      resized();
+      vi.advanceTimersByTime(100);
+      expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('keeps the focus in the panel when nothing is left to mark as read meanwhile', async () => {
+      const { bell } = await onRow({
+        status: 200,
+        body: { ...LIST, notifications: LIST.notifications.map((n) => ({ ...n, read: true })), unread: 0 },
+      });
+      shadow(bell).querySelector<HTMLElement>('.mark-all')!.focus();
+      const { answered } = await noConnection();
+      count(0);
+      await settle();
+      answered();
+      expect(shadow(bell).querySelector('.mark-all')).toBeDisabled();
+      expect(focused(bell)).toBe(panel(bell));
+    });
+
+    // Without them the panel lies in the page.
+    describe.each([
+      ['with popovers', true],
+      ['without popovers', false],
+    ])('%s', (_, popovers) => {
+      // jsdom has neither popovers nor `showModal()`; it knows their states only as selectors that match nothing. Here
+      // `data-open` stands for them.
+      const states = (selector: string) => selector.replaceAll(/:modal|:popover-open/g, '[data-open]');
+      const browser = {
+        ...(popovers && { showPopover: vi.fn(), hidePopover: vi.fn() }),
+        closest(this: Element, selector: string) {
+          return Element.prototype.closest.call(this, states(selector));
+        },
+        querySelectorAll(this: Element, selector: string) {
+          return Element.prototype.querySelectorAll.call(this, states(selector));
+        },
+      };
+      beforeEach(() => void Object.assign(HTMLElement.prototype, browser));
+      afterEach(() => {
+        for (const name of Object.keys(browser)) Reflect.deleteProperty(HTMLElement.prototype, name);
+      });
+
+      /** Adds `html` to the page: a dialog, on its ground or as its own. */
+      function add(html: string): HTMLElement {
+        document.body.insertAdjacentHTML('beforeend', html);
+        return document.body.lastElementChild as HTMLElement;
+      }
+      // For jsdom a popover never shows, and what does not show gets no focus.
+      const OPEN =
+        '<div popover="manual" data-open style="display: block"><div aria-modal="true"><button></button></div></div>';
+      const NATIVE = '<dialog open data-open><button></button></dialog>';
+      /** The dialog gets the focus, as when a page opens one. */
+      function enter(ground: HTMLElement) {
+        const button = ground.querySelector('button')!;
+        button.focus();
+        expect(document.activeElement).toBe(button);
+      }
+
+      it.each([
+        ['stays open', 'one in an open popover', OPEN],
+        ['stays open', 'one of the browser’s own', NATIVE],
+        // From the top layer the panel would cover it.
+        [
+          popovers ? 'closes' : 'stays open',
+          'one in the page',
+          '<div><div aria-modal="true"><button></button></div></div>',
+        ],
+        ['closes', 'one that is not modal', '<dialog open><button></button></dialog>'],
+      ])('%s under %s', async (does, _, html) => {
+        const open = does === 'stays open';
+        const { bell } = await onRow();
+        const ground = add(html);
+        enter(ground);
+        expect(bell.open).toBe(open);
+        press(ground);
+        expect(bell.open).toBe(open);
+      });
+
+      it('is not kept by one that waits closed in the page: it shows what comes, and a click outside closes it', async () => {
+        const { bell, row } = await onRow({ status: 200, body: { ...LIST, unread: 3 } });
+        const closed = add('<div popover="manual"><div aria-modal="true"></div></div>').firstElementChild!;
+        // jsdom lays nothing out: where the state does not say it, the dialog does.
+        if (!popovers) closed.checkVisibility = () => false;
+        // Nothing has the focus: the panel looks for a dialog in the whole page.
+        row.blur();
+        count(3);
+        await settle();
+        expect(shadow(bell).querySelector('.pill')!.textContent).toBe('3 new');
+        const over = add(OPEN);
+        press(document.body);
+        expect(bell.open).toBe(true);
+        over.remove();
+        press(document.body);
+        expect(bell.open).toBe(false);
+      });
+
+      it.each([
+        ['is removed', OPEN, (ground: HTMLElement) => ground.remove()],
+        ['closes', NATIVE, (ground: HTMLElement) => ground.removeAttribute('data-open')],
+      ])('shows what came meanwhile once the dialog %s, without the focus too', async (_, html, go) => {
+        const { bell } = await onRow(LONGER);
+        const ground = add(html);
+        enter(ground);
+        count(3);
+        await settle();
+        stopClock();
+        // Another size alone, as in a window made narrower, does not say that it is gone.
+        resized();
+        vi.advanceTimersByTime(100);
+        expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+        go(ground);
+        resized();
+        vi.advanceTimersByTime(100);
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(watched).toEqual([]);
+      });
+
+      it('waits for the next dialog that has the focus, and then a moment for the focus', async () => {
+        const { bell, row } = await onRow(LONGER);
+        const [first, second] = [add(OPEN), add(OPEN)];
+        enter(first);
+        count(3);
+        await settle();
+        stopClock();
+        enter(second);
+        first.remove();
+        resized();
+        vi.advanceTimersByTime(100);
+        expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+        expect(watched).toEqual([second.firstElementChild]);
+        second.remove();
+        resized();
+        vi.advanceTimersByTime(90);
+        // Its notification is still the same element.
+        row.focus();
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(focused(bell)?.dataset.key).toBe('open:N2');
+      });
+
+      it('sees with the next change, too, that the dialog is gone, and still has the list that waited', async () => {
+        const { bell } = await onRow(LONGER);
+        const ground = add(OPEN);
+        enter(ground);
+        count(3);
+        await settle();
+        stopClock();
+        ground.remove();
+        // The number alone.
+        count(4);
+        expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+        vi.advanceTimersByTime(100);
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+      });
+
+      it('gives the page its whole moment to put the focus back, whatever the dialog did right before', async () => {
+        const { bell, row } = await onRow(LONGER);
+        const ground = add(OPEN);
+        enter(ground);
+        count(3);
+        await settle();
+        stopClock();
+        resized();
+        vi.advanceTimersByTime(50);
+        ground.remove();
+        resized();
+        vi.advanceTimersByTime(60);
+        // Back again, and gone for good: the moment starts anew.
+        document.body.append(ground);
+        enter(ground);
+        resized();
+        vi.advanceTimersByTime(10);
+        ground.remove();
+        resized();
+        vi.advanceTimersByTime(90);
+        row.focus();
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(focused(bell)?.dataset.key).toBe('open:N2');
+      });
+
+      it('gives it that moment anew after another dialog that comes and goes meanwhile', async () => {
+        const { bell, row } = await onRow(LONGER);
+        const first = add(OPEN);
+        enter(first);
+        count(3);
+        await settle();
+        stopClock();
+        first.remove();
+        resized();
+        vi.advanceTimersByTime(20);
+        const second = add(OPEN);
+        enter(second);
+        expect(watched).toEqual([second.firstElementChild]);
+        vi.advanceTimersByTime(40);
+        second.remove();
+        resized();
+        vi.advanceTimersByTime(90);
+        row.focus();
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(focused(bell)?.dataset.key).toBe('open:N2');
+      });
+
+      it('waits in that moment also for a list that comes only then', async () => {
+        const { bell, row } = await onRow(LONGER);
+        const ground = add(OPEN);
+        enter(ground);
+        stopClock();
+        ground.remove();
+        count(3);
+        await vi.advanceTimersByTimeAsync(90);
+        expect(ids(bell)).toEqual(['N3', 'N2', 'N1']);
+        row.focus();
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(focused(bell)?.dataset.key).toBe('open:N2');
+      });
+
+      it('leaves the dialog alone once it is closed itself', async () => {
+        const { bell } = await onRow(LONGER);
+        const ground = add(OPEN);
+        enter(ground);
+        count(3);
+        await settle();
+        expect(watched).toEqual([ground.firstElementChild]);
+        stopClock();
+        ground.remove();
+        // jsdom may have started one of its own.
+        const timers = vi.getTimerCount();
+        resized();
+        expect(vi.getTimerCount()).toBe(timers + 1);
+        bell.close();
+        expect(watched).toEqual([]);
+        expect(vi.getTimerCount()).toBe(timers);
+      });
+    });
+  });
+
   it('a failed "read" leaves the notification unread', async () => {
     const calls = mockHub([{ status: 200, body: LIST }], { [`POST ${READ_URL}`]: { status: 500 } });
     const bell = await mount();
@@ -626,6 +951,18 @@ describe('<roedy-notification-bell>', () => {
     first.focus();
     toggle(bell).focus();
     expect(bell.open).toBe(false);
+  });
+
+  it('marks the rows as read where they are, without building the list anew', async () => {
+    mockHub([{ status: 200, body: LIST }], { [`POST ${READ_URL}`]: { status: 200, body: { unread: 0 } } });
+    const bell = await mount();
+    toggle(bell).click();
+    const before = rows(bell);
+    expect(before.filter((row) => row.matches('.unread'))).toHaveLength(2);
+    shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!.click();
+    await flush();
+    expect(rows(bell).filter((row) => row.matches('.unread'))).toHaveLength(0);
+    expect(rows(bell).map((row, i) => row === before[i])).toEqual([true, true, true]);
   });
 
   it('marks all as read and removes a row, keeping focus in the list', async () => {
