@@ -644,6 +644,62 @@ describe('prefs', () => {
     },
   );
 
+  /** The time zone everywhere it shows: in the hub, on its settings page and for the apps. */
+  const zones = () => [
+    prefs.timeZone,
+    prefs.values.time_zone,
+    (JSON.parse(localStorage.getItem(KEY)!) as { time_zone: string }).time_zone,
+  ];
+  const elsewhere = Array(3).fill(chosen.time_zone);
+
+  it('shows a time zone chosen on another device at once when the save the device’s waits behind tells of it', async () => {
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+    let shown: string[] = [];
+    mockApi({
+      'GET settings': [{ body: stored() }, { body: stored() }],
+      'PUT settings': [
+        () => answered.then(() => conflict(chosen, 2)),
+        () => {
+          shown = zones();
+          return { body: stored({ ...chosen, ...large }, 3) };
+        },
+      ],
+    });
+    await prefs.load();
+    prefs.set(large);
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    expect(prefs.timeZone).toBe('Asia/Tokyo');
+    answer();
+    await prefs.settled();
+    expect(shown).toEqual(elsewhere);
+    expect(prefs.values).toMatchObject({ ...chosen, ...large });
+  });
+
+  it.each([
+    ['waits behind a save', large, [large, large]],
+    ['is on its way', null, [tokyo]],
+  ])('does so when the settings load while the device’s %s', async (_, change, sent) => {
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, ...(change ? [{ body: stored() }] : []), { body: stored(chosen, 2) }],
+      'PUT settings': [() => answered.then(() => conflict(chosen, 2)), { body: stored({ ...chosen, ...change }, 3) }],
+    });
+    if (change) {
+      await prefs.load();
+      prefs.set(change);
+    }
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    expect(prefs.timeZone).toBe('Asia/Tokyo');
+    await prefs.load();
+    expect(zones()).toEqual(elsewhere);
+    answer();
+    await prefs.settled();
+    expect(zones()).toEqual(elsewhere);
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => (c.body as { settings: Change }).settings)).toEqual(sent);
+  });
+
   it('reports the time zone again when another device has only changed something else meanwhile', async () => {
     const { calls } = mockApi({
       'GET settings': [{ body: stored() }],

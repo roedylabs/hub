@@ -299,7 +299,10 @@ export class Prefs {
   #waiting: (() => void)[] = [];
   /** The device's time zone when the settings last loaded: while the zone is automatic, `#load` reported it then. */
   #loadedZone: string | undefined;
-  /** The time zone in `#pending`, if there is one, is the device's, which `#load` reports, not one chosen here. */
+  /**
+   * The time zone in `#pending`, or without one there in `#inflight`, is the device's, which `#load` reports, not one
+   * chosen here.
+   */
   #zoneReported = false;
   /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
   #reverts = 0;
@@ -503,11 +506,20 @@ export class Prefs {
     if (generation === this.#generation && Object.keys(this.#pending).length > 0) await this.#flush();
   }
 
-  /** Takes over a server state; own changes not yet confirmed stay visible. */
+  /**
+   * Takes over a server state; own changes not yet confirmed stay visible. The device's time zone does not once another
+   * one was chosen on another device: the server does not get it either (`#flush`). Unless "automatic" was switched on
+   * here meanwhile, which it follows.
+   */
   #accept(stored: StoredSettings): void {
     this.#confirmed = { ...fresh(), ...knownSettings(stored.settings) };
     this.version = stored.version;
-    this.values = { ...this.#confirmed, ...this.#inflight, ...this.#pending };
+    const own = { ...this.#inflight, ...this.#pending };
+    if (this.#zoneReported && !this.#confirmed.time_zone_auto && !own.time_zone_auto) {
+      delete own.time_zone;
+      delete this.#pending.time_zone;
+    }
+    this.values = { ...this.#confirmed, ...own };
     // A newer state from the server (another tab or device) reaches the apps' copy too.
     this.share();
   }
