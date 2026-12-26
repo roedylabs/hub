@@ -20,6 +20,7 @@
 import { api, apiBlob, isApiError, loadFailText, ui } from '@roedy/ui';
 import { downloadBlob } from '#lib/download.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { READ_TIMEOUT_MS } from '#lib/profile.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 /** The copy as the server names it. */
@@ -58,8 +59,8 @@ export class DataExport {
   #disposed = false;
   /** Counts the clicks that changed the copy: a read that began before one no longer counts. */
   #changes = 0;
-  /** Reloads of the session's account that are on their way (`#syncSession`). */
-  #syncing = 0;
+  /** The newest reload of the session's account while it is on its way (`#syncSession`). */
+  #sync: object | null = null;
   /** The state has to be read (again) as soon as nothing is in the way anymore (`#blocked`). */
   #due = false;
 
@@ -74,7 +75,7 @@ export class DataExport {
 
   /** What a read names may not hold: a click is on its way, or it is not known yet who is signed in. */
   get #blocked(): boolean {
-    return this.busy !== null || this.#syncing > 0;
+    return this.busy !== null || this.#sync !== null;
   }
 
   /**
@@ -92,7 +93,10 @@ export class DataExport {
     this.#due = false;
     const changes = this.#changes;
     try {
-      const { export: copy } = await api<Answer>('GET', EXPORT);
+      // With a deadline: a read that stalls must not keep the card loading without "Try again".
+      const { export: copy } = await api<Answer>('GET', EXPORT, undefined, {
+        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+      });
       // A click since then decides: this answer may be older than what it did.
       if (this.#disposed || this.#changes !== changes) return;
       if (this.#blocked) {
@@ -183,12 +187,14 @@ export class DataExport {
 
   /**
    * Reloads the session's account: the page then shows another one's, or the layout the sign-in. Until then nothing is
-   * read, as it could be another account's copy.
+   * read, as it could be another account's copy. Only the newest reload counts, as for the session itself.
    */
   async #syncSession(): Promise<void> {
-    this.#syncing++;
+    const sync = {};
+    this.#sync = sync;
     await session.refreshUser().catch(() => {});
-    this.#syncing--;
+    if (this.#sync !== sync) return;
+    this.#sync = null;
     if (this.#due) await this.read();
   }
 }

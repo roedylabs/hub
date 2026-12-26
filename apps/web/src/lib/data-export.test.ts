@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
 import { DataExport, type DataCopy } from '#lib/data-export.svelte.ts';
 import { downloadBlob } from '#lib/download.ts';
+import { READ_TIMEOUT_MS } from '#lib/profile.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
@@ -43,7 +44,7 @@ function later(answer: Answer) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** Each reload of the session's account ends with `done()`, the oldest first; every other one fails. */
+/** Each reload of the session's account ends with `done()`, the oldest first or the newest; every other one fails. */
 function reloading() {
   const ends: (() => void)[] = [];
   let count = 0;
@@ -53,8 +54,8 @@ function reloading() {
         ends.push(count++ % 2 ? () => reject(new Error('offline')) : resolve);
       }),
   );
-  const done = async () => {
-    ends.shift()?.();
+  const done = async (which: 'oldest' | 'newest' = 'oldest') => {
+    (which === 'oldest' ? ends.shift() : ends.pop())?.();
     await settle();
   };
   return { refresh, done };
@@ -134,6 +135,32 @@ describe('reading the state of the copy', () => {
     answer.release();
     await read;
     expect(exp.copy).toBeNull();
+  });
+
+  it('gives up on a read that stalls, so that the next one can ask again', async () => {
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+          }),
+      ),
+    );
+    const exp = new DataExport(OWNER);
+    const read = exp.read();
+    await settle();
+    expect([exp.reading, exp.failed]).toEqual([true, false]);
+    deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+    await Promise.race([read, settle()]);
+    expect(timeout).toHaveBeenCalledWith(READ_TIMEOUT_MS);
+    expect([exp.reading, exp.failed]).toEqual([false, true]);
+    timeout.mockRestore();
+    mockApi({ [READ]: [is(READY)] });
+    await exp.read();
+    expect([exp.copy, exp.failed]).toEqual([READY, false]);
   });
 
   it('announces a copy that is ready only where it was being prepared before', async () => {
@@ -472,6 +499,34 @@ describe('when it fails', () => {
     expect(sent(calls)).toEqual([REMOVE, REMOVE]);
     await done();
     expect(sent(calls)).toEqual([REMOVE, REMOVE, READ]);
+  });
+
+  it('waits for the newest one only: what an older one says no longer counts', async () => {
+    const { done } = reloading();
+    const { exp, calls } = await shown(READY, { [REMOVE]: [OTHER_ACCOUNT, SIGNED_OUT], [READ]: [is(null), is(null)] });
+    await exp.remove();
+    await exp.remove();
+    await exp.read();
+    expect(sent(calls)).toEqual([REMOVE, REMOVE]);
+    await done('newest');
+    expect(sent(calls)).toEqual([REMOVE, REMOVE, READ]);
+    await done();
+    expect(sent(calls)).toEqual([REMOVE, REMOVE, READ]);
+  });
+
+  it('takes the answer to a click meanwhile: the server gives it only to the account that the click names', async () => {
+    const { refresh, done } = reloading();
+    const click = later(is(null));
+    const { exp, calls } = await shown(READY, { [READ]: [SIGNED_OUT], [REMOVE]: [click.reply] });
+    const both = [exp.read(), exp.remove()];
+    await settle();
+    expect(refresh).toHaveBeenCalledOnce();
+    click.release();
+    await Promise.all(both);
+    expect(exp.copy).toBeNull();
+    expect(ui.toast?.text).toBe('Copy deleted');
+    await done();
+    expect(sent(calls)).toEqual([READ, REMOVE]);
   });
 
   it('drops the answer to a read that arrives before it is known who is signed in', async () => {
