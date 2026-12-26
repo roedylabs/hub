@@ -6,7 +6,7 @@ import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 // focus on the button, "No connection" over it, and the page once they are there, with the focus on its heading. On the
 // phone's list the four have their names alone. In English and German: without the settings the browser's language. A
 // scenario fails when a default shows, or when the message does not fit the window.
-export default ({ mock, pending }) => {
+export default ({ mock, pending, silentFrom }) => {
   const FAILED = { status: 500, body: { error: 'internal' } };
   const LOADED = { body: { version: 1, settings: { lang: 'en', mode: null } } };
   const ME = { mfa_enabled: true, mfa_required: false, recovery_unused: 9, system_mail_configured: true };
@@ -90,7 +90,7 @@ export default ({ mock, pending }) => {
       },
     }),
     at('no connection', 'general', FAILED, {
-      before: (page) => page.route('**/api/v1/settings', (req) => req.abort('internetdisconnected')),
+      before: silentFrom('settings'),
       prepare: async (page) => {
         await page.getByRole('alertdialog', { name: en.net_title }).waitFor();
         await page.locator('main .empty').getByText(en.settings_load_failed).waitFor();
