@@ -3,10 +3,11 @@
 // mandatory authenticator app → sign-in with password and code → every address
 // of the home page, with Back → pairing the example app from Administration ›
 // Apps → its tile on the home page opens it through the gateway with the
-// identity → SSE and WebSocket through the browser → an invitation that leaves the
-// authenticator app for later, a user without access gets the 403 page → the
-// administrator requires multi-factor of everyone, that account without an app
-// sets one up at sign-in → switching the example off (503 page) and on
+// identity → settings changed in one tab show in the other → SSE and WebSocket
+// through the browser → an invitation that leaves the authenticator app for
+// later, a user without access gets the 403 page → the administrator requires
+// multi-factor of everyone, that account without an app sets one up at sign-in
+// → switching the example off (503 page) and on
 // again → every page state in desktop and mobile, light and dark → adding a
 // passkey with Chromium's virtual authenticator, signing in with it (button,
 // fresh sign-in, autofill) and removing it → sign-out closes the streams and
@@ -14,6 +15,7 @@
 // other (serial) and share the run's hub.
 import { isIP } from 'node:net';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import de from '../../web/messages/de.json' with { type: 'json' };
 import { env } from '../env.ts';
 import {
   Authenticator,
@@ -395,6 +397,38 @@ test('shared settings reach the example app and its backend', async ({ browser }
     const settings = { time_zone_auto: true, time_format: null };
     await fetch('/api/v1/settings', { method: 'PUT', headers, body: JSON.stringify({ version, settings }) });
   });
+});
+
+test('settings changed in one tab show in the other at once, without a reload', async ({ browser }) => {
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  const other = await newPage(context);
+  await other.goto('/hub/start');
+  await state(other, 'Hello, Alex', 'home page in a second tab');
+  // A reload would lose it.
+  await other.evaluate(() => Object.assign(window, { sameDocument: true }));
+  const html = other.locator('html');
+  await expect(html).toHaveAttribute('data-mode', 'system');
+
+  const page = await newPage(context);
+  const card = (name: string) => page.getByRole('radio', { name });
+  await page.goto('/hub/account/appearance');
+  await expect(card('System')).toBeChecked();
+  await card('Dark').click();
+  await expect(html).toHaveAttribute('data-mode', 'dark');
+  await page.goto('/hub/account/language');
+  await expect(card('System')).toBeChecked();
+  await card(de.region_lang_de).click();
+  await expect(html).toHaveAttribute('lang', 'de');
+  await state(other, de.home_hello.replace('{name}', 'Alex'), 'home page in the scheme and language of another tab');
+
+  // Back to the system's, as the tests after this one expect them.
+  await card(de.region_lang_system).click();
+  await expect(html).toHaveAttribute('lang', 'en');
+  await page.goto('/hub/account/appearance');
+  await card('System').click();
+  await expect(html).toHaveAttribute('data-mode', 'system');
+  await expect(other.getByRole('heading', { level: 1, name: 'Hello, Alex' })).toBeVisible();
+  expect(await other.evaluate(() => 'sameDocument' in window)).toBe(true);
 });
 
 test('the app switcher in the example app, under its strict CSP', async ({ browser, request }) => {

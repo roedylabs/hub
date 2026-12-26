@@ -857,6 +857,32 @@ describe('prefs', () => {
     expect(prefs.values).toMatchObject({ ...large, time_zone: 'America/New_York' });
   });
 
+  it.each([
+    ['reports the new time zone too', { font_size: 'large' }, [{ version: 2, settings: { time_zone: 'Asia/Tokyo' } }]],
+    ['reports none once another one is chosen', { time_zone_auto: false, time_zone: 'Europe/Athens' }, []],
+  ])('%s when a save meanwhile counts over the settings that load for it', async (_, change, reports) => {
+    let answer = (): void => {};
+    const { calls } = mockApi({
+      'GET settings': [
+        { body: stored() },
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored() });
+          }),
+      ],
+      'PUT settings': [{ body: stored(change, 2) }, { body: stored({ ...change, time_zone: 'Asia/Tokyo' }, 3) }],
+    });
+    await prefs.load();
+    moveTo('Asia/Tokyo');
+    await showTab();
+    expect(await prefs.save(change as Partial<Settings>)).toBe(true);
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'GET', 'PUT', ...reports.map(() => 'PUT')]);
+    expect(calls.slice(3).map((c) => c.body)).toEqual(reports);
+    expect(prefs.values).toMatchObject({ time_zone: 'Asia/Tokyo', ...change });
+  });
+
   it('asks for nothing for the next account when a sign-out came while it waited for a save', async () => {
     let answer = (): void => {};
     const { calls } = mockApi({
@@ -1298,5 +1324,293 @@ describe('prefs', () => {
       animations: false,
       developer: false,
     });
+  });
+});
+
+describe('settings that another tab saved', () => {
+  const tokyo = { time_zone: 'Asia/Tokyo' };
+  const large = { font_size: 'large' };
+  const dark = { mode: 'dark' };
+  const fails = { status: 500, body: { error: 'internal' } };
+
+  /** An answer that the test gives when it likes. */
+  function later() {
+    const { promise, resolve: answer } = Promise.withResolvers<{ body: unknown }>();
+    return { reply: () => promise, answer };
+  }
+  /** What has its answer has taken effect; what hangs still does. */
+  const rest = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const methods = (calls: Call[]) => calls.map((c) => c.method);
+
+  afterEach(() => prefs.onSaved(() => {}));
+
+  it('are told of once each, when the server has stored them, and nothing else is', async () => {
+    const saved = vi.fn();
+    prefs.onSaved(saved);
+    const last = later();
+    mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [
+        { body: stored(large, 2) },
+        { status: 409, body: { error: 'version_conflict', ...stored({ ...large, ...dark }, 3) } },
+        { body: stored({ ...large, ...dark, density: 'compact' }, 4) },
+        fails,
+        last.reply,
+      ],
+    });
+    // A guest's stay in the browser, and loading them is no change.
+    prefs.set({ density: 'comfortable' });
+    prefs.reset();
+    await prefs.load();
+    expect(saved).not.toHaveBeenCalled();
+    await prefs.save({ font_size: 'large' });
+    expect(saved).toHaveBeenCalledTimes(1);
+    // The first attempt met a newer state.
+    await prefs.save({ density: 'compact' });
+    expect(saved).toHaveBeenCalledTimes(2);
+    expect(await prefs.save({ density: 'normal' })).toBe(false);
+    expect(saved).toHaveBeenCalledTimes(2);
+    // Signed out before the answer.
+    prefs.set({ undo_delay: 10 });
+    prefs.reset();
+    last.answer({ body: stored({ undo_delay: 10 }, 5) });
+    await rest();
+    expect(saved).toHaveBeenCalledTimes(2);
+  });
+
+  it('are not told of when nothing is left to save after a newer state', async () => {
+    const saved = vi.fn();
+    prefs.onSaved(saved);
+    moveTo('Asia/Tokyo');
+    const chosen = stored({ time_zone_auto: false, time_zone: 'America/New_York' }, 2);
+    mockApi({
+      'GET settings': [{ body: stored() }],
+      'PUT settings': [{ status: 409, body: { error: 'version_conflict', ...chosen } }],
+    });
+    await prefs.load();
+    await prefs.settled();
+    expect([prefs.timeZone, prefs.version, saved.mock.calls]).toEqual(['America/New_York', 2, []]);
+  });
+
+  it('show here like changed ones, without a word', async () => {
+    const theirs = { ...dark, ...large, lang: 'de', region: 'DE', number_format: "1'234.56" };
+    const known = stored(theirs, 2);
+    mockApi({ 'GET settings': [{ body: stored() }, { body: known }] });
+    await prefs.load();
+    await prefs.follow();
+    expect(prefs.values).toEqual({ ...RESET0, ...knownSettings(known.settings) });
+    expect([prefs.lang, prefs.formats.date_format, prefs.formats.time_format]).toEqual(['de', 'de', '24h']);
+    expect(JSON.parse(localStorage.getItem(KEY) ?? '')).toMatchObject({ theme: 'dark', language: 'de', region: 'DE' });
+    expect([prefs.error, ui.toast]).toEqual([null, null]);
+  });
+
+  it('are only read here, and the time zone goes out as ever when the tab is shown', async () => {
+    const { calls } = mockApi({
+      // Never saved (a restored backup): the first load would send the browser's region too.
+      'GET settings': [{ body: stored() }, { body: stored(tokyo, 0) }, { body: stored(tokyo, 2) }],
+      'PUT settings': [{ body: stored({}, 3) }],
+    });
+    await prefs.load();
+    await prefs.follow();
+    await rest();
+    expect(methods(calls)).toEqual(['GET', 'GET']);
+    expect([prefs.values.time_zone, prefs.timeZone, prefs.values.region]).toEqual([
+      'Asia/Tokyo',
+      'Europe/Berlin',
+      null,
+    ]);
+    await showTab();
+    expect(calls.slice(2).map((c) => [c.method, c.body])).toEqual([
+      ['GET', undefined],
+      ['PUT', { version: 2, settings: { time_zone: 'Europe/Berlin' } }],
+    ]);
+  });
+
+  it.each([
+    ['they are read', false],
+    ['they wait for a save', true],
+  ])('are read once and followed by the time zone when the tab is shown while %s', async (_, saving) => {
+    const [save, read] = [later(), later()];
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, read.reply],
+      'PUT settings': [...(saving ? [save.reply] : []), { body: stored(dark, 4) }],
+    });
+    await prefs.load();
+    if (saving) prefs.set({ font_size: 'large' });
+    // With the save the tab looks at the zone first, and as far as that answer tells the hub has the right one.
+    const both = saving ? [showTab(), prefs.follow()] : [prefs.follow(), showTab()];
+    await rest();
+    save.answer({ body: stored(large, 2) });
+    await rest();
+    read.answer({ body: stored({ ...dark, ...tokyo }, 3) });
+    await Promise.all(both);
+    await prefs.settled();
+    expect(calls.slice(saving ? 2 : 1).map((c) => [c.method, c.body])).toEqual([
+      ['GET', undefined],
+      ['PUT', { version: 3, settings: { time_zone: 'Europe/Berlin' } }],
+    ]);
+    expect(prefs.values.mode).toBe('dark');
+  });
+
+  it.each([
+    ['are followed by the time zone too when the tab is shown', true],
+    ['are only read when it is not', false],
+  ])('%s and a save here counts over what was read', async (_, shown) => {
+    const theirs = { ...dark, ...tokyo };
+    const read = later();
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, read.reply],
+      'PUT settings': [
+        { status: 409, body: { error: 'version_conflict', ...stored(theirs, 2) } },
+        { body: stored({ ...theirs, ...large }, 3) },
+        { body: stored({ ...dark, ...large }, 4) },
+      ],
+    });
+    await prefs.load();
+    const following = prefs.follow();
+    await rest();
+    expect(await prefs.save({ font_size: 'large' })).toBe(true);
+    if (shown) await showTab();
+    read.answer({ body: stored(theirs, 2) });
+    await following;
+    await prefs.settled();
+    expect(calls.slice(2).map((c) => [c.method, c.body])).toEqual([
+      ['PUT', { version: 1, settings: large }],
+      ['PUT', { version: 2, settings: large }],
+      ...(shown ? [['PUT', { version: 3, settings: { time_zone: 'Europe/Berlin' } }]] : []),
+    ]);
+    expect(prefs.values).toMatchObject({ ...theirs, ...large, ...(shown ? { time_zone: 'Europe/Berlin' } : {}) });
+  });
+
+  it('wait for a save that runs: its answer may be from before', async () => {
+    const save = later();
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, { body: stored({ ...large, ...dark }, 3) }],
+      'PUT settings': [save.reply],
+    });
+    await prefs.load();
+    const saved = prefs.save({ font_size: 'large' });
+    const following = prefs.follow();
+    await rest();
+    expect(methods(calls)).toEqual(['GET', 'PUT']);
+    save.answer({ body: stored(large, 2) });
+    expect(await saved).toBe(true);
+    await following;
+    expect(methods(calls)).toEqual(['GET', 'PUT', 'GET']);
+    expect(prefs.values).toMatchObject({ ...large, ...dark });
+    expect(prefs.version).toBe(3);
+  });
+
+  it('wait for a load that runs and what it reports: its answer may be from before too', async () => {
+    const first = later();
+    moveTo('Asia/Tokyo');
+    const { calls } = mockApi({
+      'GET settings': [first.reply, { body: stored({ ...tokyo, ...dark }, 3) }],
+      'PUT settings': [{ body: stored(tokyo, 2) }],
+    });
+    const loading = prefs.load();
+    const following = prefs.follow();
+    first.answer({ body: stored() });
+    await loading;
+    await following;
+    expect(methods(calls)).toEqual(['GET', 'PUT', 'GET']);
+    expect(prefs.values).toMatchObject({ ...tokyo, ...dark });
+  });
+
+  it('are read once for all of them, and once more for those told of meanwhile', async () => {
+    const [first, second] = [later(), later()];
+    const { calls } = mockApi({ 'GET settings': [{ body: stored() }, first.reply, second.reply] });
+    await prefs.load();
+    const told = [prefs.follow(), prefs.follow()];
+    await rest();
+    told.push(prefs.follow());
+    await rest();
+    told.push(prefs.follow());
+    await rest();
+    expect(calls).toHaveLength(2);
+    first.answer({ body: stored(dark, 2) });
+    await rest();
+    expect([calls.length, prefs.values.mode]).toEqual([3, 'dark']);
+    second.answer({ body: stored({ mode: 'light' }, 3) });
+    await Promise.all(told);
+    expect([calls.length, prefs.values.mode]).toEqual([3, 'light']);
+  });
+
+  it.each([
+    ['the settings', false],
+    ['the save', true],
+  ])('leave a change made here meanwhile, which goes out at once: %s answered first', async (_, saveFirst) => {
+    const [read, save] = [later(), later()];
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, read.reply],
+      'PUT settings': [save.reply],
+    });
+    await prefs.load();
+    const following = prefs.follow();
+    await rest();
+    const saved = prefs.save({ font_size: 'large' });
+    const answers = [
+      () => read.answer({ body: stored(dark, 2) }),
+      () => save.answer({ body: stored({ ...dark, ...large }, 3) }),
+    ];
+    for (const answer of saveFirst ? answers.reverse() : answers) {
+      answer();
+      await rest();
+      expect(prefs.values).toMatchObject({ ...dark, ...large });
+    }
+    await following;
+    expect([await saved, prefs.version]).toEqual([true, 3]);
+    expect(calls.slice(2).map((c) => c.body)).toEqual([{ version: 1, settings: large }]);
+  });
+
+  it('are not read for the next account when a sign-out came first, and that one follows its own at once', async () => {
+    const [save, read] = [later(), later()];
+    const { calls } = mockApi({
+      'GET settings': [
+        { body: stored() },
+        { body: stored({}, 7) },
+        { body: stored(dark, 8) },
+        read.reply,
+        { body: stored({}, 1) },
+      ],
+      'PUT settings': [save.reply],
+    });
+    await prefs.load();
+    prefs.set({ font_size: 'large' });
+    const waiting = prefs.follow();
+    await rest();
+    prefs.reset();
+    await prefs.load();
+    // The save of the account before still hangs.
+    await prefs.follow();
+    expect([methods(calls), prefs.values.mode]).toEqual([['GET', 'PUT', 'GET', 'GET'], 'dark']);
+    save.answer({ body: stored(large, 2) });
+    await waiting;
+    expect(calls).toHaveLength(4);
+    // Signed out while they are read: the answer changes nothing any more.
+    const reading = prefs.follow();
+    await rest();
+    prefs.reset();
+    await prefs.load();
+    read.answer({ body: stored({ density: 'compact' }, 9) });
+    await reading;
+    expect([calls.length, prefs.version, prefs.values.density]).toEqual([6, 1, 'normal']);
+  });
+
+  it('are not read for guests or without the account’s settings', async () => {
+    const { calls } = mockApi({ 'GET settings': [fails] });
+    await prefs.follow();
+    await expect(prefs.load()).rejects.toThrow();
+    await prefs.follow();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('leave everything as it is when they do not load, and are read the next time', async () => {
+    mockApi({ 'GET settings': [{ body: stored(large) }, fails, { body: stored({ ...large, ...dark }, 2) }] });
+    await prefs.load();
+    await prefs.follow();
+    expect([prefs.remote, prefs.values.font_size, prefs.error, ui.toast]).toEqual([true, 'large', null, null]);
+    await prefs.follow();
+    expect(prefs.values).toMatchObject({ ...large, ...dark });
   });
 });
