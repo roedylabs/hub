@@ -1,6 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/Toast.test.ts`) with the toast as one prop and without
 // the place above Mail's tab bar.
-import { ACCENTS, derivedAccentVars, MODES, type AccentName, type CssVars, type ModeName } from '@roedy/tokens';
+import { derivedAccentVars, MODES, PALETTE, type Accent, type CssVars, type ModeName } from '@roedy/tokens';
 import { fireEvent, render } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,10 +36,15 @@ function rule(selector: string): string {
 
 const varOf = (body: string, prop: string) => new RegExp(`${prop}: var\\((--[\\w-]+)\\)`).exec(body)?.[1];
 
+/** The palette's colours as an app's; honey, the lightest, with the smaller shares it needs. */
+const COLOURS = Object.entries(PALETTE).map(([name, [base, ink]]): [string, Accent] => [
+  name,
+  { base, ink, shares: name === 'honey' ? { light: { '--deep': 48 }, dark: { '--toastacc': 43 } } : undefined },
+]);
+
 /** Value of a variable for an accent: base value, `var(--acc)` or `color-mix(in oklab, var(--acc) P%, #rrggbb)`. */
-function resolve(mode: ModeName, name: string, accent: AccentName): Rgb {
-  const { base } = ACCENTS[accent];
-  const vars: CssVars = { ...MODES[mode], ...derivedAccentVars(mode, accent), '--acc': 'var(--acc)' };
+function resolve(mode: ModeName, name: string, { base, shares }: Accent): Rgb {
+  const vars: CssVars = { ...MODES[mode], ...derivedAccentVars(mode, shares), '--acc': 'var(--acc)' };
   const value = vars[name as `--${string}`] ?? '';
   if (value === 'var(--acc)') return hex(base);
   const mix = /^color-mix\(in oklab, var\(--acc\) (\d+)%, (#[0-9a-f]{6})\)$/.exec(value);
@@ -248,9 +253,9 @@ describe('toast', () => {
 
     for (const mode of ['light', 'dark'] as const) {
       it(`reaches ${MIN_CONTRAST}:1 in ${mode} mode with every accent color, also on hover`, () => {
-        for (const name of Object.keys(ACCENTS) as AccentName[]) {
-          const bg = resolve(mode, pill!, name);
-          const fg = resolve(mode, text!, name);
+        for (const [name, accent] of COLOURS) {
+          const bg = resolve(mode, pill!, accent);
+          const fg = resolve(mode, text!, accent);
           // `color-mix(…, transparent)` is `--inkfg` with opacity over the pill
           const hovered = over(bg, hex(MODES[mode]['--inkfg']), Number(hover) / 100);
           expect(contrast(fg, bg), name).toBeGreaterThanOrEqual(MIN_CONTRAST);

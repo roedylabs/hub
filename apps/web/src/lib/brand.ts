@@ -6,18 +6,23 @@
  *
  * Plain Node (`scripts/hub-icons.ts`) and the frame's build (`frame.js`) load this file too: it imports types alone.
  */
+import type { Accent } from '@roedy/tokens';
 import type { AppLogo, LogoShape } from '@roedy/ui';
 
 /**
- * The colours, the same in light and dark: a logo's plate (`base`) and the ink on it. No colour is used twice. They
- * are those of the accents (`APP_COLORS` of `@roedy/tokens`).
+ * The colours, the same in light and dark: the accent of the hub's pages and of each area's (`areaAccent()`), and a
+ * logo's plate (`base`) with the ink on it. No colour is used twice.
  */
 export const COLORS = {
   hub: { base: '#f5a06e', ink: '#3a1b06' },
-  start: { base: '#f2c46b', ink: '#3d2a00' },
+  /**
+   * The lightest of them takes less of itself in two of its tones: with the usual shares its light `--deep` would have
+   * 4.36:1 on the canvas (`--cnv`) and its dark `--toastacc` 4.44:1 under the pointer, with these 4.84:1 and 4.68:1.
+   */
+  start: { base: '#f2c46b', ink: '#3d2a00', shares: { light: { '--deep': 48 }, dark: { '--toastacc': 43 } } },
   account: { base: '#da98d9', ink: '#3d103e' },
   admin: { base: '#b0a2f2', ink: '#21134d' },
-} as const satisfies Record<string, AppLogo['plate']>;
+} as const satisfies Record<string, Accent>;
 
 /** The three app tiles behind the marks of Start and Admin, at the top right. */
 const TILES_BEHIND = [

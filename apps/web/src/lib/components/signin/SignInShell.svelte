@@ -31,7 +31,7 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { ACCENTS } from '@roedy/tokens';
+  import { PALETTE } from '@roedy/tokens';
   import AuthFrame from '#lib/components/auth/AuthFrame.svelte';
   import { Icon, type IconName, plainClick, ui } from '@roedy/ui';
   import { DESK_LEVELS, MOB_LEVELS, isMobileWidth, stepLook, type Look } from '#lib/auth-layout.ts';
@@ -226,8 +226,8 @@
           class:bad={tile.bad}
           class:ok={tile.ok}
           aria-hidden="true"
-          style:--sage={tile.ok ? ACCENTS.sage.base : undefined}
-          style:--sage-ink={tile.ok ? ACCENTS.sage.ink : undefined}
+          style:--sage={tile.ok ? PALETTE.sage[0] : undefined}
+          style:--sage-ink={tile.ok ? PALETTE.sage[1] : undefined}
           {@attach reg('tile')}
         >
           <Icon name={tile.icon} />

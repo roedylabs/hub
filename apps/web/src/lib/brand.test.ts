@@ -1,7 +1,8 @@
-import { APP_COLORS, PALETTE } from '@roedy/tokens';
-import { contrast, hex } from '@roedy/ui/testing';
+import { ACCSOFT_SHARE, DEFAULT_ACCENT, MODES, PALETTE } from '@roedy/tokens';
+import { accentProblems, contrast, hex, mixOklab, NOTICE_SHARES } from '@roedy/ui/testing';
 import { describe, expect, it } from 'vitest';
 import { COLORS, LOGOS, type LogoKey } from '#lib/brand.ts';
+import { TONES } from '../frame/notice-styles.ts';
 
 const KEYS = Object.keys(LOGOS) as LogoKey[];
 
@@ -32,15 +33,36 @@ function contours(d: string) {
 }
 
 describe('the hub\u2019s colours', () => {
-  it('are the accents of Roedy Hub, Start, Account and Admin, none twice', () => {
+  it('are those of Roedy Hub, Start, Account and Admin, none twice', () => {
     expect(Object.keys(COLORS)).toEqual(['hub', 'start', 'account', 'admin']);
-    for (const [key, { base, ink }] of Object.entries(COLORS))
-      expect([base, ink], key).toEqual(PALETTE[APP_COLORS[key as LogoKey]]);
-    // Nor one of an app that has no logo here.
-    const bases: string[] = Object.values(COLORS).map(({ base }) => base);
-    expect(new Set(bases).size).toBe(bases.length);
-    for (const app of ['mail', 'calendar', 'contacts'] as const)
-      expect(bases).not.toContain(PALETTE[APP_COLORS[app]][0]);
+    expect(new Set(Object.values(COLORS).map(({ base }) => base)).size).toBe(4);
+  });
+
+  it.each(KEYS)('carry their texts in light and dark: %s', (key) => {
+    expect(accentProblems(COLORS[key])).toEqual([]);
+  });
+
+  it('are checked with the shares that the notice bar has in its tone "accent"', () => {
+    const { text, link, over } = NOTICE_SHARES;
+    expect(TONES.accent.slice(2)).toEqual([
+      `color-mix(in oklab, var(--_accink) ${text}%, var(--_acc))`,
+      `${link}%`,
+      `${over}%`,
+    ]);
+  });
+
+  it('leave --mfg readable on --accsoft, but for Start\u2019s in the dark: there stands --deep or --fg', () => {
+    for (const key of KEYS)
+      for (const mode of ['light', 'dark'] as const) {
+        const soft = mixOklab(hex(COLORS[key].base), hex(MODES[mode]['--surface']), ACCSOFT_SHARE[mode] / 100);
+        const ratio = contrast(hex(MODES[mode]['--mfg']), soft);
+        if (key === 'start' && mode === 'dark') expect(ratio).toBeLessThan(4.5);
+        else expect(ratio, `${key} ${mode}`).toBeGreaterThanOrEqual(4.5);
+      }
+  });
+
+  it('are for Roedy Hub the colour of a page that sets none: the frame looks the same in both', () => {
+    expect([COLORS.hub.base, COLORS.hub.ink]).toEqual(PALETTE[DEFAULT_ACCENT]);
   });
 });
 

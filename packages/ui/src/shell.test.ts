@@ -126,7 +126,7 @@ describe('avatarColors', () => {
     expect(avatarColors('sage', true).soft).toBe('color-mix(in oklab, var(--sage) 22%, var(--surface))');
   });
 
-  it('is the hub’s apricot until a colour is picked, whatever the accent of the page', () => {
+  it('is apricot until a colour is picked, whatever the accent of the page', () => {
     expect(AVATAR_DEFAULT).toBe('apricot');
     for (const none of [null, undefined, '']) {
       expect(avatarColors(none, false)).toEqual(avatarColors('apricot', false));

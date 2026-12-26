@@ -734,7 +734,7 @@ async function runAxe(page) {
   }, AXE_TAGS);
 }
 
-/** The colours of the hub's areas (`APP_COLORS` and `ACCENTS` of `@roedy/tokens`), as `--acc` computes in both themes. */
+/** The colours of the hub's areas (`COLORS` in `apps/web/src/lib/brand.ts`), as `--acc` computes in both themes. */
 const ACCENT_BASE = { apricot: '#f5a06e', honey: '#f2c46b', orchid: '#da98d9', lavender: '#b0a2f2' };
 
 async function check(browser, scenario, view, theme) {
@@ -781,8 +781,8 @@ async function check(browser, scenario, view, theme) {
     if (main !== 1) problems.push(`${main} main landmarks`);
     // The brand wherever one shows: on the pages of Start, which are in honey, its logo and "Roedy Start", on every
     // other one the hub's and "Roedy Hub" (Account's and Administration's plates are theirs).
-    const [start, brands] = await page.evaluate(() => [
-      document.documentElement.dataset.accent === 'honey',
+    const [acc, brands] = await page.evaluate(() => [
+      getComputedStyle(document.documentElement).getPropertyValue('--acc').trim().toLowerCase(),
       [...document.querySelectorAll('.brand')]
         .filter((el) => el.getClientRects().length && !el.querySelector('[data-app="account"], [data-app="admin"]'))
         .map((el) => ({
@@ -790,20 +790,14 @@ async function check(browser, scenario, view, theme) {
           name: el.querySelector('.name')?.textContent.trim() ?? '',
         })),
     ]);
-    const [logo, called] = start ? ['start', 'Roedy Start'] : ['hub', 'Roedy Hub'];
+    const [logo, called] = acc === ACCENT_BASE.honey ? ['start', 'Roedy Start'] : ['hub', 'Roedy Hub'];
     for (const brand of brands) {
       if (brand.logo !== logo) problems.push(`a brand with the logo "${brand.logo}", not "${logo}"`);
       if (brand.name !== called) problems.push(`the brand "${brand.name}", not "${called}"`);
     }
-    // The fixed colour of the area, where the scenario names it (`accent`): the attribute and the colour it computes to.
-    if (scenario.accent) {
-      const [accent, acc] = await page.evaluate(() => [
-        document.documentElement.dataset.accent,
-        getComputedStyle(document.documentElement).getPropertyValue('--acc').trim().toLowerCase(),
-      ]);
-      if (accent !== scenario.accent) problems.push(`accent ${accent}, not ${scenario.accent}`);
-      if (acc !== ACCENT_BASE[scenario.accent]) problems.push(`--acc ${acc}, not ${ACCENT_BASE[scenario.accent]}`);
-    }
+    // The fixed colour of the area, where the scenario names it (`accent`).
+    if (scenario.accent && acc !== ACCENT_BASE[scenario.accent])
+      problems.push(`--acc ${acc}, not ${ACCENT_BASE[scenario.accent]} (${scenario.accent})`);
     const name = `${scenario.id.replaceAll(/[^a-z0-9]+/gi, '-')}-${view}-${theme}.png`;
     if (shots) await page.screenshot({ path: path.join(PHOTOS, name), fullPage: true });
     // The control with the focus once the state is there, where the scenario names it (`focus`), with a visible ring;

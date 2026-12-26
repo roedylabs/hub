@@ -1,157 +1,20 @@
-// Taken over from Roedy Mail (`apps/web/src/lib/color.test.ts`), without the sweeps over custom accent colours.
-import {
-  ACCENTS,
-  ACCENT_TEXT,
-  accentText,
-  ACCSOFT_SHARE,
-  MODES,
-  PALETTE,
-  type AccentName,
-  type ModeName,
-} from '@roedy/tokens';
+// Taken over from Roedy Mail (`apps/web/src/lib/color.test.ts`), without the sweeps over custom accent colours. What an
+// app's colour carries: `testing/accent.test.ts`.
+import { ACCENT_TEXT, MODES, PALETTE, type ModeName } from '@roedy/tokens';
 import { describe, expect, it } from 'vitest';
 import * as exact from './testing/contrast.ts';
-import { MIN_CONTRAST, TERMINAL_BG, type HexColor } from './color.ts';
+import { MIN_CONTRAST, TERMINAL_BG } from './color.ts';
 
-/** The accents by their names, with fill and ink. */
-const NAMED = Object.entries(ACCENTS) as [AccentName, { base: HexColor; ink: HexColor }][];
-
-/** Some distance to the limit: the browser rounds intermediate values, by up to 0.03:1 (`testing/contrast.ts`). */
-const SAFE = MIN_CONTRAST + 0.05;
-
-/**
- * Whether a text colour may stand on an accent's `--accsoft`: every one but `--mfg` on Honey's in the dark mode, which
- * has 4.38:1 there. What stands on it is `--deep` or `--fg`.
- */
-const allowed = (text: string, accent: AccentName, mode: ModeName) =>
-  !(text === '--mfg' && accent === 'honey' && mode === 'dark');
-
-describe('named accents on --accsoft (CSS mixes)', () => {
-  /** `color-mix(in oklab, accent share, toward)` as in `tokens.css`. */
-  const mix = (base: HexColor, share: number, toward: string) =>
-    exact.mixOklab(exact.hex(base), exact.hex(toward), share / 100);
-
-  for (const mode of ['light', 'dark'] as const) {
-    it(`keeps --deep, --mfg and --danger at 4.5:1 on --accsoft in ${mode} mode`, () => {
-      const tokens = MODES[mode];
-      for (const [name, { base }] of NAMED) {
-        const deepMix = accentText(name, mode)['--deep']!;
-        const soft = mix(base, ACCSOFT_SHARE[mode], tokens['--surface']);
-        const deep = mix(base, deepMix.share, deepMix.toward);
-        expect(exact.contrast(deep, soft), `${name} --deep`).toBeGreaterThanOrEqual(SAFE);
-        expect(
-          exact.contrast(deep, exact.hex(tokens['--surface'])),
-          `${name} --deep on --surface`,
-        ).toBeGreaterThanOrEqual(SAFE);
-        for (const text of ['--mfg', '--danger'] as const) {
-          if (!allowed(text, name, mode)) continue;
-          expect(exact.contrast(exact.hex(tokens[text]), soft), `${name} ${text}`).toBeGreaterThanOrEqual(MIN_CONTRAST);
-        }
-      }
-    });
-  }
-
-  it('lifts Sage above 4.5:1 with 52 % accent in the light --deep', () => {
-    const { base } = ACCENTS.sage;
-    const soft = mix(base, ACCSOFT_SHARE.light, MODES.light['--surface']);
-    expect(exact.contrast(mix(base, 55, '#2b1405'), soft)).toBeLessThan(MIN_CONTRAST);
-    expect(exact.contrast(mix(base, 52, '#2b1405'), soft)).toBeGreaterThanOrEqual(4.6);
-  });
-
-  it('lifts Honey above 4.5:1 on the canvas and on --accsoft with 48 % accent in the light --deep', () => {
-    const { base } = ACCENTS.honey;
-    expect(accentText('honey', 'light')['--deep']).toEqual({ share: 48, toward: '#2b1405' });
-    const soft = mix(base, ACCSOFT_SHARE.light, MODES.light['--surface']);
-    for (const ground of [exact.hex(MODES.light['--cnv']), soft]) {
-      // With the share of the others it would miss it.
-      expect(exact.contrast(mix(base, ACCENT_TEXT.light['--deep'].share, '#2b1405'), ground)).toBeLessThan(
-        MIN_CONTRAST,
-      );
-      expect(exact.contrast(mix(base, 48, '#2b1405'), ground)).toBeGreaterThanOrEqual(4.8);
+describe('the palette', () => {
+  it('keeps the ink on every colour above 7:1', () => {
+    for (const [name, [fill, ink]] of Object.entries(PALETTE)) {
+      expect(exact.contrast(exact.hex(fill), exact.hex(ink)), name).toBeGreaterThanOrEqual(7);
     }
-  });
-
-  it('needs the exception for --mfg on Honey’s dark --accsoft: 4.38:1', () => {
-    const soft = mix(ACCENTS.honey.base, ACCSOFT_SHARE.dark, MODES.dark['--surface']);
-    expect(exact.contrast(exact.hex(MODES.dark['--mfg']), soft)).toBeLessThan(MIN_CONTRAST);
   });
 });
 
-describe('named accents on every surface (CSS mixes)', () => {
-  const SURFACES = ['--cnv', '--surface', '--surface2', '--sunken', '--pop'] as const;
-  /** `color-mix(in oklab, accent share, toward)` as in `tokens.css`; without a mix the accent itself. */
-  const mixed = (base: HexColor, to: { share: number; toward: string } | null) =>
-    to ? exact.mixOklab(exact.hex(base), exact.hex(to.toward), to.share / 100) : exact.hex(base);
-
-  it('covers the whole palette: every colour of it is an accent', () => {
-    expect(Object.keys(ACCENTS)).toEqual(Object.keys(PALETTE));
-  });
-
-  it('keeps the ink on every accent above 7:1', () => {
-    for (const [name, { base, ink }] of NAMED) {
-      expect(exact.contrast(exact.hex(base), exact.hex(ink)), name).toBeGreaterThanOrEqual(7);
-    }
-  });
-
-  for (const mode of ['light', 'dark'] as const) {
-    const tokens = MODES[mode];
-
-    it(`keeps --deep at 4.5:1 on ${SURFACES.join(', ')} and --accsoft in ${mode} mode`, () => {
-      for (const [name, { base }] of NAMED) {
-        const deep = mixed(base, accentText(name, mode)['--deep']);
-        const soft = exact.mixOklab(exact.hex(base), exact.hex(tokens['--surface']), ACCSOFT_SHARE[mode] / 100);
-        for (const surface of SURFACES) {
-          expect(exact.contrast(deep, exact.hex(tokens[surface])), `${name} on ${surface}`).toBeGreaterThanOrEqual(
-            SAFE,
-          );
-        }
-        expect(exact.contrast(deep, soft), `${name} on --accsoft`).toBeGreaterThanOrEqual(SAFE);
-      }
-    });
-
-    it(`keeps --fg, --mfg and --danger at 4.5:1 on --accsoft in ${mode} mode`, () => {
-      for (const [name, { base }] of NAMED) {
-        const soft = exact.mixOklab(exact.hex(base), exact.hex(tokens['--surface']), ACCSOFT_SHARE[mode] / 100);
-        for (const text of ['--fg', '--mfg', '--danger'] as const) {
-          if (!allowed(text, name, mode)) continue;
-          expect(exact.contrast(exact.hex(tokens[text]), soft), `${name} ${text}`).toBeGreaterThanOrEqual(MIN_CONTRAST);
-        }
-      }
-    });
-
-    it(`keeps --toastacc at 4.5:1 on the --ink pill in ${mode} mode`, () => {
-      for (const [name, { base }] of NAMED) {
-        const toast = mixed(base, accentText(name, mode)['--toastacc']);
-        expect(exact.contrast(toast, exact.hex(tokens['--ink'])), name).toBeGreaterThanOrEqual(SAFE);
-      }
-    });
-  }
-
-  it('gives honey, teal and orchid the tones the formulas yield', () => {
-    const tones = (name: AccentName, mode: ModeName) =>
-      [
-        exact.mixOklab(exact.hex(ACCENTS[name].base), exact.hex(MODES[mode]['--surface']), ACCSOFT_SHARE[mode] / 100),
-        mixed(ACCENTS[name].base, accentText(name, mode)['--deep']),
-        mixed(ACCENTS[name].base, accentText(name, mode)['--toastacc']),
-      ].map(
-        (rgb) =>
-          `#${rgb
-            .map((c) =>
-              Math.round(c * 255)
-                .toString(16)
-                .padStart(2, '0'),
-            )
-            .join('')}`,
-      );
-    // --accsoft, --deep, --toastacc
-    expect(tones('honey', 'light')).toEqual(['#fcefd7', '#846231', '#f2c46b']);
-    expect(tones('honey', 'dark')).toEqual(['#4a3d2b', '#f5d08c', '#7a592c']);
-    expect(tones('teal', 'light')).toEqual(['#daf0ec', '#526d62', '#64c9c6']);
-    expect(tones('teal', 'dark')).toEqual(['#333e3a', '#88d4d1', '#4e6055']);
-    expect(tones('orchid', 'light')).toEqual(['#f6e3f2', '#80556c', '#da98d9']);
-    expect(tones('orchid', 'dark')).toEqual(['#45363e', '#e2ade1', '#744c5d']);
-  });
-});
+/** What the setup token step draws its terminal with: apricot, the setup's accent, and sage. */
+const TERMINAL = ['apricot', 'sage'] as const;
 
 describe('the dark terminal of the setup token step', () => {
   const bg = exact.hex(TERMINAL_BG);
@@ -160,27 +23,25 @@ describe('the dark terminal of the setup token step', () => {
     expect(TERMINAL_BG).toBe('#1b1612');
   });
 
-  it('keeps every named accent at 4.5:1 on it, as it is', () => {
-    for (const [name, { base }] of NAMED) {
-      expect(exact.contrast(exact.hex(base), bg), name).toBeGreaterThanOrEqual(MIN_CONTRAST);
+  it('keeps apricot and sage at 4.5:1 on it, as they are', () => {
+    for (const name of TERMINAL) {
+      expect(exact.contrast(exact.hex(PALETTE[name][0]), bg), name).toBeGreaterThanOrEqual(MIN_CONTRAST);
     }
   });
 });
 
 describe('--deep on the light terminal card (--surface2)', () => {
-  it('keeps the named accents’ light --deep on --surface2 (CSS mix, 5.06–5.60 : 1)', () => {
+  const { share, toward } = ACCENT_TEXT.light['--deep'];
+  const deepOf = (name: (typeof TERMINAL)[number]) =>
+    exact.mixOklab(exact.hex(PALETTE[name][0]), exact.hex(toward), share / 100);
+
+  it('keeps the light --deep of apricot and sage on it above 5:1 (CSS mix)', () => {
     const card = exact.hex(MODES.light['--surface2']);
-    for (const [name, { base }] of NAMED) {
-      const { share, toward } = accentText(name, 'light')['--deep']!;
-      const deep = exact.mixOklab(exact.hex(base), exact.hex(toward), share / 100);
-      expect(exact.contrast(deep, card), name).toBeGreaterThanOrEqual(5);
-    }
+    for (const name of TERMINAL) expect(exact.contrast(deepOf(name), card), name).toBeGreaterThanOrEqual(5);
   });
 
   it('gives Sage’s light --deep #636a46 for "Setup-Token" on the card', () => {
-    const { share, toward } = ACCENT_TEXT.light['--deep'];
-    const deep = exact.mixOklab(exact.hex(ACCENTS.sage.base), exact.hex(toward), share / 100);
-    expect(deep.map((c) => Math.round(c * 255))).toEqual([0x63, 0x6a, 0x46]);
+    expect(deepOf('sage').map((c) => Math.round(c * 255))).toEqual([0x63, 0x6a, 0x46]);
     expect(exact.contrast(exact.hex('#636a46'), exact.hex(MODES.light['--surface2']))).toBeGreaterThanOrEqual(5.1);
   });
 });
@@ -240,14 +101,6 @@ describe('flag star (--star) at 3:1 on its surfaces', () => {
       // Compact list: the hovered star button (`--hov`) in a hovered row (`--hov` over `--surface`).
       const twice = hovered(exact.hex(tokens['--surface']), mode);
       expect(onSurface(twice, mode), '--hov twice over --surface').toBeGreaterThanOrEqual(MIN_ICON);
-    });
-
-    it(`reaches 3:1 on --accsoft of the named accents with and without --hov in ${mode} mode`, () => {
-      const surface = exact.hex(MODES[mode]['--surface']);
-      for (const [name, { base }] of NAMED) {
-        const soft = exact.mixOklab(exact.hex(base), surface, ACCSOFT_SHARE[mode] / 100);
-        expect(onSurface(soft, mode), name).toBeGreaterThanOrEqual(MIN_ICON);
-      }
     });
   }
 

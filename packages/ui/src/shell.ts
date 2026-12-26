@@ -10,7 +10,6 @@
  * across apps is the hub's own, `apps/web`). The palette's commands and the shortcut list come from the app; the
  * palette's keyboard (`paletteKey`) is Mail's `onPalKey` from its layout.
  */
-import { APP_COLORS } from '@roedy/tokens';
 import { texts } from './i18n.ts';
 import type { IconName } from './icons.ts';
 import type { KeyInput } from './keys.ts';
@@ -33,10 +32,10 @@ export interface AvatarValues {
 }
 
 /**
- * The avatar's colour until one is picked: Roedy Hub's, in every app and area alike, so that a person looks the same
+ * The avatar's colour until one is picked: apricot, in every app and area alike, so that a person looks the same
  * everywhere (the accent differs from app to app).
  */
-export const AVATAR_DEFAULT = APP_COLORS.hub;
+export const AVATAR_DEFAULT = 'apricot';
 
 /** The avatar's colours: its fill and ink, and the soft tone and its ink the header's round avatar takes. */
 export function avatarColors(
