@@ -606,6 +606,7 @@ describe('Step 4: authenticator app', () => {
     expect(h.refocus).toHaveBeenLastCalledWith('retry');
     // It waits for "Try again": an answer of the hub does not repeat it.
     flow.online();
+    expect(flow.keyStatus).toBe('failed');
     expect(calls).toHaveLength(1);
     expect(offline).not.toHaveBeenCalled();
     flow.retryKey();
