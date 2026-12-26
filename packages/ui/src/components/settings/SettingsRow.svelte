@@ -16,9 +16,9 @@
   tilted accent tile while chosen. A locked option does not light up, and
   the ones not chosen are dimmed. An option may be a card of its own
   (`radio.card`: the role in "Invite people"; the page lays the cards out).
-  On the phone, `stack` puts the controls under the text. `off` dims a row
-  whose setting has no effect right now (how often the hub backs up, while it
-  doesn't by itself).
+  On the phone, `stack` puts the controls under the text, with `always` on
+  the desktop as well. `off` dims a row whose setting has no effect right now
+  (how often the hub backs up, while it doesn't by itself).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -87,9 +87,10 @@
     radio?: SettingsRadio | null | undefined;
     /**
      * Phone: the controls under the text – at their own width (buttons), or `wide` across the row and closer to the
-     * text (segments, menus, swatches).
+     * text (segments, menus, swatches). `always`: like buttons on the phone, and on the desktop under the text as well,
+     * at the row's end (two buttons that would leave a long text no room beside them).
      */
-    stack?: boolean | 'wide' | undefined;
+    stack?: boolean | 'wide' | 'always' | undefined;
     /** The setting has no effect right now: dimmed and announced as unavailable; its controls are locked by the page. */
     off?: boolean | undefined;
     /** Hide the row's own line (only the editor shows: the log's search). */
@@ -170,8 +171,9 @@
   class:first
   class:last
   class:mob={isMobile}
-  class:stack={isMobile && !!stack}
+  class:stack={isMobile ? !!stack : stack === 'always'}
   class:wide={isMobile && stack === 'wide'}
+  class:end={!isMobile && stack === 'always'}
   class:nav={!!nav || !!radio}
   class:radio={!!radio}
   class:card={!!radio?.card}
@@ -382,7 +384,8 @@
     align-items: stretch;
   }
 
-  .wide .main {
+  .wide .main,
+  .end .main {
     gap: 12px;
   }
 
@@ -530,6 +533,11 @@
 
   .wide .ctl {
     align-self: stretch;
+  }
+
+  .end .ctl {
+    align-self: flex-end;
+    justify-content: flex-end;
   }
 
   .go {

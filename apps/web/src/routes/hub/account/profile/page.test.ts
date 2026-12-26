@@ -1,8 +1,11 @@
-// Page tests of Settings › Profile; the flows' rules (requests, errors, races) are in `#lib/profile.test.ts`.
+// Page tests of Settings › Profile; the flows' rules (requests, errors, races) are in `#lib/profile.test.ts` and, for
+// the copy of the data, in `#lib/data-export.test.ts`.
 import { fireEvent, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
+import type { DataCopy } from '#lib/data-export.svelte.ts';
+import { downloadBlob } from '#lib/download.ts';
 import type { ProfileApp, ProfileAnswer } from '#lib/profile.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -14,6 +17,7 @@ const nav = vi.hoisted(() => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 // The stand-in is imported lazily: the page loads `$app/state` before it.
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
+vi.mock('#lib/download.ts', () => ({ downloadBlob: vi.fn(() => true) }));
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
 const ME: ProfileAnswer = {
@@ -36,6 +40,17 @@ const KEPT = { email: 'new@example.com', expires_at: null };
 const APPS: ProfileApp[] = [
   { id: 't1', name: 'iPhone', created_at: '2026-09-01T10:00:00Z', last_used_at: '2026-10-20T10:00:00Z' },
 ];
+/** The copy of the data: being prepared, and ready. */
+const PREPARING = { state: 'preparing', requested_at: '2026-10-26T11:58:00.000Z' } as const satisfies DataCopy;
+const READY = {
+  state: 'ready',
+  requested_at: '2026-10-26T11:58:00.000Z',
+  ready_at: '2026-10-26T11:58:02.000Z',
+  expires_at: '2026-11-02T11:58:02.000Z',
+  file: 'roedy-hub-alex-example.zip',
+  size: 2_400_000,
+} as const satisfies DataCopy;
+const copyIs = (copy: DataCopy | null, status = 200) => ({ status, body: { export: copy } });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -46,6 +61,8 @@ afterEach(() => {
   vi.useRealTimers();
   resetSignedIn();
   nav.goto.mockClear();
+  vi.mocked(downloadBlob).mockClear();
+  vi.restoreAllMocks();
 });
 
 function show(me: ProfileAnswer | null = ME, api: ApiRoutes = {}, path = '/hub/account/profile') {
@@ -56,6 +73,8 @@ function show(me: ProfileAnswer | null = ME, api: ApiRoutes = {}, path = '/hub/a
       'GET auth/me': [me ? { body: me } : { status: 500, body: {} }, ...reads],
       'GET auth/totp/devices': [{ body: { devices: me?.mfa_enabled ? APPS : [], recovery: { unused: 9 } } }],
       'GET auth/sessions': [{ body: { sessions: [{}, {}] } }],
+      // Twice, as another account's is read anew.
+      'GET auth/me/export': [copyIs(null), copyIs(null)],
       ...rest,
     },
   });
@@ -102,6 +121,15 @@ describe('Profile page', () => {
     expect(view.getByRole('link', { name: 'Multi-factor: On · 1 app – open in Security' })).toBeInTheDocument();
     expect(view.getByRole('link', { name: 'Devices: 2 signed in – open in Security' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Delete account' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('calls each tile of the security summary by the words on it, in the same order', async () => {
+    const view = show();
+    await loaded(view);
+    const words = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const tiles = view.getAllByRole('link', { name: /open in Security$/ });
+    expect(tiles).toHaveLength(4);
+    for (const tile of tiles) expect(words(tile.getAttribute('aria-label') ?? '')).toContain(words(tile.textContent));
   });
 
   it('names the day since when in the time zone that applies, shortly before and after midnight', async () => {
@@ -410,5 +438,279 @@ describe('Profile page', () => {
     session.user = sessionOf({ id: other.id, email: other.email, name: other.display_name }).user;
     expect(await view.findByText('01JOTHER')).toBeInTheDocument();
     expect(view.queryByText('01JUSER')).toBeNull();
+  });
+});
+
+describe('"Your data" on the profile page', () => {
+  /** The card, and its row once the state of the copy is there. */
+  const card = (view: View) => within(view.getByRole('region', { name: 'Your data' }));
+  const text = () => {
+    const el = document.getElementById('st-d-exp');
+    if (!el) throw new Error('no text in the row');
+    return el;
+  };
+  const buttons = (view: View) =>
+    card(view)
+      .queryAllByRole('button')
+      .map((b) => b.textContent?.trim());
+  const row = (view: View) => card(view).getByText('Download your data').closest('.row') as HTMLElement;
+  /** The page with this copy (`null`: none) and further answers; resolves once its card shows it. */
+  async function showCopy(copy: DataCopy | null, api: ApiRoutes = {}, me = ME) {
+    const { 'GET auth/me/export': reads = [], ...rest } = api;
+    const view = show(me, { 'GET auth/me/export': [copyIs(copy), ...reads], ...rest });
+    await loaded(view);
+    await card(view).findByText('Download your data');
+    return view;
+  }
+  const reads = (view: View) => view.calls.filter((c) => c.method === 'GET' && c.path === 'auth/me/export').length;
+  /** An answer about the copy that only arrives with `answer()`. */
+  function held() {
+    let send: (reply: ReturnType<typeof copyIs>) => void = () => {};
+    return {
+      reply: () => new Promise<ReturnType<typeof copyIs>>((resolve) => (send = resolve)),
+      answer: (copy: DataCopy | null, status?: number) => send(copyIs(copy, status)),
+    };
+  }
+  /** Whatever has arrived by now is through. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** Clicks with the keyboard: the button has the focus. */
+  async function press(view: View, name: string) {
+    const button = card(view).getByRole('button', { name });
+    button.focus();
+    await fireEvent.click(button);
+    return button;
+  }
+
+  it('offers a copy and names what is in it', async () => {
+    const view = await showCopy(null);
+    expect(card(view).getByText('A copy of what Roedy Hub stores about you.')).toBeInTheDocument();
+    expect(text()).toHaveTextContent(/^Your profile, settings, security, log and notifications as a ZIP file\.$/);
+    expect(buttons(view)).toEqual(['Request a copy']);
+    expect(row(view)).not.toHaveClass('stack');
+    // Before the account goes for good.
+    const titles = view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(titles.slice(-2)).toEqual(['Your data', 'Delete account']);
+  });
+
+  it('names the address that hears of the copy being prepared', async () => {
+    const view = await showCopy(PREPARING);
+    expect(row(view)).toHaveTextContent('Being prepared');
+    expect(text()).toHaveTextContent(
+      'This takes a few minutes. Once your copy is ready, we’ll email you at alex@example.com.',
+    );
+    expect(buttons(view)).toEqual(['Cancel']);
+    expect(row(view)).not.toHaveClass('stack');
+    // Only while there is a system mail.
+    session.setSystemMail(false);
+    await vi.waitFor(() =>
+      expect(text()).toHaveTextContent(
+        /^This takes a few minutes\. Once your copy is ready, you can download it here\.$/,
+      ),
+    );
+  });
+
+  it('names file, size and last day of the copy that is ready, its buttons under the text', async () => {
+    const view = await showCopy(READY);
+    expect(card(view).getByText('Ready')).toBeInTheDocument();
+    expect(text()).toHaveTextContent('roedy-hub-alex-example.zip · 2.4 MB · available until Nov 2, 2026');
+    expect(buttons(view)).toEqual(['Delete copy', 'Download']);
+    expect(row(view)).toHaveClass('stack', 'end');
+    expect(ui.toast).toBeNull();
+  });
+
+  it('shows the state only once the server has named it, and until then no button', async () => {
+    const { reply, answer } = held();
+    const view = show(ME, { 'GET auth/me/export': [reply] });
+    await loaded(view);
+    expect(card(view).getByText('Loading data …')).toBeInTheDocument();
+    expect(buttons(view)).toEqual([]);
+    answer(READY);
+    expect(await card(view).findByText('Ready')).toBeInTheDocument();
+    expect(card(view).queryByText('Loading data …')).toBeNull();
+  });
+
+  it('says on its card alone that the state did not load, and loads it with "Try again"', async () => {
+    const { reply, answer } = held();
+    const view = show(ME, { 'GET auth/me/export': [{ status: 500, body: { error: 'internal' } }, reply] });
+    await loaded(view);
+    const alert = await view.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t load the status of your copy That didn’t work. Please try again.');
+    expect(card(view).getByRole('alert')).toBe(alert);
+    expect(card(view).queryByText('Loading data …')).toBeNull();
+    // No "Request a copy" meanwhile: it would replace a copy that is ready.
+    expect(buttons(view)).toEqual(['Try again']);
+    const again = await press(view, 'Try again');
+    await vi.waitFor(() => expect(again).toHaveTextContent('Loading …'));
+    expect(again).toHaveFocus();
+    answer(null);
+    await vi.waitFor(() => expect(text()).toHaveFocus());
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(buttons(view)).toEqual(['Request a copy']);
+  });
+
+  it('requests a copy, and gives the focus to what happens now', async () => {
+    const { reply, answer } = held();
+    const view = await showCopy(null, { 'POST auth/me/export': [reply] });
+    const request = await press(view, 'Request a copy');
+    await vi.waitFor(() => expect(request).toHaveAttribute('aria-busy', 'true'));
+    // Text and focus stay until the server has answered.
+    expect(buttons(view)).toEqual(['Request a copy']);
+    expect(request).toHaveFocus();
+    answer(PREPARING, 202);
+    await vi.waitFor(() => expect(buttons(view)).toEqual(['Cancel']));
+    expect(ui.toast?.text).toBe('Preparing your copy');
+    expect(view.calls.find((c) => c.method === 'POST')?.body).toEqual({ id: ME.id });
+    // Not on "Cancel": a second Enter would drop the request.
+    await vi.waitFor(() => expect(text()).toHaveFocus());
+  });
+
+  it('cancels the request and deletes the copy, and offers a new one', async () => {
+    for (const [copy, name, toast] of [
+      [PREPARING, 'Cancel', 'Request canceled'],
+      [READY, 'Delete copy', 'Copy deleted'],
+    ] as const) {
+      const view = await showCopy(copy, { 'DELETE auth/me/export': [copyIs(null)] });
+      await press(view, name);
+      await vi.waitFor(() => expect(buttons(view)).toEqual(['Request a copy']));
+      expect(ui.toast?.text).toBe(toast);
+      expect(view.calls.find((c) => c.method === 'DELETE')?.body).toEqual({ id: ME.id });
+      await vi.waitFor(() => expect(text()).toHaveFocus());
+      view.unmount();
+      resetSignedIn();
+    }
+  });
+
+  it('downloads the copy and keeps the focus on "Download"', async () => {
+    const view = await showCopy(READY, { 'GET auth/me/export/download': [{ raw: 'PK' }] });
+    const download = await press(view, 'Download');
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('roedy-hub-alex-example.zip downloaded'));
+    expect(vi.mocked(downloadBlob).mock.calls.map(([name]) => name)).toEqual(['roedy-hub-alex-example.zip']);
+    expect(buttons(view)).toEqual(['Delete copy', 'Download']);
+    expect(download).not.toHaveAttribute('aria-busy');
+    expect(download).toHaveFocus();
+  });
+
+  it('saves no file and says nothing once the page is left', async () => {
+    let send: (file: { raw: string }) => void = () => {};
+    const file = () => new Promise<{ raw: string }>((resolve) => (send = resolve));
+    const view = await showCopy(READY, { 'GET auth/me/export/download': [file] });
+    await press(view, 'Download');
+    view.unmount();
+    send({ raw: 'PK' });
+    await settle();
+    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(ui.toast).toBeNull();
+  });
+
+  it('locks the other button while one is at work', async () => {
+    for (const [name, other, route] of [
+      ['Delete copy', 'Download', 'DELETE auth/me/export'],
+      ['Download', 'Delete copy', 'GET auth/me/export/download'],
+    ] as const) {
+      const view = await showCopy(READY, { [route]: [() => new Promise<never>(() => {})] });
+      const pressed = await press(view, name);
+      await vi.waitFor(() => expect(pressed).toHaveAttribute('aria-busy', 'true'));
+      expect(pressed).toHaveTextContent(name);
+      const locked = card(view).getByRole('button', { name: other });
+      expect(locked).toHaveAttribute('aria-disabled', 'true');
+      expect(locked).not.toHaveAttribute('aria-busy');
+      view.unmount();
+      resetSignedIn();
+    }
+  });
+
+  it('asks again while a copy is being prepared, until it is ready', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW });
+    const view = await showCopy(PREPARING, {
+      'GET auth/me/export': [copyIs(PREPARING), copyIs(READY)],
+    });
+    const cancel = card(view).getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    expect(reads(view)).toBe(1);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(reads(view)).toBe(2);
+    await tick();
+    expect(card(view).getByRole('button', { name: 'Cancel' })).toBe(cancel);
+    expect(cancel).toHaveFocus();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.waitFor(() => expect(buttons(view)).toEqual(['Delete copy', 'Download']));
+    expect(ui.toast?.text).toBe('Your copy is ready');
+    // The button with the focus is gone: not on "Delete copy", which a second Enter would press. Nobody clicked, so the
+    // page does not scroll to it.
+    await vi.waitFor(() => expect(text()).toHaveFocus());
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reads(view)).toBe(3);
+  });
+
+  it('asks again only while it is there, and in a tab in the background on the return to it', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW });
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const view = await showCopy(PREPARING, {
+      'GET auth/me/export': [copyIs(PREPARING), copyIs(PREPARING)],
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reads(view)).toBe(1);
+    seen.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(reads(view)).toBe(2);
+    await vi.advanceTimersByTimeAsync(0);
+    view.unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(reads(view)).toBe(2);
+  });
+
+  it('reads the state again once the connection is back, whatever it was', async () => {
+    const view = await showCopy(null, { 'GET auth/me/export': [copyIs(PREPARING)] });
+    network.simulate(true);
+    network.simulate(false);
+    await vi.waitFor(() => expect(buttons(view)).toEqual(['Cancel']));
+    expect(reads(view)).toBe(2);
+    view.unmount();
+    network.simulate(true);
+    network.simulate(false);
+    expect(reads(view)).toBe(2);
+  });
+
+  it('leaves the focus where it is when the state changes and the card did not have it', async () => {
+    const view = await showCopy(READY, { 'GET auth/me/export': [copyIs(null), copyIs(READY)] });
+    const change = async (to: string[]) => {
+      network.simulate(true);
+      network.simulate(false);
+      await vi.waitFor(() => expect(buttons(view)).toEqual(to));
+      await settle();
+    };
+    // On another card, and nowhere.
+    const name = view.getByRole('button', { name: 'Edit display name' });
+    name.focus();
+    await change(['Request a copy']);
+    expect(name).toHaveFocus();
+    name.blur();
+    await change(['Delete copy', 'Download']);
+    expect(document.body).toHaveFocus();
+  });
+
+  it('shows and requests the copy of the account signed in by another tab', async () => {
+    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
+    const { reply, answer } = held();
+    const view = await showCopy(READY, {
+      'GET auth/me': [{ body: other }],
+      'GET auth/me/export': [copyIs(null)],
+      'DELETE auth/me/export': [reply],
+      'POST auth/me/export': [copyIs(PREPARING, 202)],
+    });
+    await press(view, 'Delete copy');
+    session.user = sessionOf({ id: other.id, email: other.email, name: other.display_name }).user;
+    await view.findByText('01JOTHER');
+    await vi.waitFor(() => expect(buttons(view)).toEqual(['Request a copy']));
+    // What was sent for the account before says nothing here.
+    answer(null);
+    await settle();
+    expect(ui.toast).toBeNull();
+    await press(view, 'Request a copy');
+    await vi.waitFor(() => expect(text()).toHaveTextContent('we’ll email you at jordan@example.com.'));
+    expect(view.calls.find((c) => c.method === 'POST')?.body).toEqual({ id: other.id });
   });
 });

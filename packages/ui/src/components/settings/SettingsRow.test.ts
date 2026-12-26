@@ -46,16 +46,18 @@ describe('SettingsRow with a logo of the hub', () => {
 });
 
 describe('SettingsRow with its controls under the text (`stack`)', () => {
-  it('stacks on the phone only: buttons at their own width, `wide` across the row', () => {
+  it('stacks on the phone – buttons at their own width, `wide` across the row –, `always` on the desktop as well', () => {
     for (const [stack, isMobile, classes] of [
       [true, true, ['stack']],
       ['wide', true, ['stack', 'wide']],
+      ['always', true, ['stack']],
       [true, false, []],
       ['wide', false, []],
+      ['always', false, ['stack', 'end']],
     ] as const) {
       const view = render(SettingsRow, { id: 'keep', label: 'Keep for', stack, isMobile });
       const row = view.container.querySelector('.row');
-      expect(['stack', 'wide'].filter((c) => row?.classList.contains(c))).toEqual(classes);
+      expect(['stack', 'wide', 'end'].filter((c) => row?.classList.contains(c))).toEqual(classes);
       view.unmount();
     }
   });

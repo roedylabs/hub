@@ -1,10 +1,13 @@
+import de from '../../../apps/web/messages/de.json' with { type: 'json' };
+import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 import { HOME_APPS, ICONS } from '../apps-data.mjs';
 
 // Settings › Profile: every state of the artboard "Profile" – loaded, with a photo, a refused photo, the name being
 // edited, the email form with a wrong password, confirmation pending, without a system mail (the form, the new address
 // kept without a link, a link sent before), the kept address whose first link can go out, without multi-factor, the
-// question before "Delete account", the only administrator, and loading failed.
-export default ({ mock, button, USER, NO_MAIL }) => {
+// question before "Delete account", the only administrator, and loading failed. The copy of the data: being prepared
+// (also without a system mail), ready, being deleted, its state still loading, not loaded, and trying again.
+export default ({ mock, button, pending, USER, NO_MAIL }) => {
   const ME = {
     id: '0193a5e2-7c41-7b2e-9f3d-5a8c1e4b6d20',
     email: USER.email,
@@ -39,6 +42,16 @@ export default ({ mock, button, USER, NO_MAIL }) => {
     recovery: { total: 10, unused: 9, created_at: '2026-10-01T09:00:00Z' },
   };
   const SESSIONS = { sessions: [{ current: true }, { current: false }, { current: false }] };
+  /** The copy of the data that is ready; the card names its last day. */
+  const COPY = {
+    state: 'ready',
+    requested_at: '2026-12-02T09:00:00.000Z',
+    ready_at: '2026-12-02T09:00:02.000Z',
+    expires_at: '2026-12-09T09:00:02.000Z',
+    file: 'roedy-hub-alex-example.zip',
+    size: 2_400_000,
+  };
+  const PREPARING = { state: 'preparing', requested_at: COPY.requested_at };
   // A 1 × 1 PNG: the photo the page shows.
   const PHOTO = '/api/v1/users/u1/avatar?v=1';
   const PNG = Buffer.from(
@@ -53,13 +66,50 @@ export default ({ mock, button, USER, NO_MAIL }) => {
         'GET auth/me': { body: me },
         'GET auth/totp/devices': { body: me.mfa_enabled ? APPS : { devices: [], recovery: null } },
         'GET auth/sessions': { body: SESSIONS },
+        'GET auth/me/export': { body: { export: null } },
         'GET users/u1/avatar': { raw: PNG, contentType: 'image/png' },
         'GET apps': { body: { apps: HOME_APPS } },
         ...ICONS,
         ...routes,
       },
     });
-  const loaded = (page) => page.getByText('Personal details').first().waitFor();
+  /** The page is there, "Your data" with the state of the copy as well. */
+  const loaded = async (page) => {
+    await page.getByText('Personal details').first().waitFor();
+    await page.locator('#st-l-exp').waitFor();
+  };
+
+  /**
+   * "Your data" once it says `text`: in view, as axe judges only the colours that show, and nothing of it cut off – the
+   * buttons under each other where a small phone has no room for both.
+   */
+  const says = async (page, text) => {
+    const card = page.locator('section:has(> .head #st-g-data)');
+    await card.getByText(text, { exact: true }).waitFor();
+    await card.scrollIntoViewIfNeeded();
+    const cut = await card.evaluate((el) =>
+      [el, ...el.querySelectorAll('*')]
+        .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1)
+        .map((e) => `${e.localName}.${e.classList[0] ?? ''}`),
+    );
+    if (cut.length) throw new Error(`profile.mjs: cut off: ${cut.join(', ')}`);
+    return card;
+  };
+  /** A state of the copy: the server's answer about it, and what the card says then; `act` goes on from there. */
+  const copy = (id, answer, text, { act, me = ME, routes = {}, ...more } = {}) => ({
+    id: `profile export ${id}`,
+    path,
+    opts: api(me, { 'GET auth/me/export': answer, ...routes }),
+    prepare: async (page) => {
+      const card = await says(page, text);
+      await act?.(page, card);
+    },
+    ...more,
+  });
+  const GERMAN = { 'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } } };
+  const READY = { body: { export: COPY } };
+  const FAILED = { status: 500, body: { error: 'internal' } };
+
   return [
     { id: 'profile', path, opts: api(), prepare: loaded },
     {
@@ -129,19 +179,28 @@ export default ({ mock, button, USER, NO_MAIL }) => {
       id: 'profile email kept without a system mail',
       path,
       opts: api({ ...ME, email_change: KEPT, system_mail_configured: false }, NO_MAIL),
-      prepare: (page) => page.getByText('Not confirmed', { exact: true }).first().waitFor(),
+      prepare: async (page) => {
+        await loaded(page);
+        await page.getByText('Not confirmed', { exact: true }).first().waitFor();
+      },
     },
     {
       id: 'profile email kept with a system mail',
       path,
       opts: api({ ...ME, email_change: KEPT }),
-      prepare: (page) => page.getByRole('button', { name: 'Send confirmation link' }).first().waitFor(),
+      prepare: async (page) => {
+        await loaded(page);
+        await page.getByRole('button', { name: 'Send confirmation link' }).first().waitFor();
+      },
     },
     {
       id: 'profile email pending without a system mail',
       path,
       opts: api({ ...ME, email_change: SENT, system_mail_configured: false }, NO_MAIL),
-      prepare: (page) => page.getByText('no new link can be sent', { exact: false }).first().waitFor(),
+      prepare: async (page) => {
+        await loaded(page);
+        await page.getByText('no new link can be sent', { exact: false }).first().waitFor();
+      },
     },
     { id: 'profile without multi-factor', path, opts: api({ ...ME, mfa_enabled: false }), prepare: loaded },
     {
@@ -161,5 +220,42 @@ export default ({ mock, button, USER, NO_MAIL }) => {
       opts: api(ME, { 'GET auth/me': { status: 500, body: { error: 'internal' } } }),
       prepare: (page) => page.getByText('Couldn’t load your profile').first().waitFor(),
     },
+    copy('being prepared', { body: { export: PREPARING } }, en.prof_export_prep),
+    copy('being prepared without a system mail', { body: { export: PREPARING } }, en.prof_export_prep_no_mail, {
+      me: { ...ME, system_mail_configured: false },
+      routes: NO_MAIL,
+    }),
+    copy('ready', READY, en.prof_export_ready, { views: ['desktop', 'narrow', 'mobile', 'small'] }),
+    copy('ready (German)', READY, de.prof_export_ready, {
+      locale: 'de-DE',
+      routes: GERMAN,
+      views: ['mobile', 'small'],
+    }),
+    // The wheel makes the pressed button wider, the other one is locked meanwhile.
+    copy('being deleted (German)', READY, de.prof_export_ready, {
+      locale: 'de-DE',
+      routes: { ...GERMAN, 'DELETE auth/me/export': pending },
+      views: ['desktop', 'mobile', 'small'],
+      act: async (page, card) => {
+        await button(page, de.prof_export_delete);
+        await card.locator('button[aria-busy="true"]').waitFor();
+        await says(page, de.prof_export_delete);
+      },
+    }),
+    copy('loading', pending, en.loading_data),
+    copy('load error', FAILED, en.prof_export_load_failed),
+    // By keyboard, and a key before the focus, too: without one the browser shows no ring. It is the browser's own, which
+    // counts as 1 px: `focus` would ask for one of the app's.
+    copy('load error, trying again', [FAILED, pending], en.prof_export_load_failed, {
+      act: async (page, card) => {
+        await page.keyboard.press('Tab');
+        await card.getByRole('button', { name: en.prof_retry }).focus();
+        await page.keyboard.press('Enter');
+        const busy = card.getByRole('button', { name: en.prof_retrying });
+        await busy.waitFor();
+        const ring = (el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none';
+        if (!(await busy.evaluate(ring))) throw new Error('profile.mjs: no focus on the button that tries again');
+      },
+    }),
   ];
 };
