@@ -91,11 +91,12 @@ describe('loading', () => {
     const p = new ProfilePage();
     await p.load();
     expect([p.status, p.loadError]).toEqual(['failed', 'Too many requests. Try again in 2 minutes.']);
-    p.retry();
-    expect(p.retrying).toBe(true);
-    // A second click while it runs sends nothing.
-    p.retry();
-    await vi.waitFor(() => expect(p.status).toBe('ready'));
+    const retry = p.retry();
+    // The card stays until the answer. A second click while it runs sends nothing.
+    expect([p.retrying, p.status]).toEqual([true, 'failed']);
+    void p.retry();
+    await retry;
+    expect(p.status).toBe('ready');
     expect([p.retrying, vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/v1/auth/me')]).toEqual([
       false,
       [expect.anything(), expect.anything()],
@@ -124,10 +125,11 @@ describe('loading', () => {
     expect(p.me?.display_name).toBe('Newer Name');
   });
 
-  it('a load that started before a saved change does not overwrite it', async () => {
+  it('a load that started before a saved change does not overwrite it, but brings the devices', async () => {
     const late = held();
     const { p } = await loaded({
       'GET auth/me': [late.reply],
+      'GET auth/sessions': [{ status: 500, body: {} }, { body: { sessions: [{}, {}, {}] } }],
       'PATCH auth/me': [{ body: { status: 'ok', user: { ...USER, display_name: 'Alex Rivera' } } }],
     });
     const reloading = p.load();
@@ -136,7 +138,7 @@ describe('loading', () => {
     await p.saveName();
     late.release({ body: ME });
     await reloading;
-    expect(p.me?.display_name).toBe('Alex Rivera');
+    expect([p.me?.display_name, p.devices]).toEqual(['Alex Rivera', 3]);
   });
 
   it('writes nothing after the page was left', async () => {
@@ -211,6 +213,76 @@ describe('loading', () => {
     expect(p.status).toBe('failed');
     await p.load();
     expect([p.status, p.apps, p.codesLeft, p.devices]).toEqual(['ready', null, null, null]);
+  });
+
+  describe('once the connection is back', () => {
+    /** What the page asks for from now on, load by load. */
+    const LOAD = ['auth/me', 'auth/totp/devices', 'auth/sessions'];
+
+    it('loads the page that failed, its card there until the answer', async () => {
+      const { calls } = mockApi({
+        'GET auth/me': [{ status: 500, body: {} }, { body: ME }],
+        'GET auth/totp/devices': [{ body: { devices: [], recovery: null } }, { body: { devices: [], recovery: null } }],
+        'GET auth/sessions': [{ body: { sessions: [{}] } }, { body: { sessions: [{}] } }],
+      });
+      const p = new ProfilePage();
+      await p.load();
+      p.reload();
+      expect([p.retrying, p.status]).toEqual([true, 'failed']);
+      await vi.waitFor(() => expect(p.retrying).toBe(false));
+      expect([p.status, calls.map((c) => c.path)]).toEqual(['ready', [...LOAD, ...LOAD]]);
+    });
+
+    it('loads a value that is not available, and nothing when all are there', async () => {
+      const failed = { status: 500, body: {} };
+      const apps = { body: { devices: APPS, recovery: { unused: 7 } } };
+      const sessions = { body: { sessions: [{}, {}] } };
+      for (const [routes, me, loads] of [
+        [{}, MFA_ME, 1],
+        [{ 'GET auth/totp/devices': [failed, apps], 'GET auth/sessions': [sessions, sessions] }, MFA_ME, 2],
+        [{ 'GET auth/totp/devices': [apps, apps], 'GET auth/sessions': [failed, sessions] }, MFA_ME, 2],
+        // Without multi-factor the page shows neither apps nor codes.
+        [{ 'GET auth/totp/devices': [failed] }, ME, 1],
+      ] as const) {
+        const { p, calls } = await loaded({ ...routes, 'GET auth/me': [{ body: me }] } as Routes, me, APPS);
+        p.reload();
+        await vi.waitFor(() => expect(p.occupied).toBe(false));
+        expect(calls).toHaveLength(loads * LOAD.length);
+        expect([p.status, p.devices]).toEqual(['ready', 2]);
+        if (me === MFA_ME) expect([p.apps, p.codesLeft]).toEqual([APPS, 7]);
+      }
+    });
+
+    it('leaves a load on its way alone, and loads once more only if something in it failed', async () => {
+      for (const [status, loads] of [
+        [200, 1],
+        [500, 2],
+      ] as const) {
+        const first = held();
+        const side = { body: { devices: [], recovery: null } };
+        const { calls } = mockApi({
+          'GET auth/me': [first.reply, { body: ME }],
+          'GET auth/totp/devices': [side, side],
+          'GET auth/sessions': [{ body: { sessions: [{}] } }, { body: { sessions: [{}] } }],
+        });
+        const p = new ProfilePage();
+        const loading = p.load();
+        p.reload();
+        p.reload();
+        expect(calls).toHaveLength(LOAD.length);
+        first.release(status === 200 ? { body: ME } : { status, body: {} });
+        await loading;
+        // Not failed in between: the page would show the card for a moment.
+        expect([p.status, p.me?.id, calls.length]).toEqual(['ready', ME.id, loads * LOAD.length]);
+      }
+    });
+
+    it('asks for nothing after the page was left', async () => {
+      const { p, calls } = await loaded({ 'GET auth/sessions': [{ status: 500, body: {} }] });
+      p.dispose();
+      p.reload();
+      expect(calls).toHaveLength(LOAD.length);
+    });
   });
 
   it('follows another account signed in by another tab and closes what was open', async () => {
@@ -772,8 +844,11 @@ describe('avatar', () => {
     const drawImage = fakeCanvas();
     const avatar = { photo: '/api/v1/avatars/01JUSER?v=1', color: null };
     const { p, calls } = await loaded({ 'PUT auth/me/avatar': [{ body: { avatar } }] });
+    const announce = vi.spyOn(session, 'announce');
+    onTestFinished(() => announce.mockRestore());
     p.photoErr = 'type';
     await p.setPhoto(file('image/jpeg'));
+    expect(announce).toHaveBeenCalledTimes(1);
     expect(drawImage).toHaveBeenCalledWith(expect.anything(), 100, 0, 600, 600, 0, 0, 512, 512);
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ image: 'data:image/webp;base64,AAAA', id: ME.id });
     expect([p.photoErr, p.photoBusy, p.me?.avatar, session.avatar, ui.toast?.text]).toEqual([
@@ -916,6 +991,124 @@ describe('avatar', () => {
       { color: 'rose', id: other.id },
     ]);
     expect(p.me?.avatar.color).toBe('rose');
+  });
+});
+
+describe('other tabs of the browser', () => {
+  /** The session as it is read again: `over` is what changed in the other tab. */
+  const announced = (over: Partial<NonNullable<typeof session.user>>) => (session.user = { ...session.user!, ...over });
+  const SKY = { photo: null, color: 'sky' };
+  const reads = (calls: Call[]) => calls.filter((c) => c.path === 'auth/me' && c.method === 'GET').length;
+
+  it('hear of every name, photo and colour the server saved, and of none it refused', async () => {
+    const announce = vi.spyOn(session, 'announce');
+    onTestFinished(() => announce.mockRestore());
+    const failed = { status: 500, body: {} };
+    const avatar = { body: { avatar: SKY } };
+    const { p } = await loaded(
+      {
+        'PATCH auth/me': [failed, { body: { status: 'ok', user: { ...USER, display_name: 'Alex Rivera' } } }],
+        'DELETE auth/me/avatar': [failed, avatar],
+        'PUT auth/me/avatar/color': [failed, avatar, avatar],
+      },
+      { ...ME, avatar: { photo: '/api/v1/users/01JUSER/avatar?v=1', color: null } },
+    );
+    p.editName();
+    p.setName('Alex Rivera');
+    for (const [change, times] of [
+      [() => p.saveName(), 0],
+      [() => p.saveName(), 1],
+      [() => p.removePhoto(), 1],
+      [() => p.removePhoto(), 2],
+      [() => p.setColor('rose'), 2],
+      // Two chosen quickly go out one after the other, each saved.
+      [() => Promise.all([p.setColor('sage'), p.setColor('rose')]), 4],
+    ] as const) {
+      await change();
+      expect(announce).toHaveBeenCalledTimes(times);
+    }
+  });
+
+  it('change name, photo and colour here, and nothing else', async () => {
+    const announce = vi.spyOn(session, 'announce');
+    onTestFinished(() => announce.mockRestore());
+    const { p, calls } = await loaded({
+      'GET auth/me': [{ body: { ...ME, display_name: 'Alex Rivera', avatar: SKY, email_change: OPEN } }],
+    });
+    p.openEmail();
+    announced({ name: 'Alex Rivera', avatar: SKY });
+    await p.catchUp();
+    expect(p.me).toEqual({ ...ME, display_name: 'Alex Rivera', avatar: SKY });
+    expect(p.em).not.toBeNull();
+    // Read again with the same, or for a new sign-in: nothing to ask.
+    announced({});
+    await p.catchUp();
+    expect([reads(calls), announce.mock.calls.length, ui.toast]).toEqual([2, 0, null]);
+  });
+
+  it('change nothing here when the account cannot be read, or belongs to someone else', async () => {
+    const { p, calls } = await loaded({ 'GET auth/me': [{ status: 500, body: {} }] });
+    announced({ name: 'Alex Rivera' });
+    await p.catchUp();
+    // Asked once for each change.
+    await p.catchUp();
+    announced({ id: '01JOTHER', name: 'Jordan Example' });
+    await p.catchUp();
+    expect([p.me, reads(calls), ui.toast]).toEqual([ME, 2, null]);
+  });
+
+  it('wait for a change on its way here, and do not undo it', async () => {
+    const [first, second, reading] = [held(), held(), held()];
+    const HONEY = { photo: null, color: 'honey' };
+    const { p, calls } = await loaded({
+      'PUT auth/me/avatar/color': [first.reply, second.reply],
+      'GET auth/me': [reading.reply, { body: { ...ME, display_name: 'Alex Rivera', avatar: HONEY } }],
+    });
+    // The session was read before the colour chosen here, and has the name changed there.
+    const sky = p.setColor('sky');
+    announced({ name: 'Alex Rivera', avatar: ME.avatar });
+    await p.catchUp();
+    expect(reads(calls)).toBe(1);
+    first.release({ body: { avatar: SKY } });
+    await sky;
+    const catching = p.catchUp();
+    expect(reads(calls)).toBe(2);
+    // Another one is chosen while the account is read: the answer is older than that.
+    const honey = p.setColor('honey');
+    reading.release({ body: { ...ME, display_name: 'Alex Rivera', avatar: SKY } });
+    await catching;
+    expect(p.me).toMatchObject({ display_name: 'Alex Example', avatar: HONEY });
+    second.release({ body: { avatar: HONEY } });
+    await honey;
+    await p.catchUp();
+    expect(p.me).toMatchObject({ display_name: 'Alex Rivera', avatar: HONEY });
+    expect([reads(calls), session.avatar]).toEqual([3, HONEY]);
+  });
+
+  it('are read again when something was saved here meanwhile', async () => {
+    const reading = held();
+    const { p, calls } = await loaded({
+      'PUT auth/me/avatar/color': [{ body: { avatar: SKY } }],
+      'GET auth/me': [reading.reply, { body: { ...ME, display_name: 'Alex Rivera', avatar: SKY } }],
+    });
+    announced({ name: 'Alex Rivera' });
+    const catching = p.catchUp();
+    await p.setColor('sky');
+    reading.release({ body: { ...ME, display_name: 'Alex Rivera' } });
+    await catching;
+    expect(p.me).toMatchObject({ display_name: 'Alex Rivera', avatar: SKY });
+    expect(reads(calls)).toBe(3);
+  });
+
+  it('leave the header with the colour chosen here when the session’s answer was older', async () => {
+    const { p } = await loaded({
+      'PUT auth/me/avatar/color': [{ body: { avatar: SKY } }],
+      'GET auth/me': [{ body: { ...ME, avatar: SKY } }],
+    });
+    await p.setColor('sky');
+    announced({ avatar: { photo: null, color: null } });
+    await p.catchUp();
+    expect([p.me?.avatar, session.avatar]).toEqual([SKY, SKY]);
   });
 });
 

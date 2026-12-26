@@ -3,7 +3,8 @@
 // mandatory authenticator app → sign-in with password and code → every address
 // of the home page, with Back → pairing the example app from Administration ›
 // Apps → its tile on the home page opens it through the gateway with the
-// identity → settings changed in one tab show in the other → SSE and WebSocket
+// identity → settings changed in one tab show in the other, and so do the
+// account's name and colour → SSE and WebSocket
 // through the browser → an invitation that leaves the authenticator app for
 // later, a user without access gets the 403 page → the administrator requires
 // multi-factor of everyone, that account without an app sets one up at sign-in
@@ -429,6 +430,45 @@ test('settings changed in one tab show in the other at once, without a reload', 
   await expect(html).toHaveAttribute('data-mode', 'system');
   await expect(other.getByRole('heading', { level: 1, name: 'Hello, Alex' })).toBeVisible();
   expect(await other.evaluate(() => 'sameDocument' in window)).toBe(true);
+});
+
+test('a name and a colour changed on Profile in one tab show in the others at once, beside what is typed there', async ({
+  browser,
+}) => {
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  const [home, other, page] = [await newPage(context), await newPage(context), await newPage(context)];
+  await home.goto('/hub/start');
+  await state(home, 'Hello, Alex', 'home page beside two profiles');
+  for (const tab of [other, page]) {
+    await tab.goto('/hub/account/profile');
+    await expect(tab.getByRole('button', { name: 'Edit display name' })).toBeVisible();
+  }
+  await other.getByRole('button', { name: 'Change email address' }).click();
+  const draft = other.getByLabel('New email address', { exact: true });
+  await expect(draft).toBeFocused();
+  await draft.fill('draft@exam');
+
+  const rename = async (name: string) => {
+    await page.getByRole('button', { name: 'Edit display name' }).click();
+    await page.getByLabel('Display name').fill(name);
+    await page.getByRole('button', { name: 'Save' }).click();
+  };
+  const color = (tab: Page, name: string) => tab.getByRole('radio', { name });
+  await rename('Robin Admin');
+  await expect(home.getByRole('heading', { level: 1, name: 'Hello, Robin' })).toBeVisible();
+  // In the hero, in its tile and on the header's button.
+  await expect(other.getByText('Robin Admin')).toHaveCount(await page.getByText('Robin Admin').count());
+  await color(page, 'Sky').click();
+  await expect(color(other, 'Sky')).toBeChecked();
+  await expect(draft).toHaveValue('draft@exam');
+  await expect(draft).toBeFocused();
+  await expectAccessible(other, 'profile that followed another tab');
+
+  // Back, as the tests after this one expect it, and the other way round: the tabs do not answer each other.
+  await rename(admin.name);
+  await expect(home.getByRole('heading', { level: 1, name: 'Hello, Alex' })).toBeVisible();
+  await color(other, 'Apricot').click();
+  await expect(color(page, 'Apricot')).toBeChecked();
 });
 
 test('the app switcher in the example app, under its strict CSP', async ({ browser, request }) => {

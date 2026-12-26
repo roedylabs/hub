@@ -10,12 +10,18 @@
   `#lib/profile.svelte.ts`.
 
   "Your data" goes its own way (`#lib/data-export.svelte.ts`): what fails there
-  shows on its card alone. While a copy is being prepared the card asks again
-  every few seconds, on the return to the tab and once the connection is back,
-  so that "Ready" comes by itself.
+  shows on its card alone. The card asks again on the return to the tab and once
+  the connection is back, while a copy is being prepared also every few seconds,
+  so that "Ready" comes by itself. The notice and the mail about it lead to the
+  card (`?show=data`).
+
+  What did not load, the page itself or a value of "Sign-in & security", loads
+  once the connection is back. A name, photo or colour changed in another tab
+  shows here too. Neither touches what is being typed.
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import {
@@ -39,11 +45,12 @@
     type IconName,
     type SettingsCardSlot,
   } from '@roedy/ui';
-  import { shownEntries } from '#lib/apps.ts';
+  import { shownEntries, tiltOf } from '#lib/apps.ts';
   import { LOGOS } from '#lib/brand.ts';
   import LoadingRow from '#lib/components/LoadingRow.svelte';
   import { DataExport } from '#lib/data-export.svelte.ts';
   import { cardDate } from '#lib/datetime-input.ts';
+  import { hubAccess } from '#lib/hub-access.ts';
   import { intlLocale } from '#lib/locale.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { AVATAR_COLORS, ProfilePage, daysSince, type AvatarColor } from '#lib/profile.svelte.ts';
@@ -54,17 +61,55 @@
   onMount(() => {
     void p.load();
     void myApps.load();
+    return network.onReturn(() => {
+      p.reload();
+      void myApps.load();
+      void dataExport?.read();
+    });
   });
+  /** Runs `act` once nothing lies in front of the page: "No connection" keeps the focus until it closes. */
+  function whenInFront(act: () => void): () => void {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
+      if (document.querySelector('[aria-modal="true"]')) timer = setTimeout(look, 40);
+      else act();
+    };
+    untrack(look);
+    return () => clearTimeout(timer);
+  }
   // `?change=email`: the email form open (Notifications › "Change address") once the profile is there, also after
-  // "Try again"; not while a change is pending.
+  // "Try again"; not while a change is pending. Its first field takes the focus as it appears.
   let wantEmail = page.url.searchParams.get('change') === 'email';
   $effect(() => {
     if (!wantEmail || p.status !== 'ready' || !p.me) return;
-    wantEmail = false;
-    untrack(() => {
-      if (p.me?.email_change) return;
-      p.openEmail();
-      setTimeout(() => document.getElementById('st-f-em')?.focus(), 40);
+    return whenInFront(() => {
+      wantEmail = false;
+      if (!p.me?.email_change) p.openEmail();
+    });
+  });
+  // `?show=data`: the card "Your data" – far down on the phone – with its title in focus, for the notice and the mail
+  // about a copy that is ready. The address loses it then: reloading and "Back" do not jump again, the notice does,
+  // also on this page, which stays mounted.
+  const wantData = $derived(page.url.searchParams.get('show') === 'data');
+  $effect(() => {
+    if (!wantData || p.status !== 'ready' || !p.me) return;
+    return whenInFront(() => {
+      const title = document.getElementById('st-g-data');
+      if (!title) return;
+      // A heading takes the focus from a script only.
+      title.tabIndex = -1;
+      title.focus({ preventScroll: true });
+      title.scrollIntoView?.({ block: 'start', behavior: ui.motion ? 'smooth' : 'auto' });
+      void goto(resolve('/hub/account/profile'), { replace: true, reset: false });
+    });
+  });
+  // The failure card goes once the profile is there: the heading takes the focus of its "Try again".
+  $effect.pre(() => {
+    void p.status;
+    if (!document.activeElement?.closest('[data-key="err"]')) return;
+    void tick().then(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) document.getElementById('st-h1')?.focus({ preventScroll: true });
     });
   });
   /** The copy of the data, one instance per account: what still arrives for the one before does not show here. */
@@ -83,6 +128,11 @@
       dataExport = new DataExport(id);
       void dataExport.read();
     });
+  });
+  // Another tab changed something: the session was read again. The page looks whether it was the name, photo or colour.
+  $effect(() => {
+    void session.user;
+    if (!p.occupied) untrack(() => void p.catchUp());
   });
 
   const isMobile = $derived(ui.isMobile);
@@ -130,10 +180,10 @@
     });
   });
 
-  // The copy of the data. "Ready" comes by asking again while it is being prepared; once a lost connection is back the
-  // card asks in any state, as a click without an answer may have arrived (when only the answer got lost, `DataExport`
-  // asks by itself). Otherwise a copy only expires or is changed elsewhere: "Download" notices when it is gone, and the
-  // page reads the state each time it opens.
+  // The copy of the data. "Ready" comes by asking again while it is being prepared. In any state the card asks once a
+  // lost connection is back (above), as a click without an answer may have arrived (when only the answer got lost,
+  // `DataExport` asks by itself), and on the return to the tab, as a copy expires and is changed elsewhere; when that
+  // fails, the card stays as it is, and "Download" notices when the copy is gone.
   const EXPORT_POLL_MS = 3_000;
   const dataCopy = $derived(dataExport?.copy);
   const copyState = $derived(dataCopy?.state);
@@ -147,7 +197,6 @@
       () => void dataExport?.read(),
     );
   });
-  onMount(() => network.onReturn(() => void dataExport?.read()));
   /** Under "Download your data": what is in the copy, how it gets here, or the file. */
   const exportDesc = $derived.by(() => {
     if (!dataCopy) return m.prof_export_desc();
@@ -189,17 +238,30 @@
   const codeApps = $derived((p.apps ?? []).map((a) => ({ id: a.id, name: a.name, sub: appUsed(a) })));
 
   const COLOR_NAMES: Record<AvatarColor, () => string> = {
-    apricot: m.appearance_accent_apricot,
-    sage: m.appearance_accent_sage,
-    lavender: m.appearance_accent_lavender,
-    sky: m.appearance_accent_sky,
-    rose: m.appearance_accent_rose,
+    apricot: m.prof_color_apricot,
+    sage: m.prof_color_sage,
+    lavender: m.prof_color_lavender,
+    sky: m.prof_color_sky,
+    rose: m.prof_color_rose,
     honey: m.prof_color_honey,
   };
 
+  /**
+   * "Your apps": the hub's entries the account opens, there at once, then the apps once they have loaded. An app's slug
+   * is never `hub`, so the keys stay apart.
+   */
+  const pills = $derived([
+    ...hubAccess(admin)
+      .filter((e) => e.open)
+      .map((e) => ({ key: `hub/${e.app}`, name: e.name, logo: LOGOS[e.app], icon: null })),
+    ...shownEntries(myApps.apps).map((a) => ({ key: a.key, name: a.name, logo: null, icon: a.icon })),
+  ]);
+
   // The security summary.
-  // Multi-factor from the account itself; the apps, codes and devices may be unknown (their reads failed).
+  // Multi-factor from the account itself; the apps, codes and devices may be unknown (their reads failed), which is no
+  // warning.
   const mfaOn = $derived(p.mfa);
+  const unknown = $derived(mfaOn && p.apps === null);
   const low = $derived(mfaOn && p.codesLeft !== null && p.codesLeft < 3);
   const tone = $derived(!mfaOn ? 'warn' : low ? 'low' : 'ok');
   const pwDays = $derived(me ? daysSince(me.password_changed_at) : 0);
@@ -223,20 +285,19 @@
     {
       icon: mfaOn ? 'ti-shield-check' : 'ti-shield-off',
       label: m.prof_st_mfa(),
-      val: !mfaOn ? m.prof_off() : p.apps ? m.prof_st_mfa_on({ apps: appsN }) : m.prof_st_unknown(),
+      val: !mfaOn ? m.prof_off() : unknown ? m.prof_st_unknown() : m.prof_st_mfa_on({ apps: appsN }),
       ok: mfaOn,
       rot: 5,
     },
     {
       icon: 'ti-lifebuoy',
       label: m.prof_st_codes(),
-      val:
-        p.codesLeft !== null
-          ? m.prof_st_codes_left({ n: p.codesLeft })
-          : mfaOn && p.apps === null
-            ? m.prof_st_unknown()
-            : m.prof_st_codes_none(),
-      ok: p.codesLeft !== null && !low,
+      val: unknown
+        ? m.prof_st_unknown()
+        : p.codesLeft === null
+          ? m.prof_st_codes_none()
+          : m.prof_st_codes_left({ n: p.codesLeft }),
+      ok: unknown || (p.codesLeft !== null && !low),
       rot: -4,
     },
     {
@@ -301,6 +362,12 @@
   });
 </script>
 
+<svelte:document
+  onvisibilitychange={() => {
+    if (document.visibilityState === 'visible') void dataExport?.read();
+  }}
+/>
+
 {#snippet deleteDialog(mobile: boolean)}
   <SettingsDialog
     icon="ti-trash"
@@ -317,24 +384,28 @@
 {/snippet}
 
 {#snippet failed()}
-  <SettingsEmpty
-    icon="ti-cloud-off"
-    tone="var(--danger)"
-    title={m.prof_load_failed()}
-    text={p.loadError || m.prof_load_failed_text()}
-    alert
-    {isMobile}
-  >
-    {#snippet actions()}
-      <SettingsButton
-        label={p.retrying ? m.prof_retrying() : m.prof_retry()}
-        icon="ti-refresh"
-        busy={p.retrying}
-        {isMobile}
-        onclick={() => p.retry()}
-      />
-    {/snippet}
-  </SettingsEmpty>
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.prof_load_failed()}
+      titleId="st-err-title"
+      text={p.loadError || m.prof_load_failed_text()}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton
+          label={p.retrying ? m.prof_retrying() : m.prof_retry()}
+          icon="ti-refresh"
+          busy={p.retrying}
+          {isMobile}
+          onclick={() => p.retry()}
+        />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
 {#snippet hero()}
@@ -400,9 +471,7 @@
       {#snippet editor()}
         {#if p.photoErr}
           <span class="msg" role="alert">
-            <span class="x" aria-hidden="true">✕</span>{p.photoErr === 'size'
-              ? m.prof_photo_err_size()
-              : m.prof_photo_err_type()}
+            <Icon name="ti-x" /><span>{p.photoErr === 'size' ? m.prof_photo_err_size() : m.prof_photo_err_type()}</span>
           </span>
         {/if}
       {/snippet}
@@ -535,9 +604,7 @@
     >
       {#snippet editor()}
         {#if me?.email_change}
-          {#if p.pendErr}<span class="msg" role="alert">
-              <span class="x" aria-hidden="true">✕</span>{p.pendErr}
-            </span>{/if}
+          {#if p.pendErr}<span class="msg" role="alert"><Icon name="ti-x" /><span>{p.pendErr}</span></span>{/if}
           <div class="btns">
             <SettingsButton
               label={m.prof_em_drop()}
@@ -666,6 +733,10 @@
   </SettingsCard>
 {/snippet}
 
+{#snippet manageUsers()}
+  <SettingsButton label={m.prof_manage_users()} icon="ti-users" href={resolve('/hub/admin/users')} {isMobile} />
+{/snippet}
+
 {#snippet access()}
   <SettingsCard
     id="access"
@@ -674,7 +745,15 @@
     tile={{ icon: 'ti-id-badge-2', bg: 'var(--sky)', fg: 'var(--sky-ink)' }}
     {isMobile}
   >
-    <SettingsRow id="since" first label={m.prof_since()} val={since} tile={{ icon: 'ti-calendar' }} {isMobile} />
+    <SettingsRow
+      id="since"
+      first
+      label={m.prof_since()}
+      val={since}
+      valStyle="plain"
+      tile={{ icon: 'ti-calendar' }}
+      {isMobile}
+    />
     <SettingsRow
       id="role"
       label={m.prof_role()}
@@ -686,14 +765,9 @@
       desc={admin ? m.prof_admin_desc() : m.prof_user_desc()}
       tile={{ icon: admin ? 'ti-shield' : 'ti-user' }}
       stack={admin}
+      controls={admin ? manageUsers : undefined}
       {isMobile}
-    >
-      {#snippet controls()}
-        {#if admin}
-          <SettingsButton label={m.prof_manage_users()} icon="ti-users" href={resolve('/hub/admin/users')} {isMobile} />
-        {/if}
-      {/snippet}
-    </SettingsRow>
+    />
     <SettingsRow
       id="apps"
       label={m.prof_apps()}
@@ -702,13 +776,15 @@
       {isMobile}
     >
       {#snippet extra()}
-        {#if myApps.apps.length}
-          <ul class="apps" aria-label={m.prof_apps()}>
-            {#each shownEntries(myApps.apps) as a (a.key)}
-              <li><AppIcon src={a.icon} size={26} />{a.name}</li>
-            {/each}
-          </ul>
-        {/if}
+        <ul class="apps" aria-label={m.prof_apps()}>
+          {#each pills as a, i (a.key)}
+            <li>
+              <span class="mark" aria-hidden="true" style:transform="rotate({tiltOf(i)}deg)">
+                {#if a.logo}<AppIcon logo={a.logo} fill />{:else}<img src={a.icon} alt="" draggable="false" />{/if}
+              </span>{a.name}
+            </li>
+          {/each}
+        </ul>
       {/snippet}
     </SettingsRow>
   </SettingsCard>
@@ -976,11 +1052,25 @@
     font-size: 13.5px;
     font-weight: 700;
     line-height: 1.45;
+    animation: suPop 300ms cubic-bezier(0.2, 1.2, 0.3, 1);
   }
 
-  .x {
+  .msg :global(svg) {
+    font-size: 16px;
     flex-shrink: 0;
-    font-weight: 800;
+    margin-top: 1px;
+    stroke-width: 2.6;
+  }
+
+  @keyframes suPop {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   .swatches {
@@ -1041,6 +1131,26 @@
 
   :global(.mobile) .apps li {
     background: var(--surface2);
+  }
+
+  .mark {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 9px;
+  }
+
+  /* The hub's logos lie flat in their box, as the apps' icons do */
+  .mark :global(.app-icon) {
+    box-shadow: none;
+  }
+
+  .mark img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   .stats {
