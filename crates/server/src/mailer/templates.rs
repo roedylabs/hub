@@ -113,7 +113,7 @@ impl Default for Brand {
 pub struct Context<'a> {
     pub brand: &'a Brand,
     pub theme: Theme,
-    /// Time zone and formats of the recipient.
+    /// Time zone, clock and language of the recipient.
     pub format: &'a Format,
     /// Public address of the app; the links use its origin.
     pub public_url: &'a Url,
@@ -131,7 +131,8 @@ impl Context<'_> {
         format!("{}{path}", self.public_url.origin().ascii_serialization())
     }
 
-    /// Date and time in the recipient's formats: "November 5, 2026 at 09:26".
+    /// Date and time in the recipient's time zone and on their clock:
+    /// "November 5, 2026 at 09:26".
     fn date_at_time(&self, at: Timestamp) -> String {
         tf(
             self.lang(),
@@ -1105,10 +1106,7 @@ pub(super) mod tests {
     use std::{collections::BTreeSet, fmt::Display, fs, path::PathBuf};
 
     use super::*;
-    use crate::{
-        auth::device,
-        settings::{DateFormat, TimeFormat},
-    };
+    use crate::{auth::device, settings::TimeFormat};
 
     /// Snapshots under `src/mailer/snapshots`, rendered in English: `*.txt`
     /// and `*.light.html`/`*.dark.html` per sample of [`mails`] (in German
@@ -1697,38 +1695,30 @@ pub(super) mod tests {
         });
     }
 
-    /// Recipients elsewhere with other formats (`settings::Stored::format`):
-    /// the sign-in notice ("Today" with a time) and the invitation (a date
-    /// and time days ahead), as `<sample>@<zone>.txt`.
-    const ZONES: [(&str, &str, DateFormat, TimeFormat, Language); 3] = [
+    /// Recipients elsewhere with another clock or language
+    /// (`settings::Stored::format`): the sign-in notice ("Today" with a time)
+    /// and the invitation (a date days ahead), as `<sample>@<zone>.txt`.
+    const ZONES: [(&str, &str, TimeFormat, Language); 3] = [
         (
             "new_york",
             "America/New_York",
-            DateFormat::Us,
             TimeFormat::H12,
             Language::English,
         ),
-        (
-            "tokyo",
-            "Asia/Tokyo",
-            DateFormat::Iso,
-            TimeFormat::H24,
-            Language::German,
-        ),
+        ("tokyo", "Asia/Tokyo", TimeFormat::H24, Language::German),
         (
             "london",
             "Europe/London",
-            DateFormat::Dmy,
             TimeFormat::H24,
             Language::English,
         ),
     ];
 
     #[test]
-    fn text_in_the_recipients_zone_and_formats() {
+    fn text_in_the_recipients_zone_and_clock() {
         let brand = brand();
-        for (suffix, zone, date, time, lang) in ZONES {
-            let format = Format::new(zone, date, time, lang);
+        for (suffix, zone, time, lang) in ZONES {
+            let format = Format::new(zone, time, lang);
             with_format(&brand, Theme::Light, format, |ctx| {
                 for (name, mail) in mails(ctx) {
                     if ["security_login", "invite"].contains(&name) {
