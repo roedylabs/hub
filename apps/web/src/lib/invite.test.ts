@@ -1,9 +1,9 @@
 // Flow of the invitation (`InviteFlow`): loading, the first two steps, the requests of steps 4 and 6 and the pages
 // beside the steps. The shared steps' rules (password, code input, codes box) are tested with the setup
 // (`#lib/setup.test.ts`); the screens in `src/routes/invite/[token]/page.test.ts`.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { InviteFlow, SESSION_PREFIX, type InviteHooks, type InviteInfo } from '#lib/invite.svelte.ts';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { CODE_LOCK_S, MASKED_PW } from '#lib/wizard.svelte.ts';
 
@@ -183,6 +183,21 @@ describe('Loading', () => {
     expect(calls).toHaveLength(3);
   });
 
+  it('shows "Invitation not loaded" when only this request gets no answer and the hub is there', async () => {
+    session.config = CONFIG;
+    const { calls } = mockApi({ [show]: [noAnswer, noAnswer, { body: INFO }], [ASKED]: [{ body: CONFIG }] });
+    const h = hooks();
+    const flow = new InviteFlow(h);
+    await flow.open(TOKEN);
+    expect([flow.status, flow.failedAgain]).toEqual(['failed', false]);
+    // Asked twice, then it waits for the button: an answer of the hub does not repeat it.
+    flow.online();
+    expect(calls).toHaveLength(2);
+    expect(h.offline).not.toHaveBeenCalled();
+    flow.retry();
+    await vi.waitFor(() => expect(flow.status).toBe('ready'));
+  });
+
   it('shows "No connection" over "Invitation not loaded" when "Try again" gets no answer', async () => {
     session.config = CONFIG;
     const { calls } = mockApi({ [show]: [{ status: 500, body: {} }, noAnswer, { body: INFO }] });
@@ -337,6 +352,31 @@ describe('Step 4: the key', () => {
     expect(flow.keyStatus).toBe('failed');
     expect(h.refocus).toHaveBeenLastCalledWith('retry');
     flow.retryKey();
+    await vi.waitFor(() => expect(flow.keyStatus).toBe('ready'));
+  });
+
+  it('shows "No connection" for the key also when its deadline ends while the hub is asked, and asks again by itself', async () => {
+    let silent = () => {};
+    const { flow, h } = await opened({
+      [totp]: [noAnswer, { body: ENROLL }],
+      [ASKED]: [() => new Promise((_, reject) => (silent = () => reject(new TypeError('Failed to fetch'))))],
+    });
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    onTestFinished(() => timeout.mockRestore());
+    flow.accept();
+    flow.submitName();
+    flow.edit('pw', 'Safe-enough1');
+    flow.edit('pw2', 'Safe-enough1');
+    flow.submitPw();
+    await new Promise((resolve) => setTimeout(resolve));
+    deadline.abort(new DOMException('too long', 'TimeoutError'));
+    await new Promise((resolve) => setTimeout(resolve));
+    // Not "Key not created" for a moment, and then the message over it.
+    expect(flow.keyStatus).toBe('loading');
+    silent();
+    await vi.waitFor(() => expect(h.offline).toHaveBeenCalledOnce());
+    flow.online();
     await vi.waitFor(() => expect(flow.keyStatus).toBe('ready'));
   });
 

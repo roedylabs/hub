@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { network } from '@roedy/ui';
 import type { AdminApp, HomeApp } from '#lib/apps.ts';
 import { HomePage, homeValues, REASON_WAIT_MS } from '#lib/home.svelte.ts';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -382,6 +382,26 @@ describe('home page', () => {
     await p.load();
     expect(p.status).toBe('ready');
     expect(myApps.apps).toEqual([MAIL]);
+  });
+
+  it('fails like any other load when only this request gets no answer and the hub is there', async () => {
+    signIn('user');
+    const lost = () => Promise.reject(new TypeError('Failed to fetch'));
+    const { calls } = mockApi({
+      'GET apps': [lost, lost, { body: { apps: [MAIL] } }, lost, lost],
+      [ASKED]: [{ body: {} }, { body: {} }],
+    });
+    const offline = vi.fn();
+    const p = new HomePage({ offline });
+    await p.load();
+    expect([p.status, p.failure]).toEqual(['failed', 'That didn’t work. Please try again.']);
+    await p.retry();
+    expect(p.status).toBe('ready');
+    // Later on the tiles stay.
+    await p.load();
+    expect([p.status, p.apps]).toEqual(['ready', [MAIL]]);
+    expect(offline).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(5);
   });
 
   it('shows the pairing hint only with the tiles or the empty state', async () => {

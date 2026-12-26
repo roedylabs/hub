@@ -2,10 +2,13 @@
  * Connectivity of the app: what requests show, with the browser as a hint,
  * and the offline simulation of a developer page. `navigator.onLine` alone is
  * not enough: in a network without a default route Chromium permanently
- * reports `false` although the servers answer. The simulation makes all
- * requests fail as without a network (`appFetch`) and lives only in this
- * tab's memory: stored in the settings, the app could not even load the
- * settings that end it after reloading.
+ * reports `false` although the servers answer. Nor is a single request
+ * without an answer: a filter in the browser, a proxy or a connection torn
+ * off can cost just that one. The hub is asked then, and only if it is
+ * silent too does the connection count as lost (`failed`). The simulation
+ * makes all requests fail as without a network (`appFetch`) and lives only
+ * in this tab's memory: stored in the settings, the app could not even load
+ * the settings that end it after reloading.
  *
  * Next to it, `no-connection.svelte.ts` (`Reconnect`) is the "No connection"
  * message with its retries for pages without the app's shell.
@@ -36,6 +39,11 @@ const t = texts({
 /** Interval of the probes while the app is offline (`network.lost`). */
 export const PROBE_MS = 10_000;
 
+/** What `network` asks the hub when a request to it gets no answer (`Network.failed`). */
+const QUESTION = '/api/v1/public/config';
+/** Longest wait for an answer of the hub then; without one the connection counts as lost. */
+export const ASK_MS = 3_000;
+
 /** Origin of a request (backend, another server); relative addresses count for the page. */
 export function originOf(input: RequestInfo | URL): string {
   const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -62,7 +70,8 @@ export class Network {
   simulated = $state(false);
   /**
    * Outcome of the last request per origin since the browser's last event:
-   * `true` answered (also with a server error), `false` without response.
+   * `true` answered (also with a server error), `false` without response –
+   * of the hub's only if it did not answer the question either (`failed`).
    */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable, every change replaces the map
   reached = $state.raw<ReadonlyMap<string, boolean>>(new Map());
@@ -94,6 +103,12 @@ export class Network {
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- listeners, not displayed
   readonly #listeners = new Set<() => void>();
 
+  /** Requests to the hub on their way (`send`), since the last event. */
+  #open = 0;
+  /** Whether the hub is there, while that is asked (`failed`), and what ends the question. */
+  #asking: Promise<boolean> | null = null;
+  #settle: ((there: boolean) => void) | null = null;
+
   /** Reports the end of an offline phase, also of the simulation; returns the unsubscribe. */
   onReturn(listener: () => void): () => void {
     this.#listeners.add(listener);
@@ -112,9 +127,7 @@ export class Network {
     const update = () => {
       const was = this.offline;
       this.online = read();
-      this.epoch++;
-      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable, replaces the map
-      this.reached = new Map();
+      this.forget();
       devLog.add(this.online ? 'info' : 'warning', this.online ? t.back_online() : t.connection_lost());
       this.#announce(was);
     };
@@ -149,11 +162,81 @@ export class Network {
     if (on === this.simulated) return;
     const was = this.offline;
     this.simulated = on;
+    this.forget();
+    devLog.add('warning', on ? t.sim_started() : t.sim_ended());
+    this.#announce(was);
+  }
+
+  /** All that requests have shown is from before: their outcomes, what is still on its way and an open question. */
+  forget(): void {
     this.epoch++;
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- immutable, replaces the map
     this.reached = new Map();
-    devLog.add('warning', on ? t.sim_started() : t.sim_ended());
-    this.#announce(was);
+    this.#open = 0;
+    this.#settle?.(false);
+  }
+
+  /**
+   * Sends a request once, for `appFetch`: an answer is recorded, and one of the hub also answers the question whether
+   * it is there. Without any request left on its way nothing can answer that any more.
+   */
+  send(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    if (this.simulated) return Promise.reject(new TypeError('Offline simulation'));
+    // `async`: a stand-in of `fetch` may answer or throw directly (tests).
+    const run = (async () => globalThis.fetch(input, init))();
+    const origin = originOf(input);
+    const hub = origin === originOf('/');
+    const { epoch } = this;
+    if (hub) this.#open++;
+    const over = (answered: boolean) => {
+      // If the request ends after a browser event, it says nothing about the new network.
+      if (this.epoch !== epoch) return;
+      if (hub) {
+        this.#open--;
+        if (answered || !this.#open) this.#settle?.(answered);
+      }
+      if (answered) this.record(origin, true);
+    };
+    void run.then(
+      () => over(true),
+      () => over(false),
+    );
+    return run;
+  }
+
+  /**
+   * A request got no response; returns whether the hub is there all the same, and records a lost connection if not.
+   * All that fail meanwhile share one question. Any other answer of the hub counts as one too, as the question may be
+   * blocked like the request before it: while requests are on their way, their answers are waited for (`ASK_MS`).
+   * Nothing is asked while the hub counts as lost – its next answer brings the connection back –, for the question
+   * itself, which a page sends as well, and for another origin.
+   */
+  async failed(input: RequestInfo | URL): Promise<boolean> {
+    const origin = originOf(input);
+    const asked = input === QUESTION;
+    if (origin !== originOf('/') || this.reached.get(origin) === false || (asked && !this.#open)) {
+      this.record(origin, false);
+      return false;
+    }
+    this.#asking ??= this.#ask(origin, asked);
+    return this.#asking;
+  }
+
+  /** Asks the hub whether it is there; when that was `asked` just now, the other requests on their way decide. */
+  async #ask(origin: string, asked: boolean): Promise<boolean> {
+    const { epoch } = this;
+    const ctrl = new AbortController();
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const there = await new Promise<boolean>((settle) => {
+      this.#settle = settle;
+      limit = setTimeout(() => settle(false), ASK_MS);
+      if (!asked) this.send(QUESTION, { cache: 'no-store', signal: ctrl.signal }).catch(() => {});
+    });
+    clearTimeout(limit);
+    ctrl.abort();
+    this.#asking = this.#settle = null;
+    if (!there && this.epoch === epoch) this.record(origin, false);
+    return there;
   }
 
   /** All sources count: if the simulation ends without a network, the connection is not back. */
@@ -188,49 +271,57 @@ export function pollVisible(target: Window, ms: number, visible: () => boolean, 
   };
 }
 
-/**
- * `fetch` for the app's requests (the hub's API with `api()`, an app's own
- * servers): fails in the simulation as without a network and otherwise
- * reports the outcome to `network`. Aborted by itself says nothing about the
- * connection. An already open stream keeps running in the simulation, but
- * the app fetches its changes with requests that fail here again.
- */
 /** Reason of an expired `AbortSignal.timeout()`. */
 function isTimeout(reason: unknown): boolean {
   return reason instanceof DOMException && reason.name === 'TimeoutError';
 }
 
-export const appFetch: typeof fetch = (input, init) => {
-  if (network.simulated) return Promise.reject(new TypeError('Offline simulation'));
-  // `Promise.resolve`: also for a stand-in of `fetch` that answers directly (tests).
-  const run = Promise.resolve(globalThis.fetch(input, init));
-  const origin = originOf(input);
-  // If the request ends after a browser event, it says nothing about the new network.
-  const epoch = network.epoch;
-  void run.then(
-    () => {
-      if (network.epoch === epoch) network.record(origin, true);
-    },
-    (error: unknown) => recordUnanswered(input, init, error, epoch),
-  );
-  return run;
+/**
+ * `fetch` for the app's requests (the hub's API with `api()`, an app's own
+ * servers): fails in the simulation as without a network and otherwise
+ * reports the outcome to `network`. A `GET` or `HEAD` without an answer goes
+ * out once more if the hub is there; anything else may have arrived. The
+ * second try says nothing more about the connection: the hub has just
+ * answered. Aborted by itself says nothing about it either. An already open
+ * stream keeps running in the simulation, but the app fetches its changes
+ * with requests that fail here again.
+ */
+export const appFetch: typeof fetch = async (input, init) => {
+  const { epoch } = network;
+  try {
+    return await network.send(input, init);
+  } catch (error) {
+    const there = await recordUnanswered(input, init, error, epoch);
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    if (!there || !/^(get|head)$/i.test(method)) throw error;
+    return network.send(input, init);
+  }
 };
 
 /**
  * A request of `appFetch` that failed – also one whose body broke off after the headers, which `appFetch` had
  * already recorded as answered (`api()` reads the body): no answer, unless the caller cancelled it. `epoch` is
- * `network.epoch` when the request started.
+ * `network.epoch` when the request started. Resolves once `network` knows whether the connection is lost: `true` if
+ * the hub is there and the caller still waits.
  */
-export function recordUnanswered(
+export async function recordUnanswered(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
   error: unknown,
   epoch: number,
-): void {
+): Promise<boolean> {
   // Cancelled by the caller (also with a reason of its own, e.g. a `TypeError`): no answer was awaited. A
   // deadline (`AbortSignal.timeout()`) is no cancellation: no answer in time counts. `signal: null` in `init`
   // drops the request's own signal, as in `fetch`.
   const signal = init?.signal !== undefined ? init.signal : input instanceof Request ? input.signal : null;
-  if (signal?.aborted && !isTimeout(signal.reason)) return;
-  if (network.epoch === epoch && network.unanswered(error)) network.record(originOf(input), false);
+  if (signal?.aborted && !isTimeout(signal.reason)) return false;
+  if (network.simulated || network.epoch !== epoch || !network.unanswered(error)) return false;
+  const there = network.failed(input);
+  if (!signal) return there;
+  // Cancelled meanwhile: nobody waits any more. A deadline, over by now or meanwhile, ends the request but not this
+  // question (`ASK_MS` at most): only its answer tells the caller whether to say "No connection" or that it failed.
+  const cancelled = new Promise<false>((end) => {
+    signal.addEventListener('abort', () => !isTimeout(signal.reason) && end(false), { once: true });
+  });
+  return (await Promise.race([there, cancelled])) && !signal.aborted;
 }

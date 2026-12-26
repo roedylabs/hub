@@ -8,7 +8,7 @@ import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 // changed", "Link expired or invalid", and "No connection" over the first page and over a link that could not be
 // checked. Each on the desktop, the narrow desktop and the phone, and in German, whose words are longer, on a phone of
 // 360 px.
-export default ({ mock, fill, submit, button, fits, pending, NO_MAIL, PASSWORD }) => {
+export default ({ mock, fill, submit, button, fits, pending, silentFrom, NO_MAIL, PASSWORD }) => {
   const FORGOT = 'POST auth/password/forgot';
   const CHECK = 'GET auth/password/reset/x';
   const SAVE = 'POST auth/password/reset/x';
@@ -148,11 +148,8 @@ export default ({ mock, fill, submit, button, fits, pending, NO_MAIL, PASSWORD }
         await alert(page);
       }),
     ),
-    // The link's check has no answer.
-    newPassword('no connection', {}, offline, {
-      ...clock,
-      first: (page) => page.route('**/api/v1/auth/password/reset/x', (req) => req.abort('internetdisconnected')),
-    }),
+    // The connection is lost with the link's check.
+    newPassword('no connection', {}, offline, { ...clock, first: silentFrom('auth/password/reset/x') }),
     newPassword('saved', { [SAVE]: { body: { status: 'ok', sessions_ended: 2 } } }, async (page, m) => {
       await save(page);
       await titled(page, m.login_done_title);

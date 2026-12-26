@@ -14,7 +14,7 @@
  * Taken over from Roedy Mail (`apps/web/src/routes/admin/updates/+page.svelte`) without the schedule, the token
  * and the display setting, with the apps' versions.
  */
-import { api, failText, isApiError, loadFailText, Loading, type SettingsNavBadge, ui } from '@roedy/ui';
+import { api, failText, isApiError, loadFailText, Loading, network, type SettingsNavBadge, ui } from '@roedy/ui';
 import { lostAccess } from '#lib/access.ts';
 import { listText, textIn, type Texts } from '#lib/apps.ts';
 import { Retry } from '#lib/load.svelte.ts';
@@ -240,7 +240,8 @@ export class UpdatesPage {
   #seq = 0;
   #disposed = false;
 
-  async load(): Promise<void> {
+  /** `quiet`: says nothing when it fails, as `check()` has just said something. */
+  async load(quiet = false): Promise<void> {
     const seq = ++this.#seq;
     try {
       const view = await this.loading.run(queue(() => api<UpdatesView>('GET', 'admin/updates')));
@@ -253,7 +254,7 @@ export class UpdatesPage {
       if (this.status !== 'ready') {
         this.failure = loadFailText(error);
         this.status = 'failed';
-      } else ui.toasts.error(failText(error, m.up_load_failed()));
+      } else if (!quiet) ui.toasts.error(failText(error, m.up_load_failed()));
     }
   }
 
@@ -304,10 +305,10 @@ export class UpdatesPage {
     } catch (error) {
       // Left the page meanwhile: no toast and no reload there.
       if (this.#disposed || lostAccess(error)) return;
-      if (isApiError(error, 409, 'updates_off')) {
-        ui.toasts.error(m.up_err_off());
-        void this.load();
-      } else ui.toasts.error(isApiError(error, 429) ? loadFailText(error) : failText(error, m.error_act()));
+      if (isApiError(error, 409, 'updates_off')) ui.toasts.error(m.up_err_off());
+      else ui.toasts.error(isApiError(error, 429) ? loadFailText(error) : failText(error, m.error_act()));
+      // The hub may have checked all the same, and only its answer got lost. A lost connection loads on its return.
+      if (!network.offline) void this.load(true);
     } finally {
       this.checking = false;
     }

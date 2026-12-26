@@ -46,14 +46,14 @@
   shell's, otherwise the page's own (`#lib/landmark.ts`).
 
   In the administration and in Account "No connection" covers the frame when
-  the browser goes offline or a request gets no answer, and tries again by
+  the browser goes offline or the hub no longer answers, and tries again by
   itself (`Reconnect`); what is entered stays.
 
   When the account's settings did not load, the pages of Account that show
   them would have only the defaults, as if they were set. The frame says so in
   their place, with "Try again" (`SettingsMissing`), and the phone's list
   leaves their lines out. On every page they load again by themselves once the
-  hub answers after a lost connection, at most every five seconds.
+  hub answers after a lost connection.
 
   The frame's notice bar (`<roedy-notice-bar>`: maintenance mode, banner) sits
   at the top of every page, the error pages included. In maintenance mode a
@@ -589,17 +589,16 @@
   const net = new Reconnect({ probe, answered: connectionBack });
   /** Where the frame shows "No connection": the administration (for administrators) and Account, its list too. */
   const netArea = $derived(inAdmin ? 'admin' : settingsArea ? 'account' : null);
-  // A request without an answer (`network`, which every request of `api()` reports to) opens the message; leaving
-  // both areas closes it. One effect for both, so that entering one while offline keeps the message open.
+  // A lost connection (`network`, which every request of `api()` reports to) opens the message; leaving both areas
+  // closes it. One effect for both, so that entering one while offline keeps the message open.
   $effect(() => {
     if (!netArea) untrack(() => net.close());
     else if (network.offline) untrack(() => net.show());
   });
-  // After a request without an answer any answer of the hub closes it, not only the one to the message's own attempt:
-  // of the requests a page sends at once, one can fail and the next be answered. An offline phase can also end without
-  // an answer (`reached` is empty then); the message stays until there is one. When only the browser said "offline",
-  // `network` knows nothing of it: the message's own attempts close it and tell of the return (`answered`, which stays
-  // silent when this has closed it before).
+  // Any answer of the hub closes it, not only the one to the message's own attempt. An offline phase can also end
+  // without an answer (`reached` is empty then); the message stays until there is one. When only the browser said
+  // "offline", `network` knows nothing of it: the message's own attempts close it and tell of the return (`answered`,
+  // which stays silent when this has closed it before).
   $effect(() =>
     network.onReturn(() => {
       if (network.reached.size) net.close();
@@ -611,43 +610,16 @@
   // ---- The account's settings once the connection is back, on every page ----
 
   /**
-   * Shortest time between two loads that this starts. When only the settings' own request gets no answer, the next
-   * answer to any other one counts as the connection's return. The administration's pages load again with it too, and
-   * one round right after the other would discard their lists before they are there.
-   */
-  const RETURN_PAUSE = 5000;
-  /** When the last of these loads began; for a time zone, which lets a running save finish first, when it was over. */
-  let returnedAt = -Infinity;
-  /** The connection came back again within the pause: the next load waits for its end. */
-  let returnTimer: ReturnType<typeof setTimeout> | undefined;
-
-  /**
-   * They load again when they are missing. Not while they load: often it is their own answer that ends the offline
+   * The connection is back: `network` saw it, or an attempt of "No connection" after the browser's "offline". The
+   * settings load again when they are missing. Not while they load: often it is their own answer that ends the offline
    * phase, and a new attempt would discard it. When they are there, the device may have moved to another time zone
    * meanwhile.
    */
-  async function loadOnReturn(): Promise<void> {
-    if (prefs.remote) {
-      if (await prefs.followZone()) returnedAt = performance.now();
-    } else if (settingsMissing && !prefs.loading) {
-      returnedAt = performance.now();
-      await loadSettings();
-    }
-  }
-  /** The connection is back: `network` saw it, or an attempt of "No connection" after the browser's "offline". */
   function connectionBack(): void {
-    if (returnTimer !== undefined) return;
-    const rest = returnedAt + RETURN_PAUSE - performance.now();
-    if (rest <= 0) void loadOnReturn();
-    else
-      returnTimer = setTimeout(() => {
-        returnTimer = undefined;
-        // Lost once more by then: the next return starts it.
-        if (!network.offline) void loadOnReturn();
-      }, rest);
+    if (prefs.remote) void prefs.followZone();
+    else if (settingsMissing && !prefs.loading) void loadSettings();
   }
   $effect(() => network.onReturn(connectionBack));
-  $effect(() => () => clearTimeout(returnTimer));
 
   /**
    * The hub's entry that is open, the header's plate: Start on the hub's own pages ("Roedy Start", to the home page),

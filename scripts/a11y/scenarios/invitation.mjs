@@ -50,7 +50,7 @@ export const toStep = async ({ fill, submit, PASSWORD }, page, n) => {
 // no answer, names and addresses without a place to break. Each on the desktop, the narrow desktop and the phone, and
 // in German, whose words are longer, on a phone of 360 px.
 export default (helpers) => {
-  const { mock, fill, submit, button, fits, pending, NO_MAIL, PASSWORD } = helpers;
+  const { mock, fill, submit, button, fits, pending, silentFrom, NO_MAIL, PASSWORD } = helpers;
   const FAILED = { status: 500, body: { error: 'internal' } };
   const GONE = { status: 404, body: { error: 'not_found' } };
   const EXPIRED = { status: 422, body: { error: 'invite_expired' } };
@@ -79,11 +79,8 @@ export default (helpers) => {
     await page.getByRole('alertdialog', { name: m.net_title }).waitFor();
     await page.clock.setFixedTime(await page.evaluate(() => Date.now()));
   };
-  /** The request `path` gets no answer, which "No connection" says over the page it came from. */
-  const lost = (path) => ({
-    clock: true,
-    first: (page) => page.route(`**/api/v1/invites/x${path}`, (req) => req.abort('internetdisconnected')),
-  });
+  /** The connection is lost with the request `path`: "No connection" lies over the page it came from. */
+  const lost = (path) => ({ clock: true, first: silentFrom(`invites/x${path}`) });
   /** The placeholders pulse, all of them, and stand still with animations off, as during the checks. */
   const pulses = async (page) => {
     await shown('.inv.loading')(page);

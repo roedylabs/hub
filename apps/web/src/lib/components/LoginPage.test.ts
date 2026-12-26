@@ -198,8 +198,8 @@ describe('page sign-in, passkey', () => {
   });
 
   it('waits for the browser’s dialog, then signs in and leaves', async () => {
-    let answer: (credential: unknown) => void = () => {};
-    stubSignIn({ autofill: false, answers: [() => new Promise((resolve) => (answer = resolve))] });
+    const { promise, resolve: answer } = Promise.withResolvers<unknown>();
+    stubSignIn({ autofill: false, answers: [() => promise] });
     const { calls } = mockApi({
       'POST auth/passkey/options': [{ body: OPTIONS }],
       'POST auth/passkey': [{ body: { status: 'ok', user: ME } }],

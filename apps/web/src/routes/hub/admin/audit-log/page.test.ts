@@ -517,7 +517,10 @@ describe('Retention', () => {
   });
 
   it('goes back to the old period when that failed', async () => {
-    const view = renderPage({ 'PUT admin/audit/retention': [DOWN] });
+    const view = renderPage({
+      'GET admin/audit/retention': [{ body: { days: 90 } }, { body: { days: 90 } }],
+      'PUT admin/audit/retention': [DOWN],
+    });
     await view.findByText('Entries older than 90 days are deleted');
     await fireEvent.click(keep('30 days'));
     await vi.waitFor(() => expect(ui.toast).toMatchObject({ error: true }));

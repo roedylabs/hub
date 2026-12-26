@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { network, Reconnect, ui } from '@roedy/ui';
 import NoConnection from '#lib/components/auth/NoConnection.svelte';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { pairedApp, pendingApp } from '#lib/test/apps.ts';
 import { renderSignedIn, resetSignedIn, setPhone, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
 import type { ListedUser } from '#lib/users.svelte.ts';
@@ -546,6 +546,22 @@ describe('Administration › Users', () => {
     network.simulate(true);
     network.simulate(false);
     await vi.waitFor(() => expect(loads()).toBe(3));
+  });
+
+  it('shows the list and loads once when only the apps for the access choices get no answer', async () => {
+    // The list takes longer than a request that the browser itself stops, and than the other answers.
+    const list = () => new Promise<{ body: unknown }>((ok) => setTimeout(() => ok({ body: { users: USERS } }), 20));
+    const view = renderPage({
+      'GET users': Array.from({ length: 50 }, () => list),
+      'GET admin/apps': Array.from({ length: 50 }, () => () => Promise.reject(new TypeError('Failed to fetch'))),
+      'GET admin/system-mail': Array.from({ length: 50 }, () => ({ body: { status: 'ok' } })),
+      [ASKED]: [{ body: {} }],
+    });
+    expect(await view.findByText('Alice Brown')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const asked = (path: string) => view.calls.filter((c) => c.path === path).length;
+    expect([asked('users'), asked('admin/apps')]).toEqual([1, 2]);
+    expect(network.offline).toBe(false);
   });
 
   it('leaves nothing behind once the page is left', async () => {

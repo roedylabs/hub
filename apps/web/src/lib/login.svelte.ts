@@ -24,7 +24,7 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/login.svelte.ts`), with the
  * sign-in split into email and password and without "Hello".
  */
-import { api, clockText, fieldsOf, isApiError, NetworkError, retryAfter } from '@roedy/ui';
+import { api, clockText, fieldsOf, isApiError, network, NetworkError, retryAfter } from '@roedy/ui';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { isEmail } from '#lib/email.ts';
 import { PW_RULES, meetsPolicy, tooLong, type PasswordRuleId } from '#lib/password.ts';
@@ -250,7 +250,7 @@ export class LoginFlow {
   npSrv = $state(false);
   /** `sessions_ended` of the response. */
   ended = $state(0);
-  /** Checking the link got no answer: `online` checks it again. */
+  /** The connection was lost while the link was checked: `online` checks it again. */
   private checkLost = false;
 
   /** Locks and countdown (the clock only runs while one applies). */
@@ -1340,8 +1340,8 @@ export class LoginFlow {
 
   /**
    * The page behind the link checks it at once (`GET auth/password/reset/:token`, it stays valid): an expired, used
-   * or unknown one opens "Link expired or invalid"; a valid one names the account for password managers. Without an
-   * answer "No connection" shows, and `online` checks again. Any other answer leaves the page as it is (saving checks
+   * or unknown one opens "Link expired or invalid"; a valid one names the account for password managers. Without a
+   * connection "No connection" shows, and `online` checks again. Anything else leaves the page as it is (saving checks
    * the link again).
    */
   private async checkLink(token: string): Promise<void> {
@@ -1358,14 +1358,14 @@ export class LoginFlow {
         this.npLoading = false;
         this.view = 'linkbad';
         this.clearNp();
-      } else if (error instanceof NetworkError) {
+      } else if (error instanceof NetworkError && network.offline) {
         this.checkLost = true;
         this.hooks.offline?.();
       }
     }
   }
 
-  /** The server answers again ("No connection" has closed): a check of the link that got no answer runs again. */
+  /** The server answers again ("No connection" has closed): a check of the link that was lost runs again. */
   online(): void {
     if (this.checkLost && this.view === 'newpw') void this.checkLink(this.token);
   }

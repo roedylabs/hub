@@ -15,7 +15,7 @@ import {
   withUpdate,
   type UpdatesView,
 } from '#lib/admin-updates.svelte.ts';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { app, HUB, HUB_BEHIND, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
 
 afterEach(() => {
@@ -25,6 +25,7 @@ afterEach(() => {
 });
 
 const failed = { status: 500, body: { error: 'internal' } };
+const unanswered = () => Promise.reject(new TypeError('Failed to fetch'));
 const MAIL_OFF = { ...MAIL_BEHIND, enabled: false };
 const NOTES_BEHIND = app('notes', { latest: '2.0.0', available: true });
 
@@ -34,6 +35,8 @@ function later() {
   const reply = () => new Promise<{ status?: number; body?: unknown }>((resolve) => (answer = resolve));
   return { reply, answer: (r: { status?: number; body?: unknown }) => answer(r) };
 }
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The page's state once `view` has loaded. */
 function pageOf(view: UpdatesView): UpdatesPage {
@@ -236,16 +239,66 @@ describe('"Check now"', () => {
   });
 
   it('keeps what the page shows when it fails, and says why', async () => {
-    mockApi({
-      'POST admin/updates/check': [failed, { status: 429, body: { error: 'rate_limited' } }],
-    });
     const view = updatesView();
+    const { calls } = mockApi({
+      'POST admin/updates/check': [failed, { status: 429, body: { error: 'rate_limited' } }],
+      'GET admin/updates': [{ body: view }, { body: view }],
+    });
     const page = pageOf(view);
     await page.check();
     expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true });
     await page.check();
     expect(ui.toast).toMatchObject({ text: 'Too many requests. Try again in 30 seconds.', error: true });
+    await vi.waitFor(() => expect(calls).toHaveLength(4));
     expect([page.status, page.checking, page.view]).toEqual(['ready', false, view]);
+  });
+
+  it('shows what the check found when only its answer got lost', async () => {
+    const { calls } = mockApi({
+      'POST admin/updates/check': [unanswered],
+      [ASKED]: [{ body: {} }],
+      'GET admin/updates': [{ body: updatesView({ items: [HUB, MAIL_BEHIND] }) }],
+    });
+    const page = pageOf(updatesView());
+    await page.check();
+    expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true });
+    await vi.waitFor(() => expect(withUpdate(page.view!)).toHaveLength(1));
+    expect(updatesBadge.count).toBe(1);
+    await settle();
+    expect(calls.map((c) => c.method)).toEqual(['POST', 'GET']);
+  });
+
+  it.each([
+    [
+      'how long to wait',
+      { status: 429, body: { error: 'rate_limited' } },
+      'Too many requests. Try again in 30 seconds.',
+    ],
+    ['that it is off', { status: 409, body: { error: 'updates_off' } }, 'The update check is switched off.'],
+    ['that it failed', unanswered, 'That didn’t work. Please try again.'],
+  ])('still says %s when the page does not load again either', async (_, answer, text) => {
+    const view = updatesView();
+    const { calls } = mockApi({
+      'POST admin/updates/check': [answer],
+      [ASKED]: [{ body: {} }],
+      'GET admin/updates': [failed],
+    });
+    const page = pageOf(view);
+    await page.check();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    await settle();
+    expect(ui.toast).toMatchObject({ text, error: true });
+    expect([page.status, page.view]).toEqual(['ready', view]);
+  });
+
+  it('leaves that to the return of a lost connection, and says so once', async () => {
+    const { calls } = mockApi({ 'POST admin/updates/check': [unanswered] });
+    await pageOf(updatesView()).check();
+    const said = ui.toast;
+    expect(said).toMatchObject({ text: 'No connection. Please try again.', error: true });
+    await settle();
+    expect(ui.toast).toBe(said);
+    expect(calls.map((c) => c.method)).toEqual(['POST']);
   });
 
   it('counts for more than a load still on its way', async () => {

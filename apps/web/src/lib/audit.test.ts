@@ -16,7 +16,7 @@ import {
 } from '#lib/audit.svelte.ts';
 import { downloadBlob } from '#lib/download.ts';
 import { icons, ui } from '@roedy/ui';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
@@ -1057,7 +1057,7 @@ describe('retention', () => {
 
   it('reverts the choice on a failure', async () => {
     mockApi({
-      'GET admin/audit/retention': [{ body: { days: 90 } }],
+      'GET admin/audit/retention': [{ body: { days: 90 } }, { body: { days: 90 } }],
       'PUT admin/audit/retention': [{ status: 500 }],
     });
     const p = new AuditPage();
@@ -1065,6 +1065,39 @@ describe('retention', () => {
     await p.setKeep(30);
     expect(p.keep.value).toBe(90);
     expect(ui.toast).toMatchObject({ error: true });
+    await vi.waitFor(() => expect(p.keep.busy).toBe(false));
+    expect(p.keep).toMatchObject({ status: 'ready', value: 90 });
+  });
+
+  it('shows the period the hub has saved when only its answer got lost', async () => {
+    const api = mockApi({
+      'GET admin/audit/retention': [{ body: { days: 90 } }, { body: { days: 30 } }],
+      'PUT admin/audit/retention': [() => Promise.reject(new TypeError('Failed to fetch'))],
+      [ASKED]: [{ body: {} }],
+    });
+    const p = new AuditPage();
+    await p.keep.load();
+    await p.setKeep(30);
+    expect(ui.toast).toMatchObject({ text: 'That didn’t work. Please try again.', error: true });
+    await vi.waitFor(() => expect(p.keep.value).toBe(30));
+    await settle();
+    expect(api.calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'GET']);
+  });
+
+  it('leaves that to the return of a lost connection, and says so once', async () => {
+    const api = mockApi({
+      'GET admin/audit/retention': [{ body: { days: 90 } }],
+      'PUT admin/audit/retention': [() => Promise.reject(new TypeError('Failed to fetch'))],
+    });
+    const p = new AuditPage();
+    await p.keep.load();
+    await p.setKeep(30);
+    const said = ui.toast;
+    expect(said).toMatchObject({ text: 'No connection. Please try again.', error: true });
+    await settle();
+    expect(ui.toast).toBe(said);
+    expect(p.keep).toMatchObject({ status: 'ready', value: 90 });
+    expect(api.calls.map((c) => c.method)).toEqual(['GET', 'PUT']);
   });
 
   it('sends nothing without a loaded period, for the same value and while saving', async () => {

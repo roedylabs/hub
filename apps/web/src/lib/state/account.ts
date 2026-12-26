@@ -7,7 +7,7 @@
  * the state of mail accounts; push registers this browser again after every
  * sign-in.
  */
-import { api, ApiError, NetworkError, ui } from '@roedy/ui';
+import { api, ApiError, network, ui } from '@roedy/ui';
 import { push } from '#lib/push.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
@@ -45,12 +45,12 @@ export async function loadSignedIn(): Promise<boolean> {
  * meantime), `failed` the account did not load (no answer, server error), so trying again may help.
  */
 export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
-  let unanswered = false;
+  let lost = false;
   try {
     await prefs.load();
-  } catch (error) {
+  } catch {
     // Without settings the defaults apply.
-    unanswered = error instanceof NetworkError;
+    lost = network.offline;
   }
   try {
     await session.refreshUser();
@@ -61,7 +61,7 @@ export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
   session.announce();
   if (session.user) push.resume(session.user.id).catch(() => {});
   // The hub answers again. The frame, which loads missing settings then, heard of it before the account was there.
-  if (unanswered && !prefs.remote && !prefs.loading) void loadSettings();
+  if (lost && !prefs.remote && !prefs.loading) void loadSettings();
   return 'in';
 }
 

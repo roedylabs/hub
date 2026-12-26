@@ -1,6 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/login.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { LoginFlow, appUsedText, formatOtp, formatRecovery, lockTime, type Field } from '#lib/login.svelte.ts';
 
@@ -1027,6 +1027,19 @@ describe('set a new password', () => {
     // Checked by now: “No connection” over a later request does not check it once more.
     flow.online();
     expect(calls).toHaveLength(2);
+  });
+
+  it('leaves the page as it is when only the check gets no answer and the hub is there', async () => {
+    const lost = () => Promise.reject(new TypeError('offline'));
+    const { calls } = mockApi({ [`GET auth/password/reset/${TOKEN}`]: [lost, lost], [ASKED]: [{ body: {} }] });
+    const { flow, h } = atNewPw();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(flow.view).toBe('newpw');
+    // Saving checks the link: an answer of the hub does not repeat it.
+    flow.online();
+    expect(calls).toHaveLength(2);
+    expect(h.offline).not.toHaveBeenCalled();
   });
 
   it('does not check a lost link again on another step', async () => {

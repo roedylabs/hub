@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, NetworkError, ui } from '@roedy/ui';
+import { ApiError, network, NetworkError, ui } from '@roedy/ui';
 import { session } from '#lib/state/session.svelte.ts';
 import { lostAccess } from './access.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
   ui.reset();
+  network.forget();
 });
 
 describe('lostAccess', () => {
@@ -17,6 +18,7 @@ describe('lostAccess', () => {
   });
 
   it('says so when the account cannot be reloaded', async () => {
+    network.record(location.origin, false);
     vi.spyOn(session, 'refreshUser').mockRejectedValue(new NetworkError(null));
     expect(lostAccess(new ApiError(403, { error: 'forbidden' }))).toBe(true);
     await vi.waitFor(() => expect(ui.toast).toMatchObject({ text: 'No connection. Please try again.', error: true }));

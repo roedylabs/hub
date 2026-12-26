@@ -4,7 +4,7 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { network, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
 import { renderSignedIn, resetSignedIn, setLargePhone, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
@@ -561,6 +561,22 @@ describe('Administration › Apps', () => {
     network.simulate(true);
     network.simulate(false);
     await vi.waitFor(() => expect(loads()).toBe(3));
+  });
+
+  it('shows the list and loads once when only the users get no answer', async () => {
+    // The list takes longer than a request that the browser itself stops, and than the other answers.
+    const list = () => new Promise<{ body: unknown }>((ok) => setTimeout(() => ok({ body: { apps: APPS } }), 20));
+    const view = renderPage({
+      'GET admin/apps': Array.from({ length: 50 }, () => list),
+      'GET users': Array.from({ length: 50 }, () => () => Promise.reject(new TypeError('Failed to fetch'))),
+      'GET admin/updates': Array.from({ length: 50 }, () => ({ body: updatesView({ items: [HUB] }) })),
+      [ASKED]: [{ body: {} }],
+    });
+    expect(await view.findByText('Webmail', { selector: '.name' })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const asked = (path: string) => view.calls.filter((c) => c.path === path).length;
+    expect([asked('admin/apps'), asked('users')]).toEqual([1, 2]);
+    expect(network.offline).toBe(false);
   });
 
   it('leaves nothing behind once the page is left', async () => {

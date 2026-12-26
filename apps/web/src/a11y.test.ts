@@ -60,8 +60,7 @@ afterEach(() => {
   ui.reset();
   myApps.reset();
   // What the requests of a case showed about the connection does not carry over to the next.
-  network.epoch++;
-  network.reached = new Map();
+  network.forget();
   sessionStorage.clear();
   page.url = new URL('http://localhost/');
   delete document.documentElement.dataset.mode;
@@ -879,6 +878,11 @@ const pending: Reply = () => new Promise<never>(() => {});
 const setupType = (view: RenderResult<never>, label: string | RegExp, value: string) =>
   fireEvent.input(view.getByLabelText(label), { target: { value } });
 const setupNext = (view: RenderResult<never>, name = 'Continue') => fireEvent.click(view.getByRole('button', { name }));
+/** The name of the authenticator app typed, once its key is there: it must not take its place during the check. */
+async function setupAppName(view: RenderResult<never>, name: string) {
+  await vi.waitFor(() => expect(view.getByLabelText('Verification code')).toBeEnabled());
+  await setupType(view, 'Name', name);
+}
 
 /**
  * The setup at step `step` (1–6), led through the steps before it with the name `app` of the authenticator app
@@ -1045,8 +1049,8 @@ const SETUP: Case[] = [
       '',
     ),
   ],
-  ['setup: authenticator app, invalid name', setupAfter(4, (view) => setupType(view, 'Name', 'iPhone (privat)'))],
-  ['setup: authenticator app, name at the limit', setupAfter(4, (view) => setupType(view, 'Name', 'x'.repeat(64)))],
+  ['setup: authenticator app, invalid name', setupAfter(4, (view) => setupAppName(view, 'iPhone (privat)'))],
+  ['setup: authenticator app, name at the limit', setupAfter(4, (view) => setupAppName(view, 'x'.repeat(64)))],
   ['setup: recovery codes', () => setupStep(5)],
   [
     'setup: recovery codes, not confirmed',

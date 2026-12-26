@@ -33,6 +33,7 @@ import {
   isIconName,
   loadFailText,
   Loading,
+  network,
   retryAfter,
   ui,
   waitText,
@@ -401,8 +402,9 @@ export class AuditPage {
       // After leaving the page neither rollback nor toast nor `lostAccess()`: they would land on the next page.
       if (this.#disposed) return;
       this.keep.value = before;
-      lostAccess(error);
       ui.toasts.error(failText(error));
+      // The hub may have saved it all the same, and only its answer got lost. A lost connection loads on its return.
+      if (!lostAccess(error) && !network.offline) void this.keep.load(true);
     } finally {
       this.#saving = false;
     }

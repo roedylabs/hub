@@ -6,19 +6,20 @@
  * (`current_email`).
  *
  * Phases: `checking` (also while a lock after too many tried links runs – the
- * page checks again by itself when it ends), `check-failed` (a server error;
- * "Try again"), `ask` (the button; a failed confirmation says so under it),
- * `confirmed`, `already`, `taken` (the address went to another account
- * meanwhile) and `invalid`.
+ * page checks again by itself when it ends), `check-failed` (a server error,
+ * or only this request got no answer; "Try again"), `ask` (the button; a
+ * failed confirmation says so under it), `confirmed`, `already`, `taken` (the
+ * address went to another account meanwhile) and `invalid`.
  *
- * A request without an answer shows "No connection" (`onoffline`) over the
- * phase it came from. Once the server answers again (`online`), a lost check
- * runs again by itself; a lost confirmation waits for the button (if it went
- * through after all, the server answers `already_confirmed`).
+ * A lost connection shows "No connection" (`onoffline`) over the phase it came
+ * from, as does a confirmation that got no answer. Once the server answers
+ * again (`online`), a lost check runs again by itself; a lost confirmation
+ * waits for the button (if it went through after all, the server answers
+ * `already_confirmed`).
  *
  * Taken over in part from Roedy Mail (`apps/web/src/lib/email-confirm.svelte.ts`).
  */
-import { api, isApiError, NetworkError, retryAfter } from '@roedy/ui';
+import { api, isApiError, network, NetworkError, retryAfter } from '@roedy/ui';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
@@ -57,7 +58,7 @@ export class EmailConfirmFlow {
   readonly lock = new Countdown<'check'>(() => void this.load());
   #token = '';
   #seq = 0;
-  /** The last check got no answer: `online` runs it again. */
+  /** The connection was lost during the last check: `online` runs it again. */
   #lost = false;
   /** A failed "Try again": the page shakes its card. */
   onrefused: (() => void) | null = null;
@@ -93,7 +94,7 @@ export class EmailConfirmFlow {
       if (isApiError(error, 429)) {
         this.phase = 'checking';
         this.lock.start('check', retryAfter(error, 300));
-      } else if (this.#offline(error)) {
+      } else if (network.offline && this.#offline(error)) {
         this.#lost = true;
       } else {
         this.phase = 'check-failed';
