@@ -48,7 +48,7 @@ export type Me = SessionInfo['user'];
 // Initials: first and last word (`#lib/initials.ts`, which the frame shares).
 export { initialsOf };
 
-/** `BroadcastChannel` between the tabs: sign-in and sign-out. */
+/** `BroadcastChannel` between the tabs: sign-in, sign-out and saved settings. A message is only the account's id. */
 export const TAB_CHANNEL = 'roedy.hub.session';
 
 /** Longest wait of the gateway's error page for the configuration (`loadConfig`); then it shows without it. */
@@ -92,6 +92,7 @@ export class Session {
   #mailAnswered = 0;
   #meSeq = 0;
   #ended: ((next: Me | null) => void) | null = null;
+  #announced: (() => void) | null = null;
   /** `onEnd` is running: then this tab announces nothing; the others find out themselves or already know. */
   #ending = false;
   /** Channel of `watchTabs`; when sending over it, this tab does not receive its own announcement. */
@@ -217,6 +218,11 @@ export class Session {
     this.#ended = handler;
   }
 
+  /** Callback when another tab announces this tab's account: it saved settings, or signed in with it again. */
+  onAnnounced(handler: () => void): void {
+    this.#announced = handler;
+  }
+
   #settle(info: SessionInfo | null): void {
     const user = info?.user ?? null;
     this.current = info?.session ?? null;
@@ -236,7 +242,7 @@ export class Session {
     }
   }
 
-  /** Tells the other tabs of this browser which account is signed in now. */
+  /** Tells the other tabs of this browser which account is signed in now: after sign-in, sign-out and saved settings. */
   announce(): void {
     if (this.#ending || typeof BroadcastChannel === 'undefined') return;
     const own = this.#channel;
@@ -247,14 +253,16 @@ export class Session {
 
   /**
    * Listens to `announce` of the other tabs: if one names an account other than this tab's, it reloads `session`
-   * (then `onEnd` takes effect). The content of the message decides nothing; the server stays authoritative.
-   * Returns the cleanup.
+   * (then `onEnd` takes effect), otherwise `onAnnounced` does. The content of the message decides nothing else; the
+   * server stays authoritative. Returns the cleanup.
    */
   watchTabs(): () => void {
     if (typeof BroadcastChannel === 'undefined') return () => {};
     const channel = new BroadcastChannel(TAB_CHANNEL);
     channel.onmessage = (event: MessageEvent<unknown>) => {
-      if (this.status === 'ready' && this.user && event.data !== this.user.id) void this.refreshUser().catch(() => {});
+      if (this.status !== 'ready' || !this.user) return;
+      if (event.data === this.user.id) this.#announced?.();
+      else void this.refreshUser().catch(() => {});
     };
     this.#channel = channel;
     return () => {

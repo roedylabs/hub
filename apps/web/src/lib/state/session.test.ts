@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
-import { Session, type PublicConfig } from '#lib/state/session.svelte.ts';
+import { Session, TAB_CHANNEL, type PublicConfig, type SessionInfo } from '#lib/state/session.svelte.ts';
 
 /** A configuration told apart by its maintenance notice. */
 const config = (notice: string): PublicConfig => ({
@@ -102,5 +102,109 @@ describe('session', () => {
 
   it('names the hub "Roedy Hub"', () => {
     expect(new Session().appName).toBe('Roedy Hub');
+  });
+});
+
+describe('the other tabs', () => {
+  /** A `BroadcastChannel` that keeps what is posted and lets the test deliver messages. */
+  class FakeChannel {
+    static all: FakeChannel[] = [];
+    posted: unknown[] = [];
+    closed = false;
+    onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+    readonly name: string;
+    constructor(name: string) {
+      this.name = name;
+      FakeChannel.all.push(this);
+    }
+    postMessage(data: unknown) {
+      this.posted.push(data);
+    }
+    close() {
+      this.closed = true;
+    }
+    deliver(data: unknown) {
+      this.onmessage?.(new MessageEvent('message', { data }));
+    }
+  }
+
+  const info = (id: string): SessionInfo => ({
+    user: {
+      id,
+      email: `${id}@example.com`,
+      name: id,
+      role: 'user',
+      locale: 'en',
+      avatar: { photo: null, color: null },
+    },
+    prefs: {} as SessionInfo['prefs'],
+    session: { id: 's1', auth_time: 0 },
+    hub: { start: '/hub/start', account: '/hub/account', admin: null, version: '1.0.0' },
+  });
+
+  beforeEach(() => {
+    FakeChannel.all = [];
+    vi.stubGlobal('BroadcastChannel', FakeChannel);
+  });
+
+  it('are told only which account is signed in here', () => {
+    const session = new Session();
+    // Nobody listens in this tab: a channel for this one message.
+    session.announce();
+    expect(FakeChannel.all.map((c) => [c.name, c.posted, c.closed])).toEqual([[TAB_CHANNEL, [null], true]]);
+    session.user = info('alex').user;
+    const stop = session.watchTabs();
+    session.announce();
+    // Over the channel it listens on: a tab does not hear itself then.
+    expect(FakeChannel.all.slice(1).map((c) => [c.name, c.posted, c.closed])).toEqual([[TAB_CHANNEL, ['alex'], false]]);
+    stop();
+    expect(FakeChannel.all[1]!.closed).toBe(true);
+  });
+
+  it('are heard when they name this account; when they name another one or none, the server is asked', async () => {
+    const { calls } = mockApi({
+      'GET session': [
+        { body: info('alex') },
+        { body: info('alex') },
+        { status: 401, body: { error: 'unauthenticated' } },
+      ],
+    });
+    const session = new Session();
+    const [announced, ended] = [vi.fn(), vi.fn()];
+    session.onAnnounced(announced);
+    session.onEnd(ended);
+    session.watchTabs();
+    const tabs = FakeChannel.all[0]!;
+    const heard = () => [announced.mock.calls.length, calls.length];
+    // Still loading: whose tab it is shows only afterwards.
+    session.user = info('alex').user;
+    tabs.deliver('alex');
+    tabs.deliver('sam');
+    expect(heard()).toEqual([0, 0]);
+    session.status = 'ready';
+    tabs.deliver('alex');
+    expect(heard()).toEqual([1, 0]);
+    tabs.deliver('sam');
+    tabs.deliver(null);
+    expect(heard()).toEqual([1, 2]);
+    // The server decides, not the message.
+    await vi.waitFor(() => expect(session.current).not.toBeNull());
+    expect([session.user.id, ended.mock.calls]).toEqual(['alex', []]);
+    tabs.deliver(null);
+    await vi.waitFor(() => expect(session.user).toBeNull());
+    expect(ended.mock.calls).toEqual([[null]]);
+    // Signed out: the sign-in page asks for nothing.
+    tabs.deliver('alex');
+    tabs.deliver('sam');
+    expect(heard()).toEqual([1, 3]);
+  });
+
+  it('are neither told nor heard without `BroadcastChannel`', () => {
+    vi.stubGlobal('BroadcastChannel', undefined);
+    const session = new Session();
+    const stop = session.watchTabs();
+    session.announce();
+    stop();
+    expect(FakeChannel.all).toEqual([]);
   });
 });
