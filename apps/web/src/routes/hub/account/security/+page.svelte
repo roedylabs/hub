@@ -40,6 +40,7 @@
     type IconName,
     type SettingsCardSlot,
   } from '@roedy/ui';
+  import { LOGOS } from '#lib/brand.ts';
   import PlaceSourceCredit from '#lib/components/PlaceSource.svelte';
   import {
     MAX_TOKEN_NAME,
@@ -330,6 +331,7 @@
     <!-- Without a step to take the banner has no row of buttons at all. -->
     <SettingsHero
       id="guard"
+      eyebrowLogo={LOGOS.hub}
       eyebrow={m.sec_eyebrow({ app })}
       title={tone === 'ok' ? m.sec_ok_title() : tone === 'warn' ? m.sec_warn_title() : m.sec_low_title()}
       text={tone === 'ok'

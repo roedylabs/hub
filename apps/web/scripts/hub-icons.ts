@@ -1,8 +1,8 @@
 /**
  * The hub's icons, the logo of its mails and its web manifest, drawn from its logo as `AppIcon` of `@roedy/ui` draws
- * it: the plate in the hub's colour with a third of its edge as corners, and on 64 % of it the mark of
- * `APP_ICONS.hub` (`@roedy/tokens`), the back layer at 55 %, the front one set off from it by a rim in the plate's
- * colour. They are the files in `static/_hub/`, which the web app serves at `/_hub/…`: written once and checked in
+ * it: the plate in the hub's colour with a third of its edge as corners, and on 64 % of it the mark of `LOGOS.hub`
+ * (`#lib/brand.ts`), the back layer at 55 %, the front one set off from it by a rim in the plate's colour. They are
+ * the files in `static/_hub/`, which the web app serves at `/_hub/…`: written once and checked in
  * (`pnpm --filter @roedy/hub-web icons`, `write-hub-icons.ts`); `hub-icons.test.ts` fails when they no longer match
  * the logo.
  *
@@ -10,14 +10,16 @@
  * PNG with Node's zlib: five small pictures need no image library.
  */
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
-import { APP_ICONS, PALETTE, RADII, type AppIconShape } from '@roedy/tokens';
+import { RADII } from '@roedy/tokens';
+import type { LogoShape } from '@roedy/ui';
+import { COLORS, LOGOS } from '#lib/brand.ts';
 import en from '../messages/en.json' with { type: 'json' };
 
 /** Where the web app serves them (`static/_hub/`). */
 export const HUB_DIR = '/_hub/';
 
-const HUB = APP_ICONS.hub;
-const [PLATE, INK] = PALETTE[HUB.plate];
+const HUB = LOGOS.hub;
+const { base: PLATE, ink: INK } = COLORS.hub;
 /** The plate's corners: a third of its edge (`--radius-plate`). */
 const CORNER = parseFloat(RADII['--radius-plate']) / 100;
 /** The mark's share of the plate's edge: its 48 × 48 grid on 64 % (`AppIcon`). */
@@ -438,7 +440,7 @@ export function decodePng(png: Uint8Array): { width: number; height: number; rgb
 export function faviconSvg(): string {
   const edge = 48;
   const offset = num((edge * (1 - MARK)) / 2);
-  const looks: Partial<Record<AppIconShape['layer'], string>> = {
+  const looks: Partial<Record<LogoShape['layer'], string>> = {
     back: ` opacity="${BACK}"`,
     front: ` stroke="${PLATE}" stroke-width="${RIM}" stroke-linejoin="round" paint-order="stroke"`,
   };

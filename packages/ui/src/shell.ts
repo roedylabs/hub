@@ -14,6 +14,7 @@ import { APP_COLORS } from '@roedy/tokens';
 import { texts } from './i18n.ts';
 import type { IconName } from './icons.ts';
 import type { KeyInput } from './keys.ts';
+import type { AppLogo } from './logo.ts';
 
 const t = texts({
   en: { ok: 'Confirm' },
@@ -52,20 +53,24 @@ export function avatarColors(
 }
 
 /**
- * The hub's entries (decided on 2026-12-09), as Mail, Calendar and Contacts are entries of the webmail: Start (`home`,
- * the home page), Account (the user's settings) and, for administrators, Administration.
+ * The brand at the start of the header: the logo and the name of the app, or of its entry that is open – the hub's
+ * "Roedy Start", "Roedy Account" and "Roedy Admin", where none of them is open "Roedy Hub".
  */
-export type HubEntryKey = 'home' | 'account' | 'admin';
+export interface HeaderBrand {
+  logo: AppLogo;
+  /** Beside the logo, which is decoration: it alone names the link or the button. */
+  name: string;
+  /** Where the brand leads: it is a link then, without it a button that runs `open`. */
+  href?: string | undefined;
+  /** Clicked plainly: the app's own way to `href` (without one the browser follows the link). */
+  open?: (() => void) | undefined;
+}
 
 export interface HeaderValues {
   isMobile: boolean;
   /** Tablet (desktop layout on touch): 44 instead of 40 px buttons in the toolbar. */
   isTablet?: boolean;
-  /**
-   * The brand's name beside the hub's logo, where none of the entries is open: the product's ("Roedy Hub"), the same
-   * in every language.
-   */
-  appName: string;
+  brand: HeaderBrand;
   accountOpen: boolean;
   userName: string;
   initials: string;
@@ -74,26 +79,16 @@ export interface HeaderValues {
   avatarSoft?: string | undefined;
   avatarSoftFg?: string | undefined;
   /**
-   * The hub's entry that is open, at the start of the header: Start's plate (its logo on honey) with "Roedy Start"
-   * (`home`, the default) and, on the desktop, Account's (its logo on orchid) with "Roedy Account" or
-   * Administration's (its logo on lavender) with "Roedy Admin"; the apps menu marks it and tilts its tile. `null`
-   * where none of them is open ("Access denied"): the brand, and the apps menu marks none, so that its Start leads
-   * home.
-   */
-  entry?: HubEntryKey | null;
-  /** Where Account leads (its first page, Profile): its plate and its item in the apps menu. */
-  accountHref: string;
-  /** Where Administration leads (its first page); `null` without administrator rights, which leaves it out. */
-  adminHref: string | null;
-  /**
    * The gear: the settings of the app that is open, and whether they are open. Without an address there is none – the
    * hub's own pages have no settings of their own.
    */
   settingsHref?: string | undefined;
   settingsOn?: boolean;
-  /** Desktop: the apps menu (the hub's entries first, a line, then the user's apps) is open. */
+  /** Desktop: the apps menu (the app's own entries first, a line, then the user's apps) is open. */
   appsOpen?: boolean;
-  /** The user's apps in the apps menu. */
+  /** The app's own entries in the apps menu; without them it lists the apps alone. */
+  entries?: AppsMenuEntry[];
+  /** The user's apps in the apps menu; without them (`undefined`) the header has no apps menu. */
   apps?: AppsMenuItem[];
   /**
    * Desktop, a frame with a sidebar (`toggleSidebar`): whether it shows whole – ≡'s `aria-expanded` and its name,
@@ -101,6 +96,23 @@ export interface HeaderValues {
    */
   sidebarExpanded?: boolean | undefined;
   sidebarId?: string | undefined;
+}
+
+/**
+ * An entry of the app that shows the apps menu, before the user's apps: the hub's are Start (the home page), Account
+ * (the user's settings) and, for administrators, Admin.
+ */
+export interface AppsMenuEntry {
+  /** Unique among the entries. */
+  key: string;
+  /** Its short name ("Account"). */
+  name: string;
+  logo: AppLogo;
+  href: string;
+  /** It is open: marked, its tile tilted, and it only closes the menu. */
+  current?: boolean | undefined;
+  /** Clicked plainly, once the menu has closed: the app's own way to `href` (without one the browser follows the link). */
+  open?: (() => void) | undefined;
 }
 
 /**
@@ -121,12 +133,6 @@ export interface AppsMenuItem {
 }
 
 export interface HeaderActions {
-  /** Start's plate, the brand and the apps menu's first item: to the home page. */
-  goHome?: () => void;
-  /** Account's plate and item, clicked plainly: the app's own way to `accountHref`. */
-  openAccount?: () => void;
-  /** Administration's plate and item, clicked plainly: the app's own way to `adminHref`. */
-  openAdmin?: () => void;
   /** The gear (`settingsHref`). */
   openSettingsBtn?: () => void;
   /** Desktop: the account menu below the avatar. */
@@ -135,7 +141,7 @@ export interface HeaderActions {
   openAccountSheet?: () => void;
   /** Desktop: the apps menu below its button. */
   toggleApps?: () => void;
-  /** Desktop: ≡ before the entry folds the frame's sidebar or lays it over the page ("[" does the same). */
+  /** Desktop: ≡ before the brand folds the frame's sidebar or lays it over the page ("[" does the same). */
   toggleSidebar?: (() => void) | undefined;
 }
 
@@ -165,6 +171,8 @@ export interface NavGroupValues {
 /** Props of the navigation component (`SettingsNav.svelte`). */
 export interface SettingsNavValues {
   isMobile: boolean;
+  /** The app's logo and name, under the groups. */
+  logo: AppLogo;
   appName: string;
   backLabel: string;
   /** "Back to home" of the desktop bar. */

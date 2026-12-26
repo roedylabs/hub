@@ -24,6 +24,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { AppIcon, errorTones, Icon, ui } from '@roedy/ui';
   import { AuthFit } from '#lib/auth-fit.svelte.ts';
+  import { LOGOS } from '#lib/brand.ts';
   import type { Bars } from '#lib/components/auth/types.ts';
   import type { Look } from '#lib/auth-layout.ts';
   import { FOLD_EASE, FOLD_MS } from '#lib/fold.ts';
@@ -237,7 +238,7 @@
 
 {#snippet brand(top: boolean)}
   <div class="brand" class:top>
-    <span class="logo"><AppIcon app="hub" fill /></span>
+    <span class="logo"><AppIcon logo={LOGOS.hub} fill /></span>
     <span class="name">{session.appName}</span>
   </div>
 {/snippet}

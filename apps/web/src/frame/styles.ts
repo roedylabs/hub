@@ -13,17 +13,15 @@
  */
 import {
   ACCENTS,
-  APP_ICONS,
   DEFAULT_ACCENT,
   FONT_SANS,
   FONT_SERIF,
   KEYFRAMES,
   MODES,
-  PALETTE,
   derivedAccentVars,
-  type AppIconName,
   type ModeName,
 } from '@roedy/tokens';
+import { COLORS, type LogoKey } from '#lib/brand.ts';
 
 /** The tokens the switcher uses; the others stay out of the script. */
 const USED = [
@@ -61,18 +59,16 @@ export function modeVars(mode: ModeName, used: readonly (keyof (typeof MODES)[Mo
 }
 
 /** The logos the menu shows: the hub's entries. The apps bring their icons. */
-const LOGOS = ['start', 'account', 'admin'] as const satisfies readonly AppIconName[];
+const ENTRIES = ['start', 'account', 'admin'] as const satisfies readonly LogoKey[];
 
 /**
- * The plates of the entries' logos (`APP_ICONS`), the same in light and dark: the plate's colour of the palette as
- * `--_plate` and the ink on it as `--_plateink`, the page's where it sets them –
- * `.logo.account{--_plate:var(--orchid,#da98d9);…}`.
+ * The plates of the entries' logos, the same in light and dark and on every page: the hub's colours (`COLORS`), the
+ * plate's as `--_plate` and the ink on it as `--_plateink` – `.logo.account{--_plate:#da98d9;--_plateink:#3d103e}`.
  */
 const logoPlates = (): string =>
-  LOGOS.map((app) => {
-    const { plate } = APP_ICONS[app];
-    const [fill, ink] = PALETTE[plate];
-    return `.logo.${app}{--_plate:var(--${plate},${fill});--_plateink:var(--${plate}-ink,${ink})}`;
+  ENTRIES.map((key) => {
+    const { base, ink } = COLORS[key];
+    return `.logo.${key}{--_plate:${base};--_plateink:${ink}}`;
   }).join('\n');
 
 export const CSS = `

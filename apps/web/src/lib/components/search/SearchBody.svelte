@@ -12,6 +12,7 @@
 -->
 <script lang="ts">
   import { AppIcon, Icon, radiogroup } from '@roedy/ui';
+  import { LOGOS } from '#lib/brand.ts';
   import type { SearchRow, SearchView } from '#lib/search.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
 
@@ -39,7 +40,7 @@
 
 {#snippet tile(r: SearchRow)}
   <span class="ico" class:quiet={r.kind === 'page'} aria-hidden="true">
-    {#if r.logo}<AppIcon app={r.logo} fill />{:else if r.appIcon}<img
+    {#if r.logo}<AppIcon logo={LOGOS[r.logo]} fill />{:else if r.appIcon}<img
         src={r.appIcon}
         alt=""
         width="34"
@@ -61,7 +62,12 @@
         onclick={() => pickScope(sc.key)}
       >
         {#if sc.logo || sc.icon}<span class="chip-ico" aria-hidden="true">
-            {#if sc.logo}<AppIcon app={sc.logo} fill />{:else}<img src={sc.icon} alt="" width="24" height="24" />{/if}
+            {#if sc.logo}<AppIcon logo={LOGOS[sc.logo]} fill />{:else}<img
+                src={sc.icon}
+                alt=""
+                width="24"
+                height="24"
+              />{/if}
           </span>{/if}<span>{sc.label}</span>
       </button>
     {/each}

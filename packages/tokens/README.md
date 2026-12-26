@@ -82,22 +82,6 @@ An app sets it as its accent and carries it on its logo's plate; no colour is
 used twice. `hub` is Roedy Hub itself, the product: its pages before the
 sign-in and its error pages. `start`, `account` and `admin` are its entries.
 
-## Logos
-
-`APP_ICONS` holds the hub's own logos, each as its plate's colour and the
-shapes of its mark on a 48 × 48 grid, by layer (`AppIconShape`):
-
-| Logo | Plate | Mark |
-|---|---|---|
-| `hub` | `--apricot` | four app tiles in front of their connections to three points |
-| `start` | `--honey` | a dashboard in front of three tiles |
-| `account` | `--orchid` | a person in front of a card |
-| `admin` | `--lavender` | a shield with a tick in front of three tiles |
-
-The plates come from `APP_COLORS`. `AppIcon` of `@roedy/ui` draws the logos;
-the hub's frame, which is plain DOM, builds the same from the constant. Every
-other app brings its logo in its manifest (`icon`, `entries[].icon`).
-
 ## The design canvas' snapshot
 
 The design canvas "Roedy Hub" carries a snapshot of the design system

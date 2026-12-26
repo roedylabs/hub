@@ -13,8 +13,8 @@
  * the hub, as Mail, Calendar and Contacts are entries of the webmail): first
  * the hub's entries – Start (its logo on honey, to the home page), Account
  * (its logo on orchid, to its address `hub.account`) and, for administrators,
- * Admin (its logo on lavender; the logos since 2026-12-11, `APP_ICONS` of
- * `@roedy/tokens`), each by its short name, the same in every language –, a
+ * Admin (its logo on lavender; the logos since 2026-12-11, `LOGOS` of
+ * `#lib/brand.ts`), each by its short name, the same in every language –, a
  * line, then the apps the signed-in user can open (`GET /api/v1/apps`), of an
  * app with entries its entries in its place, an offline app pale; without
  * apps the hub's entries alone. The entry that is open is
@@ -40,7 +40,7 @@
  * lines up with). Property `open`, methods `close()` and `refresh()`, event
  * `toggle` (does not bubble) when the menu opens or closes.
  */
-import { APP_ICONS, type AppIconName } from '@roedy/tokens';
+import { LOGOS, type HubEntryKey, type LogoKey } from '#lib/brand.ts';
 import { icon, type IconName } from './icons.ts';
 import { MESSAGES, localeOf, type Locale, type Messages } from './messages.ts';
 import { CSS } from './styles.ts';
@@ -86,9 +86,6 @@ export interface HubLinks {
 }
 
 export const DEFAULT_LINKS: HubLinks = { start: '/hub/start', account: '/hub/account', admin: null };
-
-/** The hub's entries, in the menu's order. */
-export type HubEntryKey = 'home' | 'account' | 'admin';
 
 export type View =
   | { kind: 'loading' }
@@ -569,17 +566,17 @@ export class RoedyAppSwitcher extends HTMLElement {
   }
 
   /**
-   * A tile with an entry's logo (`APP_ICONS`): the plate in its colour and the mark's shapes, each with its layer as
-   * its class; the styles draw the layers.
+   * A tile with an entry's logo (`LOGOS`): the plate in its colour and the mark's shapes, each with its layer as its
+   * class; the styles draw the layers.
    */
-  #logoTile(app: AppIconName): HTMLElement {
+  #logoTile(key: LogoKey): HTMLElement {
     const doc = this.ownerDocument;
     const tile = doc.createElement('span');
-    tile.className = `tile logo ${app}`;
+    tile.className = `tile logo ${key}`;
     const svg = doc.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 48 48');
     svg.setAttribute('focusable', 'false');
-    for (const shape of APP_ICONS[app].mark) {
+    for (const shape of LOGOS[key].mark) {
       const path = doc.createElementNS(SVG_NS, 'path');
       path.setAttribute('class', shape.layer);
       path.setAttribute('d', shape.d);

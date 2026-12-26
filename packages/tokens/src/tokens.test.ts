@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ACCENTS,
   APP_COLORS,
-  APP_ICONS,
   COLS2,
   DEFAULT_ACCENT,
   DEFAULT_MODE,
@@ -42,99 +41,6 @@ function usedVars(names: string): Set<string> {
   }
   return used;
 }
-
-/**
- * The contours of a logo's path (moves, lines along an axis, arcs) by the points they go through: their box, and
- * whether they run clockwise – the area by the shoelace formula, whose sign says it.
- */
-function contours(d: string) {
-  return d.split(/(?=M)/).map((contour) => {
-    const points: { x: number; y: number }[] = [];
-    let [x, y] = [0, 0];
-    for (const [, command, rest] of contour.matchAll(/([Mhva])([^Mhvaz]*)/g)) {
-      const n = rest!.match(/-?[\d.]+/g)!.map(Number);
-      if (command === 'M') [x, y] = [n[0]!, n[1]!];
-      else if (command === 'h') x += n[0]!;
-      else if (command === 'v') y += n[0]!;
-      else [x, y] = [x + n[5]!, y + n[6]!];
-      points.push({ x, y });
-    }
-    const area = points.reduce((sum, a, i) => {
-      const b = points[(i + 1) % points.length]!;
-      return sum + a.x * b.y - b.x * a.y;
-    }, 0);
-    const [xs, ys] = [points.map((point) => point.x), points.map((point) => point.y)];
-    const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-    return { clockwise: area > 0, box: box.map((value) => Math.round(value * 100) / 100) };
-  });
-}
-
-describe('the hub\u2019s own logos', () => {
-  it('are Roedy Hub, Start, Account and Admin, each on its colour', () => {
-    expect(Object.fromEntries(Object.entries(APP_ICONS).map(([app, { plate }]) => [app, plate]))).toEqual({
-      hub: 'apricot',
-      start: 'honey',
-      account: 'orchid',
-      admin: 'lavender',
-    });
-    // One source: the plate is the colour of `APP_COLORS`.
-    for (const [app, { plate }] of Object.entries(APP_ICONS)) {
-      expect(plate, app).toBe(APP_COLORS[app as keyof typeof APP_ICONS]);
-    }
-    // No plate twice, and none of an app that has no logo here (Mail, Calendar, Contacts).
-    const plates = Object.values(APP_ICONS).map(({ plate }) => plate);
-    expect(new Set(plates).size).toBe(plates.length);
-    for (const app of ['mail', 'calendar', 'contacts'] as const) expect(plates).not.toContain(APP_COLORS[app]);
-  });
-
-  it('draws each mark from its layers, as paths of the 48 × 48 grid', () => {
-    for (const { plate, mark } of Object.values(APP_ICONS)) {
-      // The plate is a colour of the palette, which tokens.css carries with its ink.
-      const [fill, ink] = PALETTE[plate];
-      expect(renderTokensCss()).toContain(`--${plate}: ${fill};`);
-      expect(renderTokensCss()).toContain(`--${plate}-ink: ${ink};`);
-      expect(mark.length).toBeGreaterThan(0);
-      for (const shape of mark) {
-        expect(['back', 'fill', 'front', 'outline', 'line']).toContain(shape.layer);
-        // A path of the 48 × 48 view box: starts with a move, nothing but path data.
-        expect(shape.d).toMatch(/^M[\dMmLlHhVvCcSsAaZz .-]+$/);
-        // Only a line brings its own width.
-        expect('width' in shape).toBe(shape.layer === 'line');
-      }
-    }
-  });
-
-  it('draws the hub as four tiles of 9.8 with corners of 3.5, 3 apart, in front of three connections', () => {
-    const tile = (x: number, y: number) =>
-      `M${x + 3.5} ${y}h2.8a3.5 3.5 0 0 1 3.5 3.5v2.8a3.5 3.5 0 0 1-3.5 3.5h-2.8a3.5 3.5 0 0 1-3.5-3.5v-2.8a3.5 3.5 0 0 1 3.5-3.5z`;
-    const [behind, tiles, ...rest] = APP_ICONS.hub.mark;
-    expect(rest).toEqual([]);
-    expect(tiles).toEqual({
-      layer: 'front',
-      d: tile(6, 19.4) + tile(18.8, 19.4) + tile(6, 32.2) + tile(18.8, 32.2),
-    });
-    // Three lines and the three points they end in, all of one path: no darker where a line meets its point.
-    expect(behind.layer).toBe('back');
-    expect(behind.d.match(/M/g)).toHaveLength(6);
-    expect(behind.d.match(/a(?:4\.2 4\.2|5\.2 5\.2) 0 1 1/g)).toHaveLength(3);
-  });
-
-  it('draws Start as a dashboard in front of three tiles, its panels cut out of the card', () => {
-    const [card, ...panels] = contours(APP_ICONS.start.mark.at(-1)!.d);
-    expect(APP_ICONS.start.mark.at(-1)!.layer).toBe('front');
-    expect(card).toEqual({ clockwise: true, box: [6, 17, 32, 42] });
-    // The other way round, a contour inside another is a hole without a `fill-rule`: the plate shows through.
-    expect(panels).toEqual([
-      { clockwise: false, box: [10.2, 21.2, 17.65, 37.8] },
-      { clockwise: false, box: [20.35, 21.2, 27.8, 28.15] },
-      { clockwise: false, box: [20.35, 30.85, 27.8, 37.8] },
-    ]);
-    // Behind it the tiles that stand behind Admin's shield too.
-    const tiles = APP_ICONS.start.mark.slice(0, -1);
-    expect(tiles.map((shape) => shape.layer)).toEqual(['back', 'back', 'back']);
-    expect(APP_ICONS.admin.mark.slice(0, 3)).toEqual(tiles);
-  });
-});
 
 describe('the colours of the apps', () => {
   it('names the palette and the accents', () => {

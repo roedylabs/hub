@@ -14,7 +14,7 @@
   otherwise "Back". Mobile (`ui.isMobile`): brand and kicker in a bar on top,
   the card as the panel, the main action in a bar at the bottom. No buttons
   for language and theme, no notice bar of its own (the hub's layout puts the
-  frame's notice bar above it). The brand is the hub's: its logo (`AppIcon`)
+  frame's notice bar above it). The brand is the app's: the logo (`AppIcon`)
   and the name the page passes. The heading gets the focus on entering;
   crossing the phone's width keeps it where it was (the heading or an action).
 
@@ -51,6 +51,7 @@
   import { ERRS, type ErrorCode, type ErrorPage } from '../errors.ts';
   import type { IconName } from '../icons.ts';
   import { rootTag } from '../landmark.ts';
+  import type { AppLogo } from '../logo.ts';
   import { texts } from '../i18n.ts';
   import { Reconnect } from '../no-connection.svelte.ts';
   import { ui } from '../state/ui.svelte.ts';
@@ -83,7 +84,9 @@
 
   interface Props {
     code: ErrorCode;
-    /** The name beside the hub's logo in the brand, also in the document title. */
+    /** The app's logo in the brand. */
+    logo: AppLogo;
+    /** The name beside it, also in the document title. */
     appName: string;
     /**
      * "Try again": runs until the promise is fulfilled; without it the page reloads. Offline an attempt, also one by
@@ -98,7 +101,7 @@
     signOut?: () => unknown;
   }
 
-  let { code, appName, retry, note = null, signOut }: Props = $props();
+  let { code, logo, appName, retry, note = null, signOut }: Props = $props();
 
   // Main landmark when the layout does not put one around the page; inside one only the card's content.
   const tag = rootTag();
@@ -275,7 +278,7 @@
 
 {#snippet brand(top: boolean)}
   <div class="brand" class:top>
-    <span class="logo"><AppIcon app="hub" fill /></span>
+    <span class="logo"><AppIcon {logo} fill /></span>
     <span class="name">{appName}</span>
   </div>
 {/snippet}

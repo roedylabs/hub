@@ -40,6 +40,7 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { shownEntries } from '#lib/apps.ts';
+  import { LOGOS } from '#lib/brand.ts';
   import LoadingRow from '#lib/components/LoadingRow.svelte';
   import { DataExport } from '#lib/data-export.svelte.ts';
   import { cardDate } from '#lib/datetime-input.ts';
@@ -340,6 +341,7 @@
   <SettingsCard id="hero" bare {isMobile}>
     <SettingsHero
       id="hero"
+      eyebrowLogo={LOGOS.hub}
       eyebrow={m.prof_hero_eyebrow({ app })}
       title={p.nameDraft?.trim() || me?.display_name || ''}
       text={me?.email ?? ''}

@@ -40,6 +40,7 @@
   } from '@roedy/ui';
   import { AppPage } from '#lib/admin-apps.svelte.ts';
   import { appValues } from '#lib/app-page.ts';
+  import { LOGOS } from '#lib/brand.ts';
   import LoadingRow from '#lib/components/LoadingRow.svelte';
   import PairingCode from '#lib/components/PairingCode.svelte';
   import VersionRows from '#lib/components/VersionRows.svelte';
@@ -179,6 +180,7 @@
     <SettingsCard id="ahero" bare {isMobile}>
       <SettingsHero
         id="ahero"
+        eyebrowLogo={LOGOS.hub}
         eyebrow={v.eyebrow}
         title={v.name}
         text={v.text}

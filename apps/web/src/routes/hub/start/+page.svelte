@@ -15,6 +15,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { api, AppIcon, Icon, LoadCard, NetworkError, plainClick, Reconnect, ui } from '@roedy/ui';
+  import { LOGOS } from '#lib/brand.ts';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { HomePage, homeValues } from '#lib/home.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -92,7 +93,7 @@
       <li class="tile" class:offline={t.offline} style:animation-delay="{60 * i}ms">
         <span class="icon">
           {#if 'app' in t.icon}
-            <span class="mark"><AppIcon app={t.icon.app} size="100%" /></span>
+            <span class="mark"><AppIcon logo={LOGOS[t.icon.app]} size="100%" /></span>
           {:else}
             <img class="mark" src={t.icon.src} alt="" width="36" height="36" />
           {/if}

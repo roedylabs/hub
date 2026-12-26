@@ -1,45 +1,37 @@
 import { render } from '@testing-library/svelte';
-import { APP_ICONS, PALETTE, type AppIconName } from '@roedy/tokens';
 import { describe, expect, it } from 'vitest';
 import AppIcon from './AppIcon.svelte';
+import { BOARD, TASKS } from '../logos.test.data.ts';
 import { violations } from '../testing/axe.ts';
-import { contrast, hex } from '../testing/index.ts';
 
 const icon = (container: HTMLElement) => container.querySelector<HTMLElement>('.app-icon')!;
 
 describe('AppIcon', () => {
-  it('knows the hub\u2019s own logos and no others', () => {
-    expect(Object.keys(APP_ICONS)).toEqual(['hub', 'start', 'account', 'admin']);
-  });
-
-  it.each([
-    ['hub', 'apricot'],
-    ['start', 'honey'],
-    ['account', 'orchid'],
-    ['admin', 'lavender'],
-  ] as const)('draws the logo of %s on %s: the mark’s shapes, each on its layer', (app, plate) => {
-    const { container } = render(AppIcon, { app });
-    const logo = icon(container);
-    expect(logo).toHaveAttribute('data-app', app);
-    // The plate's colour of the palette and the ink on it.
-    expect(logo.style.getPropertyValue('--plate')).toBe(`var(--${plate})`);
-    expect(logo.style.color).toBe(`var(--${plate}-ink)`);
-    const svg = logo.querySelector('svg')!;
-    expect(svg).toHaveAttribute('viewBox', '0 0 48 48');
-    expect(svg).toHaveAttribute('focusable', 'false');
-    const paths = [...svg.querySelectorAll('path')];
-    const mark = APP_ICONS[app].mark;
-    expect(paths.map((path) => path.getAttribute('d'))).toEqual(mark.map((shape) => shape.d));
-    for (const [index, shape] of mark.entries()) {
-      expect(paths[index]).toHaveClass(shape.layer);
-      // Only a line carries its width; the other layers have theirs from the styles.
-      if ('width' in shape) expect(paths[index]).toHaveAttribute('stroke-width', String(shape.width));
-      else expect(paths[index]).not.toHaveAttribute('stroke-width');
-    }
-  });
+  it.each([BOARD, TASKS])(
+    'draws the logo it gets ($key): on its plate the mark’s shapes, each on its layer',
+    (logo) => {
+      const { container } = render(AppIcon, { logo });
+      const drawn = icon(container);
+      expect(drawn).toHaveAttribute('data-app', logo.key);
+      // The plate's colour and the ink on it.
+      expect(drawn.style.getPropertyValue('--plate')).toBe(logo.plate.base);
+      expect(drawn).toHaveStyle({ color: logo.plate.ink });
+      const svg = drawn.querySelector('svg')!;
+      expect(svg).toHaveAttribute('viewBox', '0 0 48 48');
+      expect(svg).toHaveAttribute('focusable', 'false');
+      const paths = [...svg.querySelectorAll('path')];
+      expect(paths.map((path) => path.getAttribute('d'))).toEqual(logo.mark.map((shape) => shape.d));
+      for (const [index, shape] of logo.mark.entries()) {
+        expect(paths[index]).toHaveClass(shape.layer);
+        // Only a line carries its width; the other layers have theirs from the styles.
+        if ('width' in shape) expect(paths[index]).toHaveAttribute('stroke-width', String(shape.width));
+        else expect(paths[index]).not.toHaveAttribute('stroke-width');
+      }
+    },
+  );
 
   it('is decoration: hidden from screen readers, without words', () => {
-    const { container } = render(AppIcon, { app: 'account' });
+    const { container } = render(AppIcon, { logo: TASKS });
     expect(icon(container)).toHaveAttribute('aria-hidden', 'true');
     expect(icon(container)).not.toHaveAttribute('role');
     expect(icon(container)).toHaveTextContent('');
@@ -47,8 +39,8 @@ describe('AppIcon', () => {
   });
 
   it('is an image with a name when it has a label', () => {
-    const { getByRole, container } = render(AppIcon, { app: 'hub', label: 'Roedy Hub' });
-    expect(getByRole('img', { name: 'Roedy Hub' })).toBe(icon(container));
+    const { getByRole, container } = render(AppIcon, { logo: BOARD, label: 'Board' });
+    expect(getByRole('img', { name: 'Board' })).toBe(icon(container));
     expect(icon(container)).not.toHaveAttribute('aria-hidden');
     // The drawing itself stays out of the tree.
     expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
@@ -63,25 +55,25 @@ describe('AppIcon', () => {
     ['an entry of an app', 18],
     ['a person\u2019s app access', 26],
   ])('takes the size of %s (%d px), the corners following it', (_place, px) => {
-    const { container } = render(AppIcon, { app: 'hub', size: px });
+    const { container } = render(AppIcon, { logo: BOARD, size: px });
     expect(icon(container).style.getPropertyValue('--size')).toBe(`${px}px`);
   });
 
   it('takes any CSS length as its size, and fills its frame when asked', async () => {
-    const view = render(AppIcon, { app: 'admin', size: '2rem' });
+    const view = render(AppIcon, { logo: TASKS, size: '2rem' });
     expect(icon(view.container).style.getPropertyValue('--size')).toBe('2rem');
     expect(icon(view.container)).not.toHaveClass('framed');
     // In a frame the frame gives the size: none of its own.
-    await view.rerender({ app: 'admin', size: '32px', fill: true });
+    await view.rerender({ logo: TASKS, size: '32px', fill: true });
     expect(icon(view.container)).toHaveClass('framed');
     expect(icon(view.container).style.getPropertyValue('--size')).toBe('');
     // Without a size: 44 px from the styles.
-    await view.rerender({ app: 'admin', size: undefined, fill: false });
+    await view.rerender({ logo: TASKS, size: undefined, fill: false });
     expect(icon(view.container).style.getPropertyValue('--size')).toBe('');
   });
 
-  it.each(['hub', 'start'] as const)('draws the mark of %s alone, in the colour of its text (`bare`)', (app) => {
-    const { container } = render(AppIcon, { app, size: 16, bare: true });
+  it('draws the mark alone, in the colour of its text (`bare`)', () => {
+    const { container } = render(AppIcon, { logo: BOARD, size: 16, bare: true });
     const mark = icon(container);
     expect(mark).toHaveClass('bare');
     expect(mark).toHaveAttribute('aria-hidden', 'true');
@@ -90,9 +82,7 @@ describe('AppIcon', () => {
     expect(mark.style.color).toBe('');
     expect(mark.style.getPropertyValue('--size')).toBe('16px');
     const paths = [...mark.querySelectorAll('path')];
-    expect(paths.map((path) => path.getAttribute('d'))).toEqual(APP_ICONS[app].mark.map((shape) => shape.d));
-    // Nothing in it needs the plate's colour, which it does not have.
-    for (const { layer } of APP_ICONS[app].mark) expect(['back', 'fill', 'front']).toContain(layer);
+    expect(paths.map((path) => path.getAttribute('d'))).toEqual(BOARD.mark.map((shape) => shape.d));
   });
 
   it('shows a paired app\u2019s icon as an image, without plate or mark', () => {
@@ -128,8 +118,8 @@ describe('AppIcon', () => {
 
   it('has no axe violations, decorative or named, logo, image or plug', async () => {
     for (const props of [
-      { app: 'hub' },
-      { app: 'admin', label: 'Roedy Admin' },
+      { logo: BOARD },
+      { logo: TASKS, label: 'Tasks' },
       { src: '/api/v1/apps/mail/icon.svg' },
       { src: '/api/v1/apps/mail/icon.svg', label: 'Mail' },
       { src: null },
@@ -138,18 +128,6 @@ describe('AppIcon', () => {
       const view = render(AppIcon, props);
       expect(await violations(view), JSON.stringify(props)).toEqual([]);
       view.unmount();
-    }
-  });
-
-  it('has a mark in two layers for every logo, readable on its plate', () => {
-    for (const app of Object.keys(APP_ICONS) as AppIconName[]) {
-      const { plate, mark } = APP_ICONS[app];
-      const layers = new Set<string>(mark.map((shape) => shape.layer));
-      expect(layers.has('back'), app).toBe(true);
-      expect(layers.has('fill') || layers.has('front'), app).toBe(true);
-      // The ink on the plate: far above what a graphic needs (WCAG 1.4.11, 3:1).
-      const [fill, ink] = PALETTE[plate];
-      expect(contrast(hex(ink), hex(fill))).toBeGreaterThan(7);
     }
   });
 });

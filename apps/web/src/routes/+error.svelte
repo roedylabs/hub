@@ -16,6 +16,7 @@
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { errorCodeOf, ErrorView, gatewayErrorIn } from '@roedy/ui';
+  import { LOGOS } from '#lib/brand.ts';
   import { maintenanceNote } from '#lib/maintenance-note.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
@@ -38,5 +39,5 @@
 </script>
 
 {#if settled}
-  <ErrorView {code} appName={session.appName} {note} />
+  <ErrorView {code} logo={LOGOS.hub} appName={session.appName} {note} />
 {/if}

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { APP_ICONS, PALETTE } from '@roedy/tokens';
+import { COLORS, LOGOS } from '#lib/brand.ts';
 import {
   HUB_DIR,
   ICONS,
@@ -23,7 +23,7 @@ const DIR = new URL('../static/_hub/', import.meta.url);
 const onDisk = (name: string) => new Uint8Array(readFileSync(new URL(name, DIR)));
 const AGAIN = 'otherwise: pnpm --filter @roedy/hub-web icons';
 
-const [PLATE, INK] = PALETTE[APP_ICONS.hub.plate].map((hex) => [
+const [PLATE, INK] = [COLORS.hub.base, COLORS.hub.ink].map((hex) => [
   parseInt(hex.slice(1, 3), 16),
   parseInt(hex.slice(3, 5), 16),
   parseInt(hex.slice(5, 7), 16),
@@ -41,7 +41,7 @@ describe('static/_hub', () => {
     expect(readdirSync(DIR).sort()).toEqual([...hubFiles().keys()].sort());
   });
 
-  it.each(ICONS)(`$file is the logo drawn from APP_ICONS.hub (${AGAIN})`, (icon) => {
+  it.each(ICONS)(`$file is the logo drawn from LOGOS.hub (${AGAIN})`, (icon) => {
     const png = decodePng(onDisk(icon.file));
     expect([png.width, png.height]).toEqual([icon.size, icon.size]);
     // The pixels, not the bytes: zlib may pack them differently from one Node version to the next.
@@ -191,13 +191,13 @@ describe('the favicon', () => {
   it('is the logo as SVG: the plate with corners of a third, the mark on 64 % of it', () => {
     const svg = faviconSvg();
     expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 48 48">/);
-    expect(svg).toContain(`<rect width="48" height="48" rx="16" fill="${PALETTE.apricot[0]}"/>`);
-    expect(svg).toContain(`<g fill="${PALETTE.apricot[1]}" transform="translate(8.64 8.64) scale(0.64)">`);
+    expect(svg).toContain(`<rect width="48" height="48" rx="16" fill="${COLORS.hub.base}"/>`);
+    expect(svg).toContain(`<g fill="${COLORS.hub.ink}" transform="translate(8.64 8.64) scale(0.64)">`);
     // The front with its rim in the plate's colour, painted under its ink.
-    const [back, front] = APP_ICONS.hub.mark;
+    const [back, front] = LOGOS.hub.mark;
     expect(svg).toContain(
       `<path d="${back.d}" opacity="0.55"/>` +
-        `<path d="${front.d}" stroke="${PALETTE.apricot[0]}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/></g>`,
+        `<path d="${front.d}" stroke="${COLORS.hub.base}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/></g>`,
     );
   });
 });
