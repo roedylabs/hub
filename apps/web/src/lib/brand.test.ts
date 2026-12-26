@@ -1,5 +1,5 @@
 import { ACCSOFT_SHARE, DEFAULT_ACCENT, MODES, PALETTE } from '@roedy/tokens';
-import { accentProblems, contrast, hex, mixOklab, NOTICE_SHARES } from '@roedy/ui/testing';
+import { accentProblems, contrast, hex, mixOklab, NOTICE_SHARES, NOTICE_SOFT_SHARES } from '@roedy/ui/testing';
 import { describe, expect, it } from 'vitest';
 import { COLORS, LOGOS, type LogoKey } from '#lib/brand.ts';
 import { TONES } from '../frame/notice-styles.ts';
@@ -42,13 +42,22 @@ describe('the hub\u2019s colours', () => {
     expect(accentProblems(COLORS[key])).toEqual([]);
   });
 
-  it('are checked with the shares that the notice bar has in its tone "accent"', () => {
-    const { text, link, over } = NOTICE_SHARES;
-    expect(TONES.accent.slice(2)).toEqual([
-      `color-mix(in oklab, var(--_accink) ${text}%, var(--_acc))`,
-      `${link}%`,
-      `${over}%`,
+  it.each([
+    ['accent', NOTICE_SHARES, '--_acc', '--_accink'],
+    ['soft', NOTICE_SOFT_SHARES, '--_accsoft', '--_fg'],
+  ] as const)('are checked as the notice bar draws with them in its tone "%s"', (tone, shares, ground, ink) => {
+    expect(TONES[tone]).toEqual([
+      `var(${ground})`,
+      `var(${ink})`,
+      `color-mix(in oklab, var(${ink}) ${shares.text}%, var(${ground}))`,
+      `${shares.link}%`,
+      `${shares.over}%`,
     ]);
+  });
+
+  it('are in no other tone of the notice bar: the check would have to look at it too', () => {
+    const drawn = Object.entries(TONES).filter(([, values]) => values.some((value) => value.includes('--_acc')));
+    expect(drawn.map(([tone]) => tone)).toEqual(['accent', 'soft']);
   });
 
   it('leave --mfg readable on --accsoft, but for Start\u2019s in the dark: there stands --deep or --fg', () => {

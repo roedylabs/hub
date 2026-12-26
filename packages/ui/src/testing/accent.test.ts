@@ -38,6 +38,12 @@ describe('accentProblems', () => {
     ]);
   });
 
+  it('names the soft notice bar’s link under the pointer, the first to fail with more of the colour in --accsoft', () => {
+    expect(accentProblems({ ...palette('apricot'), shares: { dark: { '--accsoft': 31.4 } } })).toEqual([
+      'dark: the notice bar’s link on --accsoft under the pointer has 4.47:1, needs 4.55:1',
+    ]);
+  });
+
   it('refuses a dark colour and one too light for the usual shares', () => {
     // Dark: light, it stands on the toast's pill as it is.
     expect(accentProblems({ base: '#1f4fa8', ink: '#ffffff' })).toHaveLength(15);
@@ -71,6 +77,9 @@ describe('accentPairs', () => {
         ...['--surface', '--surface2', '--pop'].map((on) => `--deep ${on} pointer`),
         '--fg --accsoft',
         '--danger --accsoft',
+        'the notice bar’s text --accsoft',
+        'the notice bar’s link --accsoft',
+        'the notice bar’s link --accsoft pointer',
         '--toastacc --ink',
         '--toastacc --ink pointer',
         '--star --accsoft',

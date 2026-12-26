@@ -17,6 +17,9 @@ const MIN_MARK = 3.1;
  */
 export const NOTICE_SHARES = { text: 78, link: 14, over: 22 } as const;
 
+/** The same in its tone `soft`, in percent of `--fg` over `--accsoft`. */
+export const NOTICE_SOFT_SHARES = { text: 76, link: 14, over: 22 } as const;
+
 /** A colour on another, and the contrast it has and needs there. */
 export interface AccentPair {
   /** `null`: the same in light and dark. */
@@ -46,15 +49,24 @@ function hovered(ground: Rgb, mode: 'light' | 'dark'): Rgb {
 /** Every pair an app's colour takes part in, with the contrast it has there. */
 export function accentPairs(accent: Accent): AccentPair[] {
   const [acc, accink] = [colour(accent, 'base'), colour(accent, 'ink')];
-  const link = 'the notice bar\u2019s link';
   const pairs: AccentPair[] = [];
   const add = (mode: AccentPair['mode'], text: string, fg: Rgb, on: string, bg: Rgb, pointer = false, min = MIN_TEXT) =>
     pairs.push({ mode, text, on, pointer, ratio: contrast(fg, bg), min });
+  // The notice bar in a tone of `bg` with `fg` on it: the paler text of its description, and its link.
+  const notice = (
+    mode: AccentPair['mode'],
+    shares: typeof NOTICE_SHARES | typeof NOTICE_SOFT_SHARES,
+    fg: Rgb,
+    on: string,
+    bg: Rgb,
+  ) => {
+    add(mode, 'the notice bar\u2019s text', mixOklab(fg, bg, shares.text / 100), on, bg);
+    add(mode, 'the notice bar\u2019s link', fg, on, over(bg, fg, shares.link / 100));
+    add(mode, 'the notice bar\u2019s link', fg, on, over(bg, fg, shares.over / 100), true);
+  };
 
   add(null, '--accink', accink, '--acc', acc);
-  add(null, 'the notice bar\u2019s text', mixOklab(accink, acc, NOTICE_SHARES.text / 100), '--acc', acc);
-  add(null, link, accink, '--acc', over(acc, accink, NOTICE_SHARES.link / 100));
-  add(null, link, accink, '--acc', over(acc, accink, NOTICE_SHARES.over / 100), true);
+  notice(null, NOTICE_SHARES, accink, '--acc', acc);
 
   for (const mode of ['light', 'dark'] as const) {
     const token = (name: '--cnv' | '--surface' | '--surface2' | '--sunken' | '--pop' | '--fg' | '--danger') =>
@@ -75,6 +87,7 @@ export function accentPairs(accent: Accent): AccentPair[] {
       add(mode, '--deep', deep, on, hovered(token(on), mode), true);
     // Other text on the accent-tinted surface.
     for (const text of ['--fg', '--danger'] as const) add(mode, text, token(text), '--accsoft', soft);
+    notice(mode, NOTICE_SOFT_SHARES, token('--fg'), '--accsoft', soft);
     // "Undo" on the toast's pill, and a flag's star in a selected row.
     const ink = hex(MODES[mode]['--ink']);
     const undo = tone('--toastacc');
