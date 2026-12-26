@@ -248,6 +248,19 @@ describe('downloading', () => {
     expect(downloadBlob).not.toHaveBeenCalled();
   });
 
+  it('asks anew when a read from before the copy was gone is still on its way', async () => {
+    const old = later(is(READY));
+    const { exp, calls } = await shown(READY, { [READ]: [old.reply, is(null)], [DOWNLOAD]: [NOT_FOUND] });
+    const read = exp.read();
+    await exp.download();
+    expect(ui.toast).toMatchObject({ text: 'This copy no longer exists.', error: true });
+    expect(sent(calls)).toEqual([READ, DOWNLOAD]);
+    old.release();
+    await read;
+    expect(exp.copy).toBeNull();
+    expect(sent(calls)).toEqual([READ, DOWNLOAD, READ]);
+  });
+
   it('sends nothing unless a copy is ready', async () => {
     for (const copy of [null, PREPARING]) {
       const { exp, calls } = await shown(copy);
@@ -268,12 +281,53 @@ describe('while something is on its way', () => {
       const slow = later(answer);
       const { exp, calls } = await shown(copy, { [route]: [slow.reply] });
       const run = exp[first]();
-      await Promise.all([exp.request(), exp.remove(), exp.download(), exp.read()]);
+      await Promise.all([exp.request(), exp.remove(), exp.download()]);
       expect(sent(calls)).toEqual([route]);
       slow.release();
       await run;
       expect(exp.busy).toBeNull();
+      expect(sent(calls)).toEqual([route]);
     }
+  });
+
+  it('reads once a click is through, unless its answer named the state', async () => {
+    for (const [copy, click, route, answer, follows] of [
+      [null, 'request', REQUEST, is(PREPARING, 202), false],
+      [PREPARING, 'remove', REMOVE, is(null), false],
+      [READY, 'remove', REMOVE, is(null), false],
+      [null, 'request', REQUEST, FAILED, true],
+      [PREPARING, 'remove', REMOVE, FAILED, true],
+      [READY, 'remove', REMOVE, FAILED, true],
+      [READY, 'download', DOWNLOAD, FAILED, true],
+      [READY, 'download', DOWNLOAD, FILE, true],
+    ] as const) {
+      const now = { ...PREPARING, requested_at: '2026-12-03T09:00:00.000Z' };
+      const slow = later(answer);
+      const { exp, calls } = await shown(copy, { [route]: [slow.reply], [READ]: [is(now)] });
+      const run = exp[click]();
+      // The connection is back.
+      await exp.read();
+      expect(sent(calls)).toEqual([route]);
+      slow.release();
+      await run;
+      expect(sent(calls)).toEqual(follows ? [route, READ] : [route]);
+      if (follows) expect(exp.copy).toEqual(now);
+      ui.toasts.dismiss();
+    }
+  });
+
+  it('reads again when a click has failed that an answer was dropped for', async () => {
+    const read = later(is(null));
+    const click = later(FAILED);
+    const { exp, calls } = await shown(READY, { [READ]: [read.reply, is(null)], [REMOVE]: [click.reply] });
+    const both = [exp.read(), exp.remove()];
+    read.release();
+    await settle();
+    expect(exp.copy).toEqual(READY);
+    click.release();
+    await Promise.all(both);
+    expect(exp.copy).toBeNull();
+    expect(sent(calls)).toEqual([READ, REMOVE, READ]);
   });
 
   it('drops the answer to a read that began before, whichever comes first', async () => {
@@ -284,7 +338,7 @@ describe('while something is on its way', () => {
       ] as const) {
         const read = later(is(old));
         const click = later(is(answer));
-        const { exp } = await shown(copy, { [READ]: [read.reply], [route]: [click.reply] });
+        const { exp, calls } = await shown(copy, { [READ]: [read.reply], [route]: [click.reply] });
         const both = [exp.read(), exp[first]()];
         if (readFirst) {
           read.release();
@@ -299,9 +353,27 @@ describe('while something is on its way', () => {
         await Promise.all(both);
         expect(exp.copy).toEqual(answer);
         expect(ui.toast?.text).toBe(first === 'request' ? 'Preparing your copy' : 'Request canceled');
+        expect(sent(calls)).toEqual([READ, route]);
         ui.toasts.dismiss();
       }
     }
+  });
+
+  it('drops it as well when two clicks have brought back the state it began with', async () => {
+    const old = later(is(READY));
+    const { exp, calls } = await shown(null, {
+      [READ]: [old.reply],
+      [REQUEST]: [is(PREPARING, 202)],
+      [REMOVE]: [is(null)],
+    });
+    const read = exp.read();
+    await exp.request();
+    await exp.remove();
+    old.release();
+    await read;
+    expect(exp.copy).toBeNull();
+    expect(ui.toast?.text).toBe('Request canceled');
+    expect(sent(calls)).toEqual([READ, REQUEST, REMOVE]);
   });
 });
 
@@ -333,11 +405,13 @@ describe('when it fails', () => {
     const refresh = vi.spyOn(session, 'refreshUser').mockRejectedValue(new Error('offline'));
     for (const [copy, click, route] of CLICKS) {
       for (const answer of click === 'download' ? [SIGNED_OUT] : [SIGNED_OUT, OTHER_ACCOUNT]) {
-        const { exp } = await shown(copy, { [route]: [answer] });
-        await exp[click]();
+        const { exp, calls } = await shown(copy, { [route]: [answer] });
+        // A read that was due meanwhile does not follow: it would name the copy of the account that is signed in now.
+        await Promise.all([exp[click](), exp.read()]);
         expect(refresh).toHaveBeenCalledOnce();
         expect(ui.toast).toBeNull();
         expect([exp.copy, exp.busy]).toEqual([copy, null]);
+        expect(sent(calls)).toEqual([route]);
         refresh.mockClear();
       }
     }
@@ -358,6 +432,8 @@ describe('after `dispose`', () => {
         const slow = later(answer);
         const { exp, calls } = await shown(copy, { [route]: [slow.reply] });
         const run = exp[call]();
+        // One more that is due, and would follow a click.
+        await exp.read();
         exp.dispose();
         slow.release();
         await run;

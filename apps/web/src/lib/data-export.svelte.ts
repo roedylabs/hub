@@ -12,8 +12,10 @@
  *
  * State and toast follow the server's answer, never the click. Both requests
  * that change something name the account, so nothing happens once the session
- * belongs to another one (409 `account_mismatch`). One instance per account:
- * after `dispose` whatever still arrives writes nothing and says nothing.
+ * belongs to another one (409 `account_mismatch`). Those that only read name
+ * none, as everywhere in the hub: they get what belongs to the account that is
+ * signed in. One instance per account: after `dispose` whatever still arrives
+ * writes nothing and says nothing.
  */
 import { api, apiBlob, isApiError, loadFailText, ui } from '@roedy/ui';
 import { downloadBlob } from '#lib/download.ts';
@@ -54,6 +56,10 @@ export class DataExport {
   busy = $state<'request' | 'remove' | 'download' | null>(null);
 
   #disposed = false;
+  /** Counts the clicks that changed the copy: a read that began before one no longer counts. */
+  #changes = 0;
+  /** The state has to be read (again), as soon as nothing is on its way anymore. */
+  #due = false;
 
   constructor(owner: string) {
     this.owner = owner;
@@ -65,27 +71,32 @@ export class DataExport {
   }
 
   /**
-   * Asks the server for the state, at first and again and again while a copy is being prepared. Not while something is
-   * on its way: its answer says more. A failure shows only while nothing is known.
+   * Asks the server for the state, at first and again and again while a copy is being prepared. Not while a click is on
+   * its way: its answer names the new state, and if it does not, the read follows then. A failure shows only while
+   * nothing is known.
    */
   async read(): Promise<void> {
+    if (this.busy) this.#due = true;
     if (this.reading || this.busy || this.#disposed) return;
     this.reading = true;
-    const before = this.copy;
+    this.#due = false;
+    const changes = this.#changes;
     try {
       const { export: copy } = await api<Answer>('GET', EXPORT);
       // A click since then decides: this answer may be older than what it did.
-      if (this.#disposed || this.busy || this.copy !== before) return;
+      if (this.busy) this.#due = true;
+      if (this.#disposed || this.busy || this.#changes !== changes) return;
+      const done = this.copy?.state === 'preparing' && copy?.state === 'ready';
       this.copy = copy;
       this.failed = false;
-      if (before?.state === 'preparing' && copy?.state === 'ready')
-        ui.toasts.show(m.prof_export_done(), 'ti-circle-check');
+      if (done) ui.toasts.show(m.prof_export_done(), 'ti-circle-check');
     } catch (error) {
       if (this.#disposed) return;
       this.failed = this.copy === undefined;
       if (isApiError(error, 401)) this.#syncSession();
     } finally {
       this.reading = false;
+      if (this.#due) await this.read();
     }
   }
 
@@ -95,7 +106,10 @@ export class DataExport {
     await this.#send('request', 'POST', () => ui.toasts.show(m.prof_export_requested(), 'ti-hourglass'));
   }
 
-  /** "Cancel" while the copy is being prepared, "Delete copy" once it is ready. */
+  /**
+   * "Cancel" while the copy is being prepared, "Delete copy" once it is ready. The toast names what was clicked, also
+   * when the copy got ready just then: either way there is none anymore.
+   */
   async remove(): Promise<void> {
     if (!this.copy) return;
     const { state } = this.copy;
@@ -109,7 +123,6 @@ export class DataExport {
     const { copy } = this;
     if (copy?.state !== 'ready' || this.busy || this.#disposed) return;
     this.busy = 'download';
-    let gone = false;
     try {
       const blob = await apiBlob('GET', `${EXPORT}/download`);
       // After leaving the page neither file nor toast: they would land on the next page.
@@ -117,13 +130,16 @@ export class DataExport {
       if (downloadBlob(copy.file, blob)) ui.toasts.show(m.sec_codes_downloaded({ file: copy.file }), 'ti-download');
       else ui.toasts.error(m.error_act());
     } catch (error) {
-      gone = isApiError(error, 404);
-      if (!gone) this.#failed(error);
-      else if (!this.#disposed) ui.toasts.error(m.prof_export_gone());
+      if (!isApiError(error, 404)) this.#failed(error);
+      else if (!this.#disposed) {
+        // A read that is still on its way may be from before: one more follows it.
+        this.#due = true;
+        ui.toasts.error(m.prof_export_gone());
+      }
     } finally {
       this.busy = null;
+      if (this.#due) await this.read();
     }
-    if (gone) await this.read();
   }
 
   /** Sends a click that changes the copy; its answer is the new state. */
@@ -134,19 +150,25 @@ export class DataExport {
       const { export: copy } = await api<Answer>(method, EXPORT, { id: this.owner });
       if (this.#disposed) return;
       this.copy = copy;
+      this.#changes++;
+      this.#due = false;
       done();
     } catch (error) {
       this.#failed(error);
     } finally {
       this.busy = null;
+      if (this.#due) await this.read();
     }
   }
 
   /** A click that failed changes nothing: the toast says so, unless the session has ended or is another account's. */
   #failed(error: unknown): void {
     if (this.#disposed) return;
-    if (isApiError(error, 401) || isApiError(error, 409, 'account_mismatch')) this.#syncSession();
-    else ui.toasts.error(loadFailText(error));
+    if (isApiError(error, 401) || isApiError(error, 409, 'account_mismatch')) {
+      // A read now would name the other account's copy.
+      this.#due = false;
+      this.#syncSession();
+    } else ui.toasts.error(loadFailText(error));
   }
 
   /** Reloads the session's account: the page then shows another one's, or the layout the sign-in. */
