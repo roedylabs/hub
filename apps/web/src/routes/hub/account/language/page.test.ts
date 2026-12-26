@@ -600,6 +600,8 @@ describe('The clock', () => {
     const view = start(NOW);
     expect(vi.getTimerCount()).toBeGreaterThan(0);
     view.unmount();
+    // jsdom's next frame is a timer too.
+    vi.advanceTimersByTime(16);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

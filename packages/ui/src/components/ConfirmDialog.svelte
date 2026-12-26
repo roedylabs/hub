@@ -1,7 +1,14 @@
 <!--
-  Confirmation before an action (`ui.ask()`), on desktop as
-  a dialog in the center, on mobile as a sheet from the bottom; optionally with
-  a word that must be typed to confirm. Escape cancels (layout).
+  Confirmation before an action (`ui.ask()`), on desktop as a dialog in the
+  center, on the phone as Roedy Webmail's bottom sheet: edge to edge
+  (`--sheet-sh`), with a grab handle and the navigation bar's room under its
+  buttons (`--sab`). Optionally with a word that must be typed to confirm.
+  Cancel, Escape and the backdrop cancel: on the phone the sheet glides down
+  first (`closeSheet`), and dragged down it follows the finger and closes past
+  30 % or when flicked (`dragSheet`). Without "Cancel" none of them does, nor
+  while the action runs. Escape is the dialog's own: a layout that listens on
+  the window hears it only when the focus is not in the dialog, and then
+  cancels at once.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/ConfirmDialog.svelte`).
 -->
@@ -11,6 +18,8 @@
   import type { ConfirmDialogValues } from '../shell.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
+  import { ui } from '../state/ui.svelte.ts';
+  import { closeSheet, dragSheet } from '../swipe.ts';
   import { dialogButtons, sheetButtons } from '../toast-lift.svelte.ts';
 
   const t = texts({
@@ -39,27 +48,79 @@
 
   const uid = $props.id();
   let dialog: HTMLDivElement | undefined = $state();
+  /** The phone's backdrop. */
+  let scrim: HTMLButtonElement | undefined = $state();
 
-  // Focus into the word field or onto the button; on close back to where it was.
+  /** Whether Cancel, Escape, the backdrop and dragging close it: while the action runs `confirmCancel` would refuse. */
+  const closes = () => cf.hasCancel && !ui.confirmBusy;
+
+  /** Cancels the question that is open now, and none that replaces it (`ui.ask()`) while the sheet goes down. */
+  function canceller() {
+    const asked = ui.confirm;
+    return () => {
+      if (ui.confirm === asked) confirmCancel();
+    };
+  }
+
+  /** Cancel, Escape and the phone's backdrop: there the sheet glides down first. */
+  function dismiss() {
+    if (closes()) closeSheet(isMobile ? dialog : null, scrim, ui.motion, canceller());
+  }
+
+  // Focus into the word field or onto the button; on close back to where it was. Without scrolling: the sheet still lies
+  // below the edge, and the page would come up with it.
   $effect(() => {
     const before = document.activeElement;
     const target =
       dialog?.querySelector<HTMLElement>('[data-cf-focus]') ?? dialog?.querySelector<HTMLElement>('[data-cf-ok]');
-    target?.focus();
+    target?.focus({ preventScroll: true });
     return () => {
       if (before instanceof HTMLElement && before.isConnected) before.focus();
     };
   });
 </script>
 
-<div class="scrim" class:mobile={isMobile} role="presentation" onmousedown={onConfirmOverlay}>
+<!--
+  On the desktop the layer around the dialog is the backdrop. The phone's lies next to the sheet, so that it fades while
+  the sheet glides. A press on either keeps the focus in the dialog.
+-->
+<div
+  class="layer"
+  class:mobile={isMobile}
+  role="presentation"
+  onmousedown={(event) => {
+    if (event.target === event.currentTarget) event.preventDefault();
+    onConfirmOverlay(event);
+  }}
+>
+  {#if isMobile}
+    <button
+      bind:this={scrim}
+      type="button"
+      class="scrim"
+      data-scrim
+      tabindex="-1"
+      aria-hidden="true"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={dismiss}
+    ></button>
+  {/if}
   <div
     bind:this={dialog}
     class="dialog"
     role="alertdialog"
     aria-modal="true"
+    tabindex="-1"
+    onkeydown={(event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+    }}
     use:focustrap
-    {@attach dialogDrag(() => cf.hasCancel)}
+    {@attach isMobile
+      ? dragSheet(() => (closes() ? { animations: ui.motion, scrim: scrim ?? null, close: canceller() } : null))
+      : dialogDrag(() => cf.hasCancel)}
     aria-labelledby="{uid}-t"
     aria-describedby="{uid}-d"
   >
@@ -87,7 +148,7 @@
         </label>
       {/if}
       <div class="buttons">
-        {#if cf.hasCancel}<button class="cancel" onclick={confirmCancel}>{t.cancel()}</button>{/if}
+        {#if cf.hasCancel}<button class="cancel" onclick={dismiss}>{t.cancel()}</button>{/if}
         <button
           data-cf-ok="1"
           class="ok"
@@ -104,7 +165,7 @@
 </div>
 
 <style>
-  .scrim {
+  .layer {
     position: absolute;
     inset: 0;
     z-index: var(--z-dialog);
@@ -116,12 +177,21 @@
     animation: snFade 180ms ease-out;
   }
 
-  .scrim.mobile {
+  /* Over the whole screen, also where the app ends above the phone's navigation bar. */
+  .layer.mobile {
+    position: fixed;
+    background: none;
     backdrop-filter: none;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    padding: 0 8px 8px;
+    place-items: end center;
+    padding: 0;
+    animation: none;
+  }
+
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+    animation: snFade 220ms ease-out;
   }
 
   .dialog {
@@ -137,20 +207,22 @@
 
   .mobile .dialog {
     max-width: none;
-    border-radius: 30px;
-    padding: 30px 14px 14px;
-    animation: snSheet 340ms cubic-bezier(0.2, 0.9, 0.3, 1);
+    border-radius: 28px 28px 0 0;
+    box-shadow: var(--sheet-sh);
+    padding: 30px 16px calc(16px + var(--sab, 0px));
+    touch-action: pan-y;
+    animation: glide 500ms var(--ease-glide);
   }
 
   .grip {
     position: absolute;
     top: 10px;
     left: 50%;
-    width: 40px;
+    width: 36px;
     height: 5px;
-    margin-left: -20px;
+    margin-left: -18px;
     border-radius: 9999px;
-    background: var(--bdhi);
+    background: var(--grab);
   }
 
   .tile {
@@ -313,5 +385,14 @@
 
   .mobile .cancel:hover {
     background: var(--hov);
+  }
+
+  @keyframes glide {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: none;
+    }
   }
 </style>
