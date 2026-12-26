@@ -578,22 +578,41 @@ describe('appFetch', () => {
       const run = appFetch('/api/v1/users', { signal: ctrl.signal }).catch((error: unknown) => error);
       await settled();
       ctrl.abort();
-      expect(await run).toBe(failed);
+      // Not only when the question runs out of time.
+      expect(await Promise.race([run, settled()])).toBe(failed);
       question.answer();
       await settled();
       expect(sent).toEqual([USERS, QUESTION]);
       expect(network.offline).toBe(false);
     });
 
-    it('asks after a deadline, but does not try again', async () => {
-      const sent = hub({ [USERS]: [hangs, answers], [QUESTION]: [answers] });
-      const ctrl = new AbortController();
-      const run = appFetch('/api/v1/users', { signal: ctrl.signal });
-      ctrl.abort(new DOMException('too long', 'TimeoutError'));
-      await expect(run).rejects.toBe(ctrl.signal.reason);
-      expect(sent).toEqual([USERS, QUESTION]);
-      expect(network.offline).toBe(false);
-    });
+    it.each([
+      { when: 'ends the request', meanwhile: false, there: true },
+      { when: 'ends the request', meanwhile: false, there: false },
+      { when: 'ends while the hub is asked', meanwhile: true, there: true },
+      { when: 'ends while the hub is asked', meanwhile: true, there: false },
+    ])(
+      'does not try again after a deadline that $when, but fails knowing whether the hub is there: $there',
+      async ({ meanwhile, there }) => {
+        const question = later();
+        const sent = hub({ [USERS]: [meanwhile ? fails : hangs, answers], [QUESTION]: [question.reply] });
+        const ctrl = new AbortController();
+        let offline: boolean | null = null;
+        const run = appFetch('/api/v1/users', { signal: ctrl.signal }).catch((error: unknown) => {
+          offline = network.offline;
+          return error;
+        });
+        if (meanwhile) await settled();
+        ctrl.abort(new DOMException('too long', 'TimeoutError'));
+        await settled();
+        expect(offline).toBeNull();
+        if (there) question.answer();
+        else question.fail();
+        expect(await run).toBe(meanwhile ? failed : ctrl.signal.reason);
+        expect(offline).toBe(!there);
+        expect(sent).toEqual([USERS, QUESTION]);
+      },
+    );
 
     it('leaves it to the browser when that reports something while the hub is asked', async () => {
       const { win, state } = fakeWindow(true);

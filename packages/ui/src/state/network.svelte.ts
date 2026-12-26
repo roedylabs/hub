@@ -318,7 +318,10 @@ export async function recordUnanswered(
   if (network.simulated || network.epoch !== epoch || !network.unanswered(error)) return false;
   const there = network.failed(input);
   if (!signal) return there;
-  // Cancelled meanwhile, or the deadline is over: the caller does not wait for the hub.
-  const ended = new Promise<false>((end) => signal.addEventListener('abort', () => end(false), { once: true }));
-  return (await Promise.race([there, ended])) && !signal.aborted;
+  // Cancelled meanwhile: nobody waits any more. A deadline, over by now or meanwhile, ends the request but not this
+  // question (`ASK_MS` at most): only its answer tells the caller whether to say "No connection" or that it failed.
+  const cancelled = new Promise<false>((end) => {
+    signal.addEventListener('abort', () => !isTimeout(signal.reason) && end(false), { once: true });
+  });
+  return (await Promise.race([there, cancelled])) && !signal.aborted;
 }
