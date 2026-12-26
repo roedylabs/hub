@@ -691,6 +691,28 @@ describe('<roedy-notification-bell>', () => {
         expect(focused(bell)?.dataset.key).toBe('open:N2');
       });
 
+      it('gives it that moment anew after another dialog that comes and goes meanwhile', async () => {
+        const { bell, row } = await onRow(LONGER);
+        const first = add(OPEN);
+        enter(first);
+        count(3);
+        await settle();
+        stopClock();
+        first.remove();
+        resized();
+        vi.advanceTimersByTime(20);
+        const second = add(OPEN);
+        enter(second);
+        expect(watched).toEqual([second.firstElementChild]);
+        vi.advanceTimersByTime(40);
+        second.remove();
+        resized();
+        vi.advanceTimersByTime(90);
+        row.focus();
+        expect(ids(bell)).toEqual(['N4', 'N3', 'N2', 'N1']);
+        expect(focused(bell)?.dataset.key).toBe('open:N2');
+      });
+
       it('waits in that moment also for a list that comes only then', async () => {
         const { bell, row } = await onRow(LONGER);
         const ground = add(OPEN);
@@ -714,10 +736,13 @@ describe('<roedy-notification-bell>', () => {
         expect(watched).toEqual([ground.firstElementChild]);
         stopClock();
         ground.remove();
+        // jsdom may have started one of its own.
+        const timers = vi.getTimerCount();
         resized();
+        expect(vi.getTimerCount()).toBe(timers + 1);
         bell.close();
         expect(watched).toEqual([]);
-        expect(vi.getTimerCount()).toBe(0);
+        expect(vi.getTimerCount()).toBe(timers);
       });
     });
   });

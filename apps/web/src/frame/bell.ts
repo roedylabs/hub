@@ -234,10 +234,8 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#pop.addEventListener('focusout', (event) => {
       const to = event.relatedTarget;
       if (!this.#open || !(to instanceof Node) || this.#pop.contains(to)) return;
-      const cover = this.#under(to);
-      if (cover) this.#wait(cover);
       // Tab out of the panel, also back to the button, closes it.
-      else if (to === this.#toggle ? !this.#pressing : !this.contains(to)) this.close();
+      if (to === this.#toggle ? !this.#pressing : !this.contains(to) && !this.#under(to)) this.close();
     });
     this.#pop.addEventListener('focusin', () => this.#wait(null));
   }
@@ -300,6 +298,7 @@ export class RoedyNotificationBell extends HTMLElement {
     removeEventListener('resize', this.#place);
     removeEventListener('scroll', this.#place, true);
     this.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
+    this.ownerDocument.removeEventListener('focusin', this.#onFocus, true);
     this.dispatchEvent(new Event('toggle'));
   }
 
@@ -332,6 +331,7 @@ export class RoedyNotificationBell extends HTMLElement {
     addEventListener('resize', this.#place, { passive: true });
     addEventListener('scroll', this.#place, { passive: true, capture: true });
     this.ownerDocument.addEventListener('pointerdown', this.#onOutside, true);
+    this.ownerDocument.addEventListener('focusin', this.#onFocus, true);
     this.dispatchEvent(new Event('toggle'));
     notifications.freshen();
   }
@@ -339,6 +339,9 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #onOutside = (event: Event) => {
     if (!event.composedPath().includes(this) && !this.#under(event.target)) this.close();
   };
+
+  /** A dialog that takes the focus makes the panel wait, also the next one within the moment after the one before. */
+  readonly #onFocus = () => this.#look();
 
   /**
    * The modal dialog over the panel that `target` lies in, or on the ground around: the focus or a press there does not
