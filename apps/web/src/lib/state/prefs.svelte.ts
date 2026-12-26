@@ -280,7 +280,9 @@ export class Prefs {
       this.#browserLang = browserLang();
     });
     globalThis.document?.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void this.followZone();
+      if (document.visibilityState !== 'visible') return;
+      this.#zoneFailures = 0;
+      void this.followZone();
     });
   }
 
@@ -299,6 +301,8 @@ export class Prefs {
   #waiting: (() => void)[] = [];
   /** The device's time zone when the settings last loaded: while the zone is automatic, `#load` reported it then. */
   #loadedZone: string | undefined;
+  /** How often saving that report failed in a row, since the tab was last shown. */
+  #zoneFailures = 0;
   /**
    * The time zone in `#pending`, or without one there in `#inflight`, is the device's, which `#load` reports, not one
    * chosen here.
@@ -353,6 +357,7 @@ export class Prefs {
     }
     // Automatic time zone: the device's, so that mails and the apps' backends use it too.
     const zone = deviceZone();
+    if (zone !== this.#loadedZone) this.#zoneFailures = 0;
     this.#loadedZone = zone;
     if (this.values.time_zone_auto && zone && zone !== this.values.time_zone) patch.time_zone = zone;
     // Also with nothing of its own: what was changed while this loaded goes out now. It stays on top: the browser's
@@ -366,6 +371,9 @@ export class Prefs {
    * new one as at the start – not when "automatic" was switched off on another device meanwhile, which the fresh
    * settings tell. What is being saved comes first: the report would wait behind it and could be out of date by then. If
    * they do not load, nothing says so and the next call tries again.
+   *
+   * A report that failed goes out again too, with the connection only once: it may be the report itself that takes the
+   * hub away for a moment, and each return would send the next. After that it waits for the tab.
    */
   async followZone(): Promise<void> {
     const generation = this.#generation;
@@ -375,7 +383,7 @@ export class Prefs {
     const zone = deviceZone();
     // The last load reported it, and the hub has it. It may have another one all the same: saving it failed, one chosen
     // here took its place and was not saved, or another device reported its own.
-    const known = zone === this.#loadedZone && zone === this.#confirmed.time_zone;
+    const known = zone === this.#loadedZone && (zone === this.#confirmed.time_zone || this.#zoneFailures > 1);
     if (!zone || known) return;
     await this.load().catch(() => {});
   }
@@ -399,6 +407,7 @@ export class Prefs {
     this.error = null;
     this.#confirmed = fresh();
     this.#pending = {};
+    this.#zoneFailures = 0;
     this.#endLoading();
     // The pages without sign-in keep only what they use (colour scheme, language, font size, animations).
     trimSharedPrefs();
@@ -496,6 +505,7 @@ export class Prefs {
         this.#assign(key, this.#confirmed[key]);
         this.#reverts++;
       }
+      if (reported && patch.time_zone === this.#loadedZone) this.#zoneFailures++;
       // The apps and the pages without sign-in follow the rollback too.
       this.share();
       this.error = error instanceof Error ? error : new Error(String(error));
@@ -513,6 +523,7 @@ export class Prefs {
    */
   #accept(stored: StoredSettings): void {
     this.#confirmed = { ...fresh(), ...knownSettings(stored.settings) };
+    if (this.#confirmed.time_zone === this.#loadedZone) this.#zoneFailures = 0;
     this.version = stored.version;
     const own = { ...this.#inflight, ...this.#pending };
     if (this.#zoneReported && !this.#confirmed.time_zone_auto && !own.time_zone_auto) {

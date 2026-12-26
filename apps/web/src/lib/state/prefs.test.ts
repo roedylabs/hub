@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { firstDayOfWeek, formatDate, settings, ui } from '@roedy/ui';
-import { mockApi } from '#lib/state/fetch-mock.ts';
-import { knownSettings, prefs, RESET0 } from '#lib/state/prefs.svelte.ts';
+import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
+import { knownSettings, prefs, RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
 
 const KEY = 'roedy.hub.prefs';
 
@@ -274,6 +274,84 @@ describe('prefs', () => {
     await showTab();
     expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'GET', 'PUT', 'GET', 'PUT']);
     expect([prefs.error, prefs.values.time_zone]).toEqual([null, 'Asia/Tokyo']);
+  });
+
+  /** The connection is back; what that asks for has its answer. */
+  async function connectionBack() {
+    await prefs.followZone();
+    await prefs.settled();
+  }
+  const lost = () => Promise.reject(new TypeError('Failed to fetch'));
+  const every = <T>(answer: T) => Array.from({ length: 20 }, () => answer);
+  const settingsOf = (call: Call) => (call.body as { settings: Partial<Settings> }).settings;
+
+  it.each([
+    ['gets no answer', lost],
+    ['fails', fails],
+  ])('repeats a report of the time zone that %s once with the connection until the tab is shown', async (_, answer) => {
+    const { calls } = mockApi({ 'GET settings': every({ body: stored() }), 'PUT settings': every(answer) });
+    /** The zones reported since the last look, while the connection comes back again and again. */
+    async function reported() {
+      for (let i = 0; i < 4; i++) await connectionBack();
+      return calls.splice(0).flatMap((c) => (c.method === 'PUT' ? [settingsOf(c).time_zone] : []));
+    }
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    expect(await reported()).toEqual(['Asia/Tokyo', 'Asia/Tokyo']);
+    await showTab();
+    expect(await reported()).toEqual(['Asia/Tokyo', 'Asia/Tokyo']);
+    // Another zone starts anew too.
+    moveTo('America/New_York');
+    expect(await reported()).toEqual(['America/New_York', 'America/New_York']);
+  });
+
+  it('counts them from the start again once the hub has stored one', async () => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, { body: stored() }, ...every({ body: stored({}, 4) })],
+      'PUT settings': [
+        lost,
+        { body: stored({ time_zone: 'Asia/Tokyo' }, 2) },
+        // Another device has reported its own meanwhile.
+        { status: 409, body: { error: 'version_conflict', ...stored({}, 3) } },
+        { body: stored({ density: 'compact' }, 4) },
+        ...every(lost),
+      ],
+    });
+    const reports = () => calls.filter((c) => c.method === 'PUT' && 'time_zone' in settingsOf(c)).length;
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    for (let i = 0; i < 3; i++) await connectionBack();
+    // Failed once, then stored.
+    expect([reports(), prefs.values.time_zone]).toEqual([2, 'Asia/Tokyo']);
+    expect(await prefs.save({ density: 'compact' })).toBe(true);
+    expect(prefs.values.time_zone).toBe('Europe/Berlin');
+    for (let i = 0; i < 4; i++) await connectionBack();
+    expect(reports()).toBe(4);
+  });
+
+  it('repeats it with the next return when the settings did not load with this one', async () => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, fails, lost, { body: stored() }],
+      'PUT settings': [lost, { body: stored({ time_zone: 'Asia/Tokyo' }, 2) }],
+    });
+    moveTo('Asia/Tokyo');
+    await prefs.load();
+    await prefs.settled();
+    for (let i = 0; i < 4; i++) await connectionBack();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT', 'GET', 'GET', 'GET', 'PUT']);
+    expect(prefs.values.time_zone).toBe('Asia/Tokyo');
+  });
+
+  it('repeats the next account’s report too when the previous one’s was repeated', async () => {
+    const { calls } = mockApi({ 'GET settings': every({ body: stored() }), 'PUT settings': every(lost) });
+    moveTo('Asia/Tokyo');
+    for (const reports of [2, 4]) {
+      await prefs.load();
+      await prefs.settled();
+      for (let i = 0; i < 2; i++) await connectionBack();
+      expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(reports);
+      prefs.reset();
+    }
   });
 
   type Change = Parameters<typeof prefs.set>[0];

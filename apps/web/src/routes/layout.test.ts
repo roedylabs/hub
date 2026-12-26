@@ -1914,7 +1914,7 @@ describe('the account’s settings did not load', () => {
     expect({ list, loads: loads() }).toEqual({ list: { asked: 2, shown: 2 }, loads: 3 });
   });
 
-  it('repeats a report of the time zone without an answer once with each return of the connection, and with the tab', async () => {
+  it('repeats a report of the time zone without an answer once with the connection, and with the tab', async () => {
     stopClock();
     const { sent, loads } = await at('/hub/account/general', every(LOADS), {
       more: {
@@ -1922,7 +1922,7 @@ describe('the account’s settings did not load', () => {
         'GET public/config': every({ body: CONFIG }),
         'GET auth/passkeys': every(LOST),
         // Silent when the connection is lost, there when only the report gets no answer.
-        [ASKED]: [LOST, { body: CONFIG }, LOST, { body: CONFIG }, { body: CONFIG }],
+        [ASKED]: [LOST, { body: CONFIG }, LOST, { body: CONFIG }, LOST, { body: CONFIG }],
       },
     });
     await started();
@@ -1934,7 +1934,28 @@ describe('the account’s settings did not load', () => {
     };
     expect(await reported(lostAndBack)).toEqual([2, 1]);
     expect(await reported(lostAndBack)).toEqual([3, 2]);
+    expect(await reported(lostAndBack)).toEqual([3, 2]);
     expect(await reported(() => document.dispatchEvent(new Event('visibilitychange')))).toEqual([4, 3]);
+  });
+
+  it('comes to rest when the report of the time zone itself takes the hub away for a moment', async () => {
+    stopClock();
+    const { view, sent } = await at('/hub/account/general', every(LOADS), {
+      // Silent after every report, there again a moment later.
+      more: { 'PUT settings': every(LOST), 'GET public/config': every({ body: CONFIG }), [ASKED]: every(LOST) },
+    });
+    await started();
+    moveTo('Asia/Tokyo');
+    document.dispatchEvent(new Event('visibilitychange'));
+    const covered = [];
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(1000);
+      covered.push(!!view.queryByRole('alertdialog', { name: 'No connection' }));
+      // The message's next attempt is answered.
+      await api('GET', 'public/config');
+    }
+    expect(covered).toEqual([true, true, false, false]);
+    expect(sent('settings', 'PUT')).toHaveLength(2);
   });
 
   it.each<[string, Routes[string], () => void, number]>([
