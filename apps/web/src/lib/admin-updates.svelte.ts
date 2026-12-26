@@ -14,7 +14,7 @@
  * Taken over from Roedy Mail (`apps/web/src/routes/admin/updates/+page.svelte`) without the schedule, the token
  * and the display setting, with the apps' versions.
  */
-import { api, failText, isApiError, loadFailText, Loading, type SettingsNavBadge, ui } from '@roedy/ui';
+import { api, failText, isApiError, loadFailText, Loading, network, type SettingsNavBadge, ui } from '@roedy/ui';
 import { lostAccess } from '#lib/access.ts';
 import { listText, textIn, type Texts } from '#lib/apps.ts';
 import { Retry } from '#lib/load.svelte.ts';
@@ -304,10 +304,10 @@ export class UpdatesPage {
     } catch (error) {
       // Left the page meanwhile: no toast and no reload there.
       if (this.#disposed || lostAccess(error)) return;
-      if (isApiError(error, 409, 'updates_off')) {
-        ui.toasts.error(m.up_err_off());
-        void this.load();
-      } else ui.toasts.error(isApiError(error, 429) ? loadFailText(error) : failText(error, m.error_act()));
+      if (isApiError(error, 409, 'updates_off')) ui.toasts.error(m.up_err_off());
+      else ui.toasts.error(isApiError(error, 429) ? loadFailText(error) : failText(error, m.error_act()));
+      // The hub may have checked all the same, and only its answer got lost. A lost connection loads on its return.
+      if (!network.offline) void this.load();
     } finally {
       this.checking = false;
     }

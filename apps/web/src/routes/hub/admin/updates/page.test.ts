@@ -241,7 +241,8 @@ describe('Administration › Updates', () => {
   });
 
   it('"Check now" failed: says so, everything stays', async () => {
-    const view = open(updatesView({ items: [HUB, MAIL_BEHIND] }), { 'POST admin/updates/check': [DOWN] });
+    const body = updatesView({ items: [HUB, MAIL_BEHIND] });
+    const view = open(body, { 'POST admin/updates/check': [DOWN], 'GET admin/updates': [{ body }, { body }] });
     const before = rowsOf(await status());
     await fireEvent.click(button()!);
     await vi.waitFor(() =>

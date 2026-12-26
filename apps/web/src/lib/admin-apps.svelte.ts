@@ -45,7 +45,7 @@
  * still show their toast. 401/403 reload the account (`lostAccess`).
  */
 import { lostAccess } from '#lib/access.ts';
-import { api, failText, fieldsOf, isApiError, loadFailText, Loading, ui } from '@roedy/ui';
+import { api, failText, fieldsOf, isApiError, isOffline, loadFailText, Loading, network, ui } from '@roedy/ui';
 import { refreshUpdatesBadge, type UpdatesView } from '#lib/admin-updates.svelte.ts';
 import { appName, nameWithEntries, type AccessDefault, type AdminApp, type Pairing } from '#lib/apps.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
@@ -438,6 +438,8 @@ export class AppsPage {
       if (!this.rows.some((a) => a.slug === res.app.slug)) this.rows = [...this.rows, res.app];
       this.#refresh();
     } catch (error) {
+      // The hub may have added it all the same, and only its answer got lost. A lost connection loads on its return.
+      if (isOffline(error) && !network.offline && !this.#disposed) this.#refresh();
       if (this.#disposed || !current()) {
         ui.toasts.error(failText(error));
         return;

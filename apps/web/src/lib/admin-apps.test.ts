@@ -3,7 +3,7 @@ import { AppPage, AppsPage, internalUrlError, slugError, slugErrorText } from '#
 import { updatesBadge } from '#lib/admin-updates.svelte.ts';
 import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
-import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { ui } from '@roedy/ui';
 import { APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
@@ -394,6 +394,58 @@ describe('Administration › Apps list', () => {
     await p.submitAdd();
     expect(p.add).toMatchObject({ busy: false, slugErr: null });
     expect(ui.toast).toMatchObject({ error: true, text: 'That didn’t work. Please try again.' });
+  });
+
+  it('shows an app that was added although only the answer got lost; the form stays as it is, or closed', async () => {
+    const added = [...APPS, pendingApp('2026-10-26T12:15:00Z', { slug: 'chat' })];
+    for (const closed of [false, true]) {
+      const { p, calls } = await list({
+        'GET admin/apps': [{ body: { apps: APPS } }, { body: { apps: added } }],
+        'POST admin/apps': [() => Promise.reject(new TypeError('Failed to fetch'))],
+        [ASKED]: [{ body: {} }],
+      });
+      p.openAdd();
+      p.setSlug('chat');
+      p.setInternal('http://chat.internal:4000');
+      const form = { ...p.add };
+      const sent = p.submitAdd();
+      if (closed) p.closeAdd();
+      await sent;
+      expect(ui.toast).toMatchObject({ error: true, text: 'That didn’t work. Please try again.' });
+      await vi.waitFor(() => expect(p.rows.map((a) => a.slug)).toEqual(['mail', 'wiki', 'notes', 'chat']));
+      expect(p.add).toEqual(closed ? null : form);
+      await tick();
+      expect(loads(calls)).toBe(2);
+    }
+  });
+
+  it('loads nothing more for that once the page is left', async () => {
+    const { p, calls } = await list({
+      'POST admin/apps': [() => Promise.reject(new TypeError('Failed to fetch'))],
+      [ASKED]: [{ body: {} }],
+    });
+    p.openAdd();
+    p.setSlug('chat');
+    p.setInternal('http://chat.internal:4000');
+    const sent = p.submitAdd();
+    p.dispose();
+    await sent;
+    await tick();
+    expect(loads(calls)).toBe(1);
+  });
+
+  it('leaves that to the return of a lost connection, and says so once', async () => {
+    const { p, calls } = await list({ 'POST admin/apps': [() => Promise.reject(new TypeError('Failed to fetch'))] });
+    p.openAdd();
+    p.setSlug('chat');
+    p.setInternal('http://chat.internal:4000');
+    await p.submitAdd();
+    const said = ui.toast;
+    expect(said).toMatchObject({ error: true, text: 'No connection. Please try again.' });
+    await tick();
+    expect(ui.toast).toBe(said);
+    expect(p.add).toMatchObject({ slug: 'chat', busy: false });
+    expect(loads(calls)).toBe(1);
   });
 
   it('copies the pairing code', async () => {
