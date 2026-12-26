@@ -43,6 +43,23 @@ function later(answer: Answer) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** Each reload of the session's account ends with `done()`, the oldest first; every other one fails. */
+function reloading() {
+  const ends: (() => void)[] = [];
+  let count = 0;
+  const refresh = vi.spyOn(session, 'refreshUser').mockImplementation(
+    () =>
+      new Promise((resolve, reject) => {
+        ends.push(count++ % 2 ? () => reject(new Error('offline')) : resolve);
+      }),
+  );
+  const done = async () => {
+    ends.shift()?.();
+    await settle();
+  };
+  return { refresh, done };
+}
+
 /** The copy of `OWNER` as its first read finds it, and the requests from then on. */
 async function shown(copy: DataCopy | null, routes: Parameters<typeof mockApi>[0] = {}) {
   const { [READ]: reads = [], ...rest } = routes;
@@ -402,19 +419,75 @@ describe('when it fails', () => {
   });
 
   it('leaves it to the session when that has ended or belongs to another account', async () => {
-    const refresh = vi.spyOn(session, 'refreshUser').mockRejectedValue(new Error('offline'));
+    const { refresh, done } = reloading();
     for (const [copy, click, route] of CLICKS) {
       for (const answer of click === 'download' ? [SIGNED_OUT] : [SIGNED_OUT, OTHER_ACCOUNT]) {
-        const { exp, calls } = await shown(copy, { [route]: [answer] });
-        // A read that was due meanwhile does not follow: it would name the copy of the account that is signed in now.
-        await Promise.all([exp[click](), exp.read()]);
+        const { exp, calls } = await shown(copy, { [route]: [answer], [READ]: [is(PREPARING)] });
+        await exp[click]();
         expect(refresh).toHaveBeenCalledOnce();
         expect(ui.toast).toBeNull();
         expect([exp.copy, exp.busy]).toEqual([copy, null]);
+        // Until it is known who is signed in, a read could name another account's copy.
+        await exp.read();
         expect(sent(calls)).toEqual([route]);
+        // Still the same account: what was due follows.
+        await done();
+        expect(sent(calls)).toEqual([route, READ]);
+        expect(exp.copy).toEqual(PREPARING);
         refresh.mockClear();
       }
     }
+  });
+
+  it('reads nothing either once a read says that the session has ended, whichever ends first', async () => {
+    const { refresh, done } = reloading();
+    for (const readFirst of [true, false]) {
+      const read = later(SIGNED_OUT);
+      const click = later(NOT_FOUND);
+      const { exp, calls } = await shown(READY, { [READ]: [read.reply, is(null)], [DOWNLOAD]: [click.reply] });
+      const both = [exp.read(), exp.download()];
+      for (const { release } of readFirst ? [read, click] : [click, read]) {
+        release();
+        await settle();
+      }
+      await Promise.all(both);
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(sent(calls)).toEqual([READ, DOWNLOAD]);
+      expect(exp.copy).toEqual(READY);
+      await done();
+      expect(sent(calls)).toEqual([READ, DOWNLOAD, READ]);
+      expect(exp.copy).toBeNull();
+      refresh.mockClear();
+    }
+  });
+
+  it('waits for the last one when the session is being reloaded more than once', async () => {
+    const { refresh, done } = reloading();
+    const { exp, calls } = await shown(READY, { [REMOVE]: [OTHER_ACCOUNT, SIGNED_OUT], [READ]: [is(null)] });
+    await exp.remove();
+    await exp.remove();
+    await exp.read();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    await done();
+    expect(sent(calls)).toEqual([REMOVE, REMOVE]);
+    await done();
+    expect(sent(calls)).toEqual([REMOVE, REMOVE, READ]);
+  });
+
+  it('drops the answer to a read that arrives before it is known who is signed in', async () => {
+    const { done } = reloading();
+    const read = later(is(READY));
+    const { exp, calls } = await shown(PREPARING, { [READ]: [read.reply, is(null)], [REMOVE]: [OTHER_ACCOUNT] });
+    const reading = exp.read();
+    await exp.remove();
+    read.release();
+    await reading;
+    expect(exp.copy).toEqual(PREPARING);
+    expect(ui.toast).toBeNull();
+    expect(sent(calls)).toEqual([READ, REMOVE]);
+    await done();
+    expect(sent(calls)).toEqual([READ, REMOVE, READ]);
+    expect(exp.copy).toBeNull();
   });
 });
 

@@ -58,7 +58,9 @@ export class DataExport {
   #disposed = false;
   /** Counts the clicks that changed the copy: a read that began before one no longer counts. */
   #changes = 0;
-  /** The state has to be read (again), as soon as nothing is on its way anymore. */
+  /** Reloads of the session's account that are on their way (`#syncSession`). */
+  #syncing = 0;
+  /** The state has to be read (again) as soon as nothing is in the way anymore (`#blocked`). */
   #due = false;
 
   constructor(owner: string) {
@@ -70,22 +72,33 @@ export class DataExport {
     this.#disposed = true;
   }
 
+  /** What a read names may not hold: a click is on its way, or it is not known yet who is signed in. */
+  get #blocked(): boolean {
+    return this.busy !== null || this.#syncing > 0;
+  }
+
   /**
-   * Asks the server for the state, at first and again and again while a copy is being prepared. Not while a click is on
-   * its way: its answer names the new state, and if it does not, the read follows then. A failure shows only while
-   * nothing is known.
+   * Asks the server for the state, at first and again and again while a copy is being prepared. While that is blocked it
+   * waits, and follows unless the answer to a click has named the state by then. A failure shows only while nothing is
+   * known.
    */
   async read(): Promise<void> {
-    if (this.busy) this.#due = true;
-    if (this.reading || this.busy || this.#disposed) return;
+    if (this.reading || this.#disposed) return;
+    if (this.#blocked) {
+      this.#due = true;
+      return;
+    }
     this.reading = true;
     this.#due = false;
     const changes = this.#changes;
     try {
       const { export: copy } = await api<Answer>('GET', EXPORT);
       // A click since then decides: this answer may be older than what it did.
-      if (this.busy) this.#due = true;
-      if (this.#disposed || this.busy || this.#changes !== changes) return;
+      if (this.#disposed || this.#changes !== changes) return;
+      if (this.#blocked) {
+        this.#due = true;
+        return;
+      }
       const done = this.copy?.state === 'preparing' && copy?.state === 'ready';
       this.copy = copy;
       this.failed = false;
@@ -93,7 +106,7 @@ export class DataExport {
     } catch (error) {
       if (this.#disposed) return;
       this.failed = this.copy === undefined;
-      if (isApiError(error, 401)) this.#syncSession();
+      if (isApiError(error, 401)) void this.#syncSession();
     } finally {
       this.reading = false;
       if (this.#due) await this.read();
@@ -164,15 +177,18 @@ export class DataExport {
   /** A click that failed changes nothing: the toast says so, unless the session has ended or is another account's. */
   #failed(error: unknown): void {
     if (this.#disposed) return;
-    if (isApiError(error, 401) || isApiError(error, 409, 'account_mismatch')) {
-      // A read now would name the other account's copy.
-      this.#due = false;
-      this.#syncSession();
-    } else ui.toasts.error(loadFailText(error));
+    if (isApiError(error, 401) || isApiError(error, 409, 'account_mismatch')) void this.#syncSession();
+    else ui.toasts.error(loadFailText(error));
   }
 
-  /** Reloads the session's account: the page then shows another one's, or the layout the sign-in. */
-  #syncSession(): void {
-    void session.refreshUser().catch(() => {});
+  /**
+   * Reloads the session's account: the page then shows another one's, or the layout the sign-in. Until then nothing is
+   * read, as it could be another account's copy.
+   */
+  async #syncSession(): Promise<void> {
+    this.#syncing++;
+    await session.refreshUser().catch(() => {});
+    this.#syncing--;
+    if (this.#due) await this.read();
   }
 }
