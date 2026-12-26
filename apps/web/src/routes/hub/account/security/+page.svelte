@@ -90,7 +90,10 @@
       }
     });
   });
-  onDestroy(() => s.dispose());
+  onDestroy(() => {
+    s.dispose();
+    clearTimeout(focusTimer);
+  });
   // New codes replace the form that had the focus: the list takes it, unless the user moved on already.
   let hadCodes = false;
   $effect(() => {
@@ -203,9 +206,11 @@
     tablet: 'ti-device-tablet',
   };
 
+  let focusTimer: ReturnType<typeof setTimeout> | undefined;
   /** Once it shows, and once nothing in front of the page has the focus that came up meanwhile ("No connection"). */
   function focusSoon(id: string) {
-    setTimeout(() => {
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => {
       if (document.activeElement?.closest('[aria-modal="true"]')) focusSoon(id);
       else document.getElementById(id)?.focus();
     }, 40);

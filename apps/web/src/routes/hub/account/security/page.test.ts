@@ -1,6 +1,6 @@
 // Page tests of Settings › Security; the flows' rules (requests, errors, races) are in `#lib/security.test.ts`.
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { Reconnect, ui } from '@roedy/ui';
 import NoConnection from '#lib/components/auth/NoConnection.svelte';
@@ -150,6 +150,22 @@ describe('Security page', () => {
     // The button that opened the form went with it: the message cannot give the focus back.
     lost.unmount();
     await vi.waitFor(() => expect(field).toHaveFocus());
+  });
+
+  it('no longer waits for that once the page has gone', async () => {
+    const view = renderPage();
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
+    const { id } = view.getByLabelText('New password');
+    const lost = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
+    await vi.waitFor(() => expect(lost.getByRole('button', { name: 'Try now' })).toHaveFocus());
+    view.unmount();
+    // The page is there again, with the same form.
+    const field = document.body.appendChild(Object.assign(document.createElement('input'), { id }));
+    onTestFinished(() => field.remove());
+    lost.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(field).not.toHaveFocus();
   });
 
   it('changes the password in its tile', async () => {
