@@ -11,6 +11,7 @@
 <script lang="ts">
   import { AppIcon, Icon } from '@roedy/ui';
   import { iconOf, shownText, toneColors, toneOf, type BnDraft, type BnLang } from '#lib/admin-banner.svelte.ts';
+  import { LOGOS } from '#lib/brand.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
   import { trimWs } from '#lib/trim.ts';
@@ -48,7 +49,7 @@
       {#if draft.closable}<span class="close"><Icon name="ti-x" /></span>{/if}
     </div>
     <div class="header">
-      <span class="logo"><AppIcon app="start" fill /></span>
+      <span class="logo"><AppIcon logo={LOGOS.start} fill /></span>
       <span class="name">{m.apps_hub_start_name()}</span>
       <span class="search"><Icon name="ti-search" /><span class="line"></span></span>
       <span class="avatar">{session.initials}</span>

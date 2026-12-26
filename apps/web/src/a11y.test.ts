@@ -13,6 +13,7 @@ import { fireEvent, render, screen, type RenderResult } from '@testing-library/s
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ErrorView, Header, network, ui, type ErrorCode } from '@roedy/ui';
+import { LOGOS } from '#lib/brand.ts';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import type { LoginRoute } from '#lib/login.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -89,6 +90,7 @@ async function errorPage(
   ready();
   const view = render(ErrorView, {
     code,
+    logo: LOGOS.hub,
     appName: session.appName,
     note: code === 'maintenance' ? 'New hardware.\nExpected back at about 2:00 PM.' : null,
     // "Try again" stays busy.
@@ -849,12 +851,10 @@ const SHELL: Case[] = [
       return Promise.resolve(
         render(Header, {
           isMobile: true,
-          appName: 'Roedy Hub',
+          brand: { logo: LOGOS.hub, name: 'Roedy Hub' },
           accountOpen: false,
           userName: 'Alex Example',
           initials: 'AE',
-          accountHref: '/hub/account/profile',
-          adminHref: '/hub/admin/users',
         }) as RenderResult<never>,
       );
     },

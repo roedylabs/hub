@@ -2,6 +2,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BOARD, TASKS } from '../logos.test.data.ts';
 import type { AppsMenuItem } from '../shell.ts';
 import { ui } from '../state/ui.svelte.ts';
 import { violations } from '../testing/axe.ts';
@@ -13,16 +14,16 @@ const APPS: AppsMenuItem[] = [
   { key: 'notes', slug: 'notes', name: 'Notes', url: '/notes/', icon: '/api/v1/apps/notes/icon.svg', offline: true },
 ];
 
+/** The entries of an app, such as the hub's; the first one is open. */
+const entries = () => ({
+  start: { key: 'home', name: 'Start', logo: BOARD, href: '/hub/start', current: true, open: vi.fn() },
+  account: { key: 'account', name: 'Account', logo: TASKS, href: '/hub/account', current: false, open: vi.fn() },
+});
+
 const props = (extra = {}) => ({
   isMobile: true,
+  entries: Object.values(entries()),
   apps: APPS,
-  current: 'home' as const,
-  homeHref: '/hub/start',
-  goHome: vi.fn(),
-  accountHref: '/hub/account',
-  openAccount: vi.fn(),
-  adminHref: '/hub/admin',
-  openAdmin: vi.fn(),
   close: vi.fn(),
   dismiss: vi.fn(),
   ...extra,
@@ -31,7 +32,7 @@ const props = (extra = {}) => ({
 afterEach(() => ui.reset());
 
 describe('apps menu in a sheet', () => {
-  it('lists the hub’s entries, a line and the apps as plain links, the open entry marked', async () => {
+  it('lists the app’s entries, a line and the apps as plain links, the open entry marked', async () => {
     const view = render(AppsMenu, props());
     expect(view.queryByRole('menu')).toBeNull();
     expect(view.getByText('Apps')).toBeInTheDocument();
@@ -39,15 +40,13 @@ describe('apps menu in a sheet', () => {
     expect(links.map((link) => [link.querySelector('.name')?.textContent, link.getAttribute('href')])).toEqual([
       ['Start', '/hub/start'],
       ['Account', '/hub/account'],
-      ['Admin', '/hub/admin'],
       ['Mail', '/mail/'],
       ['Notes', '/notes/'],
     ]);
-    // The hub's entries with their logos: Start's own, not Roedy Hub's.
+    // Each entry with its logo, an app with the icon it brought.
     expect(links.map((link) => link.querySelector('[data-app]')?.getAttribute('data-app'))).toEqual([
-      'start',
-      'account',
-      'admin',
+      'board',
+      'tasks',
       undefined,
       undefined,
     ]);
@@ -60,25 +59,48 @@ describe('apps menu in a sheet', () => {
   });
 
   it('closes and opens another entry; the open one only closes', async () => {
-    const given = props();
+    const { start, account } = entries();
+    const given = props({ entries: [start, account] });
     const view = render(AppsMenu, given);
     await fireEvent.click(view.getByRole('link', { name: 'Account' }));
     expect(given.close).toHaveBeenCalledOnce();
-    expect(given.openAccount).toHaveBeenCalledOnce();
+    expect(account.open).toHaveBeenCalledOnce();
     await fireEvent.click(view.getByRole('link', { name: 'Start' }));
     expect(given.dismiss).toHaveBeenCalledOnce();
-    expect(given.goHome).not.toHaveBeenCalled();
+    expect(start.open).not.toHaveBeenCalled();
   });
 
-  it('leaves out Admin for a user, and the line without apps', () => {
-    const view = render(AppsMenu, props({ adminHref: null, apps: [] }));
-    expect(view.getAllByRole('link').map((link) => link.textContent.trim())).toEqual(['Start', 'Account']);
-    expect(view.queryByRole('separator')).toBeNull();
+  it('leaves an entry to the browser without `open`', async () => {
+    const given = props({ entries: [{ key: 'tasks', name: 'Tasks', logo: TASKS, href: '/tasks/' }] });
+    const view = render(AppsMenu, given);
+    const link = view.getByRole('link', { name: 'Tasks' });
+    expect(link).not.toHaveAttribute('aria-current');
+    // Not prevented: the link opens the page itself.
+    expect(await fireEvent.click(link)).toBe(true);
+    expect(given.close).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the entries alone', { apps: [] }, ['Start', 'Account']],
+    ['the apps alone', { entries: [] }, ['Mail', 'Notes']],
+    ['the apps alone where the app has no entries', { entries: undefined }, ['Mail', 'Notes']],
+  ])('lists %s in one grid, without the line', (_what, extra, names) => {
+    for (const isMobile of [true, false]) {
+      const view = render(AppsMenu, props({ ...extra, isMobile }));
+      const items = view.getAllByRole(isMobile ? 'link' : 'menuitem');
+      expect(items.map((item) => item.querySelector('.name')?.textContent)).toEqual(names);
+      expect(view.container.querySelectorAll('.grid')).toHaveLength(1);
+      expect(view.queryByRole('separator')).toBeNull();
+      // The popover's focus starts on the first item, whichever it is.
+      if (!isMobile) expect(items[0]).toHaveFocus();
+      view.unmount();
+    }
   });
 
   it('lets the sheet around it glide down with the open entry', async () => {
     ui.animations = false;
-    const given = props();
+    const { start } = entries();
+    const given = props({ entries: [start] });
     const onclose = vi.fn();
     const children = createRawSnippet(() => ({
       render: () => '<div></div>',
@@ -90,6 +112,6 @@ describe('apps menu in a sheet', () => {
     const view = render(Sheet, { label: 'Apps', onclose, children });
     await fireEvent.click(within(view.getByRole('dialog', { name: 'Apps' })).getByRole('link', { name: 'Start' }));
     await vi.waitFor(() => expect(onclose).toHaveBeenCalledOnce());
-    expect(given.goHome).not.toHaveBeenCalled();
+    expect(start.open).not.toHaveBeenCalled();
   });
 });

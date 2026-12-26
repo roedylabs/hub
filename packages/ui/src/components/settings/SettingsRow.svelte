@@ -1,6 +1,6 @@
 <!--
   A row of a settings card (canvas "Settings › Account", `row()`): an
-  optional tile (icon, initials, a picture or one of the hub's logos), a
+  optional tile (icon, initials, a picture or one of the app's own logos), a
   caption, the label with its chips, one or two lines of description, a value
   on the right (on the phone under the description; `valStyle`: muted, a
   fact in the text's colour, or a command to copy), the controls (`controls`:
@@ -22,10 +22,10 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { AppIconName } from '@roedy/tokens';
   import AppIcon from '../AppIcon.svelte';
   import Icon from '../Icon.svelte';
   import type { IconName } from '../../icons.ts';
+  import type { AppLogo } from '../../logo.ts';
   import type { SettingsChip, SettingsRadio } from '../../settings-frame.ts';
   import SettingsChips from './SettingsChips.svelte';
 
@@ -35,8 +35,8 @@
     text?: string | undefined;
     /** A picture (the profile photo) in place of the icon. */
     img?: string | undefined;
-    /** One of the hub's own logos in place of the icon, on its own plate. */
-    app?: AppIconName | undefined;
+    /** One of the app's own logos in place of the icon, on its own plate. */
+    logo?: AppLogo | undefined;
     size?: number | undefined;
     radius?: number | undefined;
     bg?: string | undefined;
@@ -148,11 +148,11 @@
       ? {
           size: tile.size ?? 42,
           radius: tile.radius ?? 14,
-          bg: tile.app
+          bg: tile.logo
             ? 'transparent'
             : (tile.bg ?? (chosen ? 'var(--acc)' : valued ? 'var(--accsoft)' : 'var(--surface)')),
           fg: tile.fg ?? (chosen ? 'var(--accink)' : valued ? 'var(--deep)' : 'var(--fg)'),
-          shadow: tile.shadow ?? (chosen ? 'var(--sh-edge)' : valued || tile.app ? 'none' : 'var(--sh1)'),
+          shadow: tile.shadow ?? (chosen ? 'var(--sh-edge)' : valued || tile.logo ? 'none' : 'var(--sh1)'),
           rotate: tile.rotate ?? (chosen || valued ? -6 : 0),
         }
       : null,
@@ -221,8 +221,8 @@
             style:box-shadow={t.shadow}
             style:transform="rotate({t.rotate}deg)"
           >
-            {#if tile.img}<img src={tile.img} alt="" />{:else if tile.app}<AppIcon
-                app={tile.app}
+            {#if tile.img}<img src={tile.img} alt="" />{:else if tile.logo}<AppIcon
+                logo={tile.logo}
                 fill
               />{:else if tile.text}<span>
                 {tile.text}

@@ -10,7 +10,6 @@
  *
  * The hub: its three entries, its address and version, and how many people are users and administrators.
  */
-import type { AppIconName } from '@roedy/tokens';
 import type { IconName, SettingsChip, SettingsChipTone } from '@roedy/ui';
 import type { AppPage, AppUser } from '#lib/admin-apps.svelte.ts';
 import { namesOf } from '#lib/admin-security.svelte.ts';
@@ -31,6 +30,7 @@ import {
   type AdminApp,
   type AppStatus,
 } from '#lib/apps.ts';
+import type { LogoKey } from '#lib/brand.ts';
 import { cardDate } from '#lib/datetime-input.ts';
 import type { HubPage } from '#lib/hub-page.svelte.ts';
 import { intlLocale } from '#lib/locale.ts';
@@ -124,7 +124,7 @@ export interface AppValues {
 
 export interface HubValues {
   facts: Fact[];
-  entries: { app: AppIconName; name: string; desc: string; path: string; chips: SettingsChip[] }[];
+  entries: { app: LogoKey; name: string; desc: string; path: string; chips: SettingsChip[] }[];
   version: VersionValues;
   /** `null` while the users are unknown. */
   people: { users: string; admins: string; adminsDesc: string } | null;

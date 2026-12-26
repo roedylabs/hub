@@ -735,6 +735,30 @@ describe('shell of settings and administration (desktop)', () => {
     expect(denied.view.queryByRole('menu')).toBeNull();
   });
 
+  it.each([
+    ['/hub/start', 'Roedy Start', 'start'],
+    ['/hub/account/profile', 'Roedy Account', 'account'],
+    ['/hub/admin/users', 'Roedy Admin', 'admin'],
+  ])('names the brand on %s and the hub’s entries the same in German, each with its logo', async (path, name, logo) => {
+    onTestFinished(() => myApps.reset());
+    const { view } = await shellAt(path, 'admin', false, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'de', mode: 'light' } } }],
+      'GET apps': [{ body: { apps: [] } }],
+    });
+    await vi.waitFor(() => expect(document.documentElement.lang).toBe('de'));
+    const banner = within(view.getByRole('banner'));
+    const logoOf = (el: Element | null) => el?.querySelector('.app-icon')?.getAttribute('data-app');
+    expect(logoOf(banner.getByText(name).closest('.brand'))).toBe(logo);
+    await fireEvent.click(banner.getByRole('button', { name: 'Apps' }));
+    const items = await view.findAllByRole('menuitem');
+    expect(items.map((item) => [item.querySelector('.name')?.textContent, logoOf(item)])).toEqual([
+      ['Start', 'start'],
+      ['Account', 'account'],
+      ['Admin', 'admin'],
+    ]);
+    expect(items.filter((item) => item.hasAttribute('aria-current')).map(logoOf)).toEqual([logo]);
+  });
+
   it('shows on the sidebar what needs a look', async () => {
     const { view } = await shellAt('/hub/account/profile', 'user', false, {
       'GET auth/me': Array.from({ length: 3 }, () => ({

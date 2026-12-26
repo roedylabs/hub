@@ -2,20 +2,21 @@
   The banner at the top left of a settings page (canvas "Settings › Account":
   the profile's hero, the verdicts of Security and Notifications): the
   accent's soft tone; a large tilted tile – the avatar (photo or initials on
-  the avatar colour), an app's icon (`app`: the hub's own logo or what a
-  paired app brought, a plug while it waits for pairing, grey while it is
-  off) or the page's symbol – with a round badge, which on the profile is the
-  camera button; the eyebrow with Roedy Hub's mark, the title in the serif, one
-  short line, then chips (facts) or the one step that fixes something
-  (`actions`). It does not move in. Phone: one centred column.
+  the avatar colour), an app's icon (`app`: a logo the app draws itself or
+  what a paired app brought, a plug while it waits for pairing, grey while it
+  is off) or the page's symbol – with a round badge, which on the profile is
+  the camera button; the eyebrow with the mark of the app's logo
+  (`eyebrowLogo`), the title in the serif, one short line, then chips (facts)
+  or the one step that fixes something (`actions`). It does not move in.
+  Phone: one centred column.
   A verdict (`status`) is announced when it changes.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { AppIconName } from '@roedy/tokens';
   import AppIcon from '../AppIcon.svelte';
   import Icon from '../Icon.svelte';
   import type { IconName } from '../../icons.ts';
+  import type { AppLogo } from '../../logo.ts';
 
   interface Avatar {
     initials: string;
@@ -31,8 +32,8 @@
   }
 
   interface App {
-    /** The hub's own logo … */
-    logo?: AppIconName | undefined;
+    /** One of the app's own logos … */
+    logo?: AppLogo | undefined;
     /** … or the address of a paired app's icon; without one (it waits for pairing) a plug. */
     src?: string | null | undefined;
     /** Grey: the app is switched off or offline. */
@@ -48,6 +49,11 @@
 
   interface Props {
     id: string;
+    /**
+     * The logo whose mark stands before the eyebrow, in the eyebrow's colour and without its plate: one of `back`,
+     * `fill` and `front` alone (`AppIcon`'s `bare`).
+     */
+    eyebrowLogo: AppLogo;
     eyebrow: string;
     title: string;
     text: string;
@@ -66,6 +72,7 @@
 
   let {
     id,
+    eyebrowLogo,
     eyebrow,
     title,
     text,
@@ -89,7 +96,7 @@
       </span>
     {:else if app}
       <span class="plate app" class:logo={!!app.logo} class:grey={app.grey} aria-hidden="true">
-        {#if app.logo}<AppIcon app={app.logo} fill />{:else if app.src}<img src={app.src} alt="" />{:else}<Icon
+        {#if app.logo}<AppIcon logo={app.logo} fill />{:else if app.src}<img src={app.src} alt="" />{:else}<Icon
             name="ti-plug"
           />{/if}
       </span>
@@ -108,7 +115,7 @@
   </div>
   <div class="text">
     <span class="eyebrow">
-      <AppIcon app="hub" size={16} bare />{eyebrow}
+      <AppIcon logo={eyebrowLogo} size={16} bare />{eyebrow}
     </span>
     <span id="st-g-{id}" class="title" role={status ? 'status' : undefined}>{title}</span>
     <span class="line">{text}</span>

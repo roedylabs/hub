@@ -1,8 +1,8 @@
 <!--
   Navigation of the account and administration area: on the desktop the bar
   left of the content card ("Back to home", the groups, at the bottom the
-  hub's logo and name); on mobile the area's list, with its name as the
-  heading.
+  app's logo and name); on mobile the area's list, with its name as the
+  heading and the logo and name under it.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/SettingsNav.svelte`)
   without the collapsed variant, "Advanced settings", the version and the
@@ -13,7 +13,7 @@
   import Icon from './Icon.svelte';
   import type { SettingsNavValues } from '../shell.ts';
 
-  let { isMobile, appName, backLabel, panelBack, mPanelH, settingsGroups }: SettingsNavValues = $props();
+  let { isMobile, logo, appName, backLabel, panelBack, mPanelH, settingsGroups }: SettingsNavValues = $props();
 </script>
 
 {#snippet badge(text: string, label: string | undefined)}
@@ -51,7 +51,7 @@
     </nav>
     <div class="card">
       <div class="app">
-        <span class="app-logo"><AppIcon app="hub" fill /></span>
+        <span class="app-logo"><AppIcon {logo} fill /></span>
         <div class="app-name">{appName}</div>
       </div>
     </div>
@@ -74,7 +74,7 @@
     </div>
   {/each}
   <div class="m-app">
-    <span class="m-app-logo"><AppIcon app="hub" fill /></span>
+    <span class="m-app-logo"><AppIcon {logo} fill /></span>
     <span class="m-app-text">{appName}</span>
   </div>
 {/if}

@@ -3,6 +3,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import SettingsNav from './SettingsNav.svelte';
+import { BOARD } from '../logos.test.data.ts';
 import type { NavEntry, NavGroupValues, SettingsNavValues } from '../shell.ts';
 
 /** Groups like an app's: `current` is the open page, `open` gets the page's id. */
@@ -25,6 +26,7 @@ function groups(current: string, open: (id: string) => void = () => {}): NavGrou
 function values(patch: Partial<SettingsNavValues> = {}): SettingsNavValues {
   return {
     isMobile: false,
+    logo: BOARD,
     appName: 'Roedy Hub',
     backLabel: 'Back to home',
     panelBack: () => {},
@@ -43,9 +45,9 @@ describe('settings navigation component', () => {
     expect(view.getByRole('button', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     expect(view.getByRole('button', { name: 'Email' })).not.toHaveAttribute('aria-current');
     expect(view.getByText('System')).toBeInTheDocument();
-    // At the bottom the hub's logo, which is decoration, and its name.
+    // At the bottom the app's logo, which is decoration, and its name.
     expect(view.getByText('Roedy Hub')).toBeInTheDocument();
-    expect(view.container.querySelector('.app-logo .app-icon')).toHaveAttribute('data-app', 'hub');
+    expect(view.container.querySelector('.app-logo .app-icon')).toHaveAttribute('data-app', 'board');
     expect(view.queryByRole('heading')).toBeNull();
     await fireEvent.click(view.getByRole('button', { name: 'Email' }));
     expect(open).toHaveBeenCalledWith('email');

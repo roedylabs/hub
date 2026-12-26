@@ -28,6 +28,7 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { hubValues } from '#lib/app-page.ts';
+  import { LOGOS } from '#lib/brand.ts';
   import LoadingRow from '#lib/components/LoadingRow.svelte';
   import VersionRows from '#lib/components/VersionRows.svelte';
   import { HubPage } from '#lib/hub-page.svelte.ts';
@@ -72,10 +73,11 @@
     <SettingsCard id="ahero" bare {isMobile}>
       <SettingsHero
         id="ahero"
+        eyebrowLogo={LOGOS.hub}
         eyebrow={m.apps_app()}
         title={session.appName}
         text={m.apps_hub_desc()}
-        app={{ logo: 'hub' }}
+        app={{ logo: LOGOS.hub }}
         facts={v.facts}
         {isMobile}
       />
@@ -102,7 +104,7 @@
           chips={e.chips}
           val={e.path}
           valStyle="mono"
-          tile={{ app: e.app }}
+          tile={{ logo: LOGOS[e.app] }}
           {isMobile}
         />
       {/each}

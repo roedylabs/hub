@@ -2,6 +2,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BOARD } from '../logos.test.data.ts';
 import { NET_CHECK_MS } from '../no-connection.svelte.ts';
 import { connectSettings } from '../settings.svelte.ts';
 import { ui } from '../state/ui.svelte.ts';
@@ -41,7 +42,7 @@ function phone(on: boolean) {
 
 /** The offline page; by default no attempt gets an answer. */
 function offline(retry: (signal?: AbortSignal) => unknown = () => Promise.resolve(false)) {
-  return render(ErrorView, { code: 'offline', appName: 'Roedy Hub', retry });
+  return render(ErrorView, { code: 'offline', logo: BOARD, appName: 'Roedy Hub', retry });
 }
 
 type View = ReturnType<typeof offline>;
@@ -282,7 +283,7 @@ describe('the offline page’s attempts', () => {
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetch);
-    const view = render(ErrorView, { code: 'offline', appName: 'Roedy Hub' });
+    const view = render(ErrorView, { code: 'offline', logo: BOARD, appName: 'Roedy Hub' });
     await vi.advanceTimersByTimeAsync(5000 + NET_CHECK_MS);
     expect(fetch).toHaveBeenCalledWith(
       window.location.href,
@@ -311,7 +312,7 @@ describe('the offline page’s attempts', () => {
         return new Promise<Response>((done) => setTimeout(() => done(new Response(null, { status: 204 })), 3000));
       }),
     );
-    const view = render(ErrorView, { code: 'offline', appName: 'Roedy Hub' });
+    const view = render(ErrorView, { code: 'offline', logo: BOARD, appName: 'Roedy Hub' });
     await fireEvent.click(tryNow(view));
     expect(signal?.aborted).toBe(false);
     view.unmount();

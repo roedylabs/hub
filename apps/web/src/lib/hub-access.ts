@@ -3,13 +3,13 @@
  * have no menu of access: the role decides. A person's app access in Users lists them first, before the paired apps'
  * menus; a person's own apps (the profile) can list the ones `open`.
  */
-import type { AppIconName } from '@roedy/tokens';
+import type { LogoKey } from '#lib/brand.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /** One of the hub's entries for one person. */
 export interface HubAccess {
-  /** Its logo, as in the app switcher. */
-  app: Exclude<AppIconName, 'hub'>;
+  /** Its logo (`LOGOS`), as in the app switcher. */
+  app: Exclude<LogoKey, 'hub'>;
   /** Its short name, as in the app switcher. */
   name: string;
   desc: string;

@@ -1,12 +1,11 @@
 <!--
-  The one place the hub's own logos come from, and the icon of a paired app.
+  An app's own logo, and the icon of another app.
 
-  With `app` a logo of `APP_ICONS` (`@roedy/tokens`): a plate in its colour
-  with a mark in two layers – Roedy Hub itself on apricot, its entries Start
-  on honey, Account on orchid and Admin on lavender. With `src` instead the
-  icon a paired app brought in its manifest, as an image on a neutral tile
-  (the hub never draws an app's icon itself); `null` while the app waits for
-  pairing and has none yet: a plug.
+  With `logo` (`AppLogo`) the logo the app passes in: a plate in its colour
+  with a mark on it, the same in light and dark. With `src` instead the icon
+  a paired app brought in its manifest, as an image on a neutral tile (no app
+  draws another one's icon itself); `null` while the app waits for pairing
+  and has none yet: a plug.
 
   44 px with the plate's corners, edge and shadow, or another `size` – the
   corners follow it. With `fill` it fills the frame around it, which then
@@ -15,8 +14,8 @@
   Decoration unless it has a `label`: what it stands beside names it.
 -->
 <script lang="ts">
-  import { APP_ICONS, type AppIconName } from '@roedy/tokens';
   import Icon from './Icon.svelte';
+  import type { AppLogo } from '../logo.ts';
 
   interface Common {
     /** Edge length: a number of px or any CSS length; 44 px without it. */
@@ -30,29 +29,26 @@
   type Props = Common &
     (
       | {
-          /** One of the hub's own logos. */
-          app: AppIconName;
+          /** One of the app's own logos. */
+          logo: AppLogo;
           src?: undefined;
-          bare?: false | undefined;
+          /**
+           * The mark alone, without plate. Only for a mark of `back`, `fill` and `front`: an `outline` or a `line` is
+           * drawn in the plate's colour and would be missing. The type does not check that.
+           */
+          bare?: boolean | undefined;
         }
       | {
-          /** The mark alone, without plate: one that draws nothing in the plate's colour (Account and Admin do). */
-          app: Extract<AppIconName, 'hub' | 'start'>;
-          src?: undefined;
-          bare: true;
-        }
-      | {
-          app?: undefined;
+          logo?: undefined;
           /** The address of a paired app's icon; `null` while it has none. */
           src: string | null;
           bare?: undefined;
         }
     );
 
-  let { app, src, size, fill = false, bare = false, label }: Props = $props();
+  let { logo, src, size, fill = false, bare = false, label }: Props = $props();
 
-  const logo = $derived(app ? APP_ICONS[app] : undefined);
-  /** The plate's colour; none without a plate: the mark then takes the text's. */
+  /** The plate's colours; none without a plate: the mark then takes the text's. */
   const plate = $derived(logo && !bare ? logo.plate : undefined);
   const edge = $derived(fill ? undefined : typeof size === 'number' ? `${size}px` : size);
 </script>
@@ -63,10 +59,10 @@
   class:bare
   class:image={!logo}
   class:pending={!logo && !src}
-  style:--plate={plate ? `var(--${plate})` : undefined}
-  style:color={plate ? `var(--${plate}-ink)` : undefined}
+  style:--plate={plate?.base}
+  style:color={plate?.ink}
   style:--size={edge}
-  data-app={app}
+  data-app={logo?.key}
   role={label ? 'img' : undefined}
   aria-label={label}
   aria-hidden={label ? undefined : 'true'}
@@ -74,7 +70,7 @@
   {#if logo}
     <svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">
       {#each logo.mark as shape, index (index)}
-        <path class={shape.layer} d={shape.d} stroke-width={'width' in shape ? shape.width : undefined} />
+        <path class={shape.layer} d={shape.d} stroke-width={shape.width} />
       {/each}
     </svg>
   {:else if src}

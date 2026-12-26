@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorView, ui } from '@roedy/ui';
+import { LOGOS } from '#lib/brand.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, signIn } from '#lib/test/signed-in.ts';
@@ -21,7 +22,7 @@ describe('signed-in test helpers', () => {
     const { getByRole, calls, me } = renderSignedIn(ErrorView, {
       role: 'user',
       path: '/hub/admin/users',
-      props: { code: '403' },
+      props: { code: '403', logo: LOGOS.hub },
       api: { 'GET admin/users': [{ status: 403, body: { error: 'forbidden' } }] },
     });
     expect(me.role).toBe('user');

@@ -1,21 +1,18 @@
 <!--
-  Header of the shell: on the desktop the entry that is open (`entry`; decided
-  on 2026-12-09, Account and Administration are entries of the hub as Mail,
-  Calendar and Contacts are entries of the webmail) – Start's plate and name
-  (its logo on honey and "Roedy Start", to the top of the home page; an entry
-  of its own since 2026-12-22), Account's (its logo on orchid and "Roedy
-  Account", to `accountHref`) or Administration's (its logo on lavender and
-  "Roedy Admin", to `adminHref`; the logos since 2026-12-11, `AppIcon`), each
-  plate tilted, the link named by the entry alone; where none is open
-  (`null`) the brand, the hub's logo and the product's name, "Roedy Hub", to
-  the home page –, in a frame with a
-  sidebar (`toggleSidebar`) after ≡, which folds the sidebar or lays it over
-  the page (`aria-expanded`, `aria-controls`, "[" as its shortcut); the search
-  in the middle (`search`), the toolbar in one pill (`tools` first – the
-  frame's notification bell –, the gear only where the open app has settings
-  (`settingsHref`), the apps menu) and the avatar with its online dot
-  and the account menu below it; on mobile Start's plate and name (or the
-  brand), `tools` in a bordered
+  Header of the shell: on the desktop the brand (`brand`) – the logo of the
+  app, or of its entry that is open, on its tilted plate and the name, which
+  alone names it: a link with `href`, otherwise a button. The hub's are
+  "Roedy Start" (a button, to the top of the home page), "Roedy Account" and
+  "Roedy Admin" (links, to their first pages; entries of the hub as Mail,
+  Calendar and Contacts are entries of the webmail, decided on 2026-12-09)
+  and, where none of them is open, "Roedy Hub" (a button, to the home page).
+  In a frame with a sidebar (`toggleSidebar`) the brand stands after ≡, which
+  folds the sidebar or lays it over the page (`aria-expanded`,
+  `aria-controls`, "[" as its shortcut); the search in the middle (`search`),
+  the toolbar in one pill (`tools` first – the frame's notification bell –,
+  the gear only where the open app has settings (`settingsHref`), the apps
+  menu with the app's own `entries` first) and the avatar with its online dot
+  and the account menu below it; on mobile the brand, `tools` in a bordered
   circle and the avatar, which opens the account menu as a sheet. Account and
   apps menu come as popovers and follow the disclosure and the menu button
   pattern: toggle with `aria-expanded`, Escape in the popup puts focus back on
@@ -44,18 +41,12 @@
       apps: 'Apps',
       expand: 'Expand sidebar',
       collapse: 'Collapse sidebar',
-      start: 'Roedy Start',
-      account: 'Roedy Account',
-      admin: 'Roedy Admin',
     },
     de: {
       settings: 'Einstellungen',
       apps: 'Apps',
       expand: 'Seitenleiste ausklappen',
       collapse: 'Seitenleiste einklappen',
-      start: 'Roedy Start',
-      account: 'Roedy Account',
-      admin: 'Roedy Admin',
     },
   });
 
@@ -66,8 +57,6 @@
     tools?: Snippet;
     /** Desktop: the search between the brand and the toolbar. */
     search?: Snippet;
-    /** Address of the home page (the apps menu's Start). */
-    homeHref?: string;
   }
 
   let props: Props = $props();
@@ -109,33 +98,25 @@
 {/snippet}
 
 <!--
-  The entry that is open (canvas "Roedy Hub", the header of startseite, konto-* and verwaltung-*): its plate – its
-  logo, which is decoration – with its name, Account's and Administration's a link named by the entry alone. Start's
-  leads to the top of its page, a button as the brand's, which stands where none of the entries is open (`null`: the
-  administration is not the user's).
+  The brand (canvas "Roedy Hub", the header of startseite, konto-* and verwaltung-*): its plate – the logo, which is
+  decoration – with its name. With an address a link, otherwise a button, as Start's to the top of its page.
 -->
-{#snippet entry()}
-  {#if props.entry === 'account'}
-    <a class="brand desk" href={props.accountHref} onclick={plainClick(props.openAccount)}>
-      <span class="logo plate"><AppIcon app="account" fill /></span>
-      <span class="name">{t.account()}</span>
-    </a>
-  {:else if props.entry === 'admin' && props.adminHref}
-    <a class="brand desk" href={props.adminHref} onclick={plainClick(props.openAdmin)}>
-      <span class="logo plate"><AppIcon app="admin" fill /></span>
-      <span class="name">{t.admin()}</span>
+{#snippet brand(size: 'desk' | 'mobile')}
+  {#if props.brand.href}
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the app resolves its brand's address itself -->
+    <a class="brand {size}" href={props.brand.href} onclick={plainClick(props.brand.open)}>
+      {@render plate()}
     </a>
   {:else}
-    {@render home('desk')}
+    <button type="button" class="brand {size}" onclick={props.brand.open}>
+      {@render plate()}
+    </button>
   {/if}
 {/snippet}
 
-{#snippet home(size: 'desk' | 'mobile')}
-  {@const start = props.entry === undefined || props.entry === 'home'}
-  <button type="button" class="brand {size}" onclick={props.goHome}>
-    <span class="logo plate"><AppIcon app={start ? 'start' : 'hub'} fill /></span>
-    <span class="name">{start ? t.start() : props.appName}</span>
-  </button>
+{#snippet plate()}
+  <span class="logo plate"><AppIcon logo={props.brand.logo} fill /></span>
+  <span class="name">{props.brand.name}</span>
 {/snippet}
 
 {#if !props.isMobile}
@@ -157,7 +138,7 @@
           <Icon name="ti-menu-2" />
         </button>
       {/if}
-      {@render entry()}
+      {@render brand('desk')}
     </div>
 
     {#if props.search}<div class="middle">{@render props.search()}</div>{/if}
@@ -205,14 +186,8 @@
             {#if props.appsOpen}
               <AppsMenu
                 id={appsId}
+                entries={props.entries}
                 apps={props.apps}
-                current={props.entry === undefined ? 'home' : props.entry}
-                homeHref={props.homeHref ?? '/hub/start'}
-                goHome={props.goHome}
-                accountHref={props.accountHref}
-                openAccount={props.openAccount}
-                adminHref={props.adminHref}
-                openAdmin={props.openAdmin}
                 close={() => props.toggleApps?.()}
                 dismiss={() => {
                   // Focus first, as with Escape: it would fall to `body` with the menu.
@@ -251,7 +226,7 @@
   </header>
 {:else}
   <header class="mobile">
-    {@render home('mobile')}
+    {@render brand('mobile')}
     {#if props.tools}<span class="m-tools">{@render props.tools()}</span>{/if}
     <button
       type="button"
@@ -380,14 +355,14 @@
     border-radius: 13px;
   }
 
-  /* An entry's link: the header's ink, no underline (the page's links have both) */
+  /* The brand as a link: the header's ink, no underline (the page's links have both) */
   a.brand,
   a.brand:hover {
     color: inherit;
     text-decoration: none;
   }
 
-  /* The brand's or an entry's plate: its logo fills it (`AppIcon`), tilted as every plate */
+  /* The brand's plate: its logo fills it (`AppIcon`), tilted as every plate */
   .plate {
     transform: rotate(-4deg);
   }
