@@ -885,7 +885,7 @@ its own, the same for everyone (`APP_COLORS` of `@roedy/tokens`). `prefs` of
 | `region` | `DE`, `AT`, `CH`, `FR`, `IT`, `NL`, `ES`, `GB`, `US` or `null` | Country or region, e.g. for holidays; `null`: not set |
 | `time_zone` | IANA name | The chosen zone; while `time_zone_auto` the last one the hub's web app saw in the user's browser |
 | `time_zone_auto` | boolean | Follow the device: the browser uses its own zone |
-| `date_format` | `de` (25.10.2026), `dmy` (25/10/2026), `iso` (2026-10-25), `us` (10/25/2026) | Date in digits; only running text such as mails may spell `de` out with the month's name, the way its language writes it (October 25, 2026 in English, 25. Oktober 2026 in German), as the hub's mails do |
+| `date_format` | `de` (25.10.2026), `dmy` (25/10/2026), `iso` (2026-10-25), `us` (10/25/2026) | Date in digits, for lists and tables. Running text such as mails and notices spells the month out whatever the format, the way its language writes it (October 25, 2026 in English, 25. Oktober 2026 in German), as the hub's do |
 | `time_format` | `24h`, `12h` | Clock |
 | `week_start` | `monday`, `sunday`, `saturday` | First day of the week |
 | `number_format` | `1.234,56`, `1,234.56`, `1 234,56` (no-break space), `1’234.56` (U+2019) | Thousands and decimal separators |
