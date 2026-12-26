@@ -319,10 +319,7 @@ export class Prefs {
   #loadedZone: string | undefined;
   /** How often saving that report failed in a row, since the tab was last shown. */
   #zoneFailures = 0;
-  /**
-   * The time zone in `#pending`, or without one there in `#inflight`, is the device's, which `#load` reports, not one
-   * chosen here.
-   */
+  /** The time zone in `#pending`, or without one there in `#inflight`, is the device's (`#report`), not chosen here. */
   #zoneReported = false;
   /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
   #reverts = 0;
@@ -356,9 +353,14 @@ export class Prefs {
   async #load(run: number, signal?: AbortSignal): Promise<void> {
     const confirmed = this.#confirmed;
     const stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
-    // Replaced by a newer load or a sign-out, or a save was confirmed since this was sent and brought the whole state:
-    // this answer may be from before. Its version does not tell: a restored backup takes the server back to an older one.
-    if (run !== this.#loads || this.#confirmed !== confirmed) return;
+    // Replaced by a newer load or a sign-out.
+    if (run !== this.#loads) return;
+    // A save was confirmed since this was sent and brought the whole state: this answer may be from before. Its version
+    // does not tell: a restored backup takes the server back to an older one. What is to be reported goes by that state.
+    if (this.#confirmed !== confirmed) {
+      if (this.#reports) this.#report();
+      return;
+    }
     // The language and theme as of now: one chosen while the settings loaded counts, not the one before.
     const guestLang = this.values.lang;
     const guestMode = this.values.mode;
@@ -378,7 +380,12 @@ export class Prefs {
       const region = regionOfTag(browserTag());
       if (region && this.values.region === null) patch.region = region;
     }
-    // Automatic time zone: the device's, so that mails and the apps' backends use it too.
+    this.#report(patch);
+  }
+
+  /** The end of a load that reports: sends `patch` and, while it is automatic, the time zone. */
+  #report(patch: Partial<Settings> = {}): void {
+    // The device's, so that mails and the apps' backends use it too.
     const zone = deviceZone();
     if (zone !== this.#loadedZone) this.#zoneFailures = 0;
     this.#loadedZone = zone;
@@ -474,7 +481,7 @@ export class Prefs {
 
   /**
    * Changes settings; for signed-in accounts also on the server. A new region resets the formats to automatic.
-   * `reported` is for `#load`: a time zone among them is the device's.
+   * `reported` is for `#report`: a time zone among them is the device's.
    */
   set(change: Partial<Settings>, reported = false): void {
     const patch: Partial<Settings> =

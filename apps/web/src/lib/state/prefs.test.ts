@@ -857,6 +857,32 @@ describe('prefs', () => {
     expect(prefs.values).toMatchObject({ ...large, time_zone: 'America/New_York' });
   });
 
+  it.each([
+    ['reports the new time zone too', { font_size: 'large' }, [{ version: 2, settings: { time_zone: 'Asia/Tokyo' } }]],
+    ['reports none once another one is chosen', { time_zone_auto: false, time_zone: 'Europe/Athens' }, []],
+  ])('%s when a save meanwhile counts over the settings that load for it', async (_, change, reports) => {
+    let answer = (): void => {};
+    const { calls } = mockApi({
+      'GET settings': [
+        { body: stored() },
+        () =>
+          new Promise<{ body: unknown }>((resolve) => {
+            answer = () => resolve({ body: stored() });
+          }),
+      ],
+      'PUT settings': [{ body: stored(change, 2) }, { body: stored({ ...change, time_zone: 'Asia/Tokyo' }, 3) }],
+    });
+    await prefs.load();
+    moveTo('Asia/Tokyo');
+    await showTab();
+    expect(await prefs.save(change as Partial<Settings>)).toBe(true);
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'GET', 'PUT', ...reports.map(() => 'PUT')]);
+    expect(calls.slice(3).map((c) => c.body)).toEqual(reports);
+    expect(prefs.values).toMatchObject({ time_zone: 'Asia/Tokyo', ...change });
+  });
+
   it('asks for nothing for the next account when a sign-out came while it waited for a save', async () => {
     let answer = (): void => {};
     const { calls } = mockApi({
@@ -1424,6 +1450,36 @@ describe('settings that another tab saved', () => {
       ['PUT', { version: 3, settings: { time_zone: 'Europe/Berlin' } }],
     ]);
     expect(prefs.values.mode).toBe('dark');
+  });
+
+  it.each([
+    ['are followed by the time zone too when the tab is shown', true],
+    ['are only read when it is not', false],
+  ])('%s and a save here counts over what was read', async (_, shown) => {
+    const theirs = { ...dark, ...tokyo };
+    const read = later();
+    const { calls } = mockApi({
+      'GET settings': [{ body: stored() }, read.reply],
+      'PUT settings': [
+        { status: 409, body: { error: 'version_conflict', ...stored(theirs, 2) } },
+        { body: stored({ ...theirs, ...large }, 3) },
+        { body: stored({ ...dark, ...large }, 4) },
+      ],
+    });
+    await prefs.load();
+    const following = prefs.follow();
+    await rest();
+    expect(await prefs.save({ font_size: 'large' })).toBe(true);
+    if (shown) await showTab();
+    read.answer({ body: stored(theirs, 2) });
+    await following;
+    await prefs.settled();
+    expect(calls.slice(2).map((c) => [c.method, c.body])).toEqual([
+      ['PUT', { version: 1, settings: large }],
+      ['PUT', { version: 2, settings: large }],
+      ...(shown ? [['PUT', { version: 3, settings: { time_zone: 'Europe/Berlin' } }]] : []),
+    ]);
+    expect(prefs.values).toMatchObject({ ...theirs, ...large, ...(shown ? { time_zone: 'Europe/Berlin' } : {}) });
   });
 
   it('wait for a save that runs: its answer may be from before', async () => {
