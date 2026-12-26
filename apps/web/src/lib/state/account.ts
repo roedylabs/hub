@@ -1,7 +1,8 @@
 /**
  * Start and end of a session in the browser: load the account after sign-in
  * or accepting an invitation, sign out, and a password that the link from the
- * mail has reset (then the server has already ended all sessions).
+ * mail has reset (then the server has already ended all sessions). Also what
+ * the hub's open tabs tell each other: sign-in, sign-out and saved settings.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/account.ts`) without
  * the state of mail accounts; push registers this browser again after every
@@ -74,6 +75,13 @@ session.onEnd((next) => {
   // A different account: its settings as after sign-in.
   if (next) void loadSignedIn();
 });
+
+// Settings saved in one tab show in the others at once: each reads them again. Until a sign-in knows whose they are, it
+// names no account; `loadSession` announces it right after.
+prefs.onSaved(() => {
+  if (session.authed) session.announce();
+});
+session.onAnnounced(() => void prefs.follow());
 
 /**
  * Discards the account's state: toasts, settings, the apps, the notifications, the search and its recent searches, and

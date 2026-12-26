@@ -28,6 +28,10 @@
  * preferences (`#lib/shared-prefs.ts`) that the apps read, and to `@roedy/ui`
  * (`connectSettings`).
  *
+ * The hub's other open tabs take over what one of them saves: `onSaved()`
+ * tells of every change the server stored, and a tab that hears of one reads
+ * the settings again (`follow()`). `account.ts` connects the two.
+ *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/prefs.svelte.ts`) with
  * the hub's settings: Mail's own (list design, swipe gestures, external
  * content, start page, notifications) stay with Mail; without a choice the
@@ -297,9 +301,21 @@ export class Prefs {
   #generation = 0;
   /** Counts `load()` and `reset()`: only the newest load counts, the answer of an earlier one may be older. */
   #loads = 0;
-  /** The `save()`s that wait for the newest load. */
+  /** The `save()`s and the `follow()` that wait for the newest load. */
   #waiting: (() => void)[] = [];
-  /** The device's time zone when the settings last loaded: while the zone is automatic, `#load` reported it then. */
+  /**
+   * The load that runs or is about to also tells the server what this device knows: its time zone and, for a new
+   * account, language, theme and region (`#load`). One for another tab only reads (`follow`), unless this tab is shown
+   * meanwhile (`followZone`).
+   */
+  #reports = false;
+  /** A `follow()` waits for its turn: it reads for those that come meanwhile too. */
+  #following = false;
+  #saved: (() => void) | null = null;
+  /**
+   * The device's time zone when the settings last loaded, not only for another tab: while the zone is automatic, `#load`
+   * reported it then.
+   */
   #loadedZone: string | undefined;
   /** How often saving that report failed in a row, since the tab was last shown. */
   #zoneFailures = 0;
@@ -316,9 +332,14 @@ export class Prefs {
    * longer than its deadline for settings it can do without). A change made meanwhile counts and goes out afterwards.
    * Called again while one runs, the newest counts, also when it fails.
    */
-  async load(signal?: AbortSignal): Promise<void> {
+  load(signal?: AbortSignal): Promise<void> {
+    return this.#start(true, signal);
+  }
+
+  async #start(reports: boolean, signal?: AbortSignal): Promise<void> {
     const run = ++this.#loads;
     this.loading = true;
+    this.#reports = reports;
     try {
       await this.#load(run, signal);
     } finally {
@@ -345,6 +366,8 @@ export class Prefs {
     // and they still go out.
     this.#accept(stored);
     this.remote = true;
+    // Only read, for another tab (`follow`). What was changed here meanwhile went out by itself: `remote` was set.
+    if (!this.#reports) return;
     const patch: Partial<Settings> = {};
     // Not while a change is being saved: the region would reset a format in it.
     if (stored.version === 0 && !this.#inflight) {
@@ -379,18 +402,53 @@ export class Prefs {
     const generation = this.#generation;
     this.#zoneChecks++;
     await this.settled();
-    if (generation !== this.#generation || !this.remote || this.loading || !this.values.time_zone_auto) return;
+    if (generation !== this.#generation || !this.remote || !this.values.time_zone_auto) return;
     const zone = deviceZone();
+    const reported = zone === this.#loadedZone;
+    if (!zone || (reported && this.#zoneFailures > 1)) return;
+    // Settings on their way show what the hub has: the report follows them, also when they are read for another tab.
+    if (this.loading || this.#following) {
+      this.#reports = true;
+      return;
+    }
     // The last load reported it, and the hub has it. It may have another one all the same: saving it failed, one chosen
-    // here took its place and was not saved, or another device reported its own.
-    const known = zone === this.#loadedZone && (zone === this.#confirmed.time_zone || this.#zoneFailures > 1);
-    if (!zone || known) return;
+    // here took its place and was not saved, or another device or tab reported its own.
+    if (reported && zone === this.#confirmed.time_zone) return;
     await this.load().catch(() => {});
+  }
+
+  /**
+   * Another tab of this browser saved settings: reads them again, and only reads. If it reported the device's time zone
+   * too, that tab would hear of it in turn, and two tabs that see the device in different zones (a browser need not tell
+   * the older one of a move) would take turns without end. This one reports its own when it is shown (`followZone`), and
+   * then the other one only reads.
+   *
+   * What runs comes first. The answer to a save counts over this one's, although it may be from before the other tab's
+   * change; a load may be from before it too, and has reports of its own to make. Called again before its turn, one read
+   * is enough for all. If the settings do not load, nothing says so and what is there stays.
+   */
+  async follow(): Promise<void> {
+    if (this.#following) return;
+    const generation = this.#generation;
+    this.#following = true;
+    do {
+      if (this.loading) await new Promise<void>((go) => this.#waiting.push(go));
+      await this.settled();
+    } while (generation === this.#generation && (this.loading || this.#inflight));
+    if (generation !== this.#generation) return;
+    this.#following = false;
+    if (this.remote) await this.#start(this.#reports).catch(() => {});
+  }
+
+  /** Callback after every change the server stored, not after a load: the time to tell the other tabs (`follow`). */
+  onSaved(handler: () => void): void {
+    this.#saved = handler;
   }
 
   /** The newest load is over, or a sign-out ended it. */
   #endLoading(): void {
     this.loading = false;
+    this.#reports = false;
     for (const go of this.#waiting.splice(0)) go();
   }
 
@@ -408,6 +466,7 @@ export class Prefs {
     this.#confirmed = fresh();
     this.#pending = {};
     this.#zoneFailures = 0;
+    this.#following = false;
     this.#endLoading();
     // The pages without sign-in keep only what they use (colour scheme, language, font size, animations).
     trimSharedPrefs();
@@ -469,6 +528,7 @@ export class Prefs {
     const generation = this.#generation;
     const patch = this.#pending;
     const reported = 'time_zone' in patch && this.#zoneReported;
+    let saved = false;
     this.#inflight = patch;
     this.#pending = {};
     try {
@@ -496,6 +556,7 @@ export class Prefs {
         if (generation !== this.#generation) return;
         this.#accept(stored);
         this.error = null;
+        saved = true;
         break;
       }
     } catch (error) {
@@ -513,6 +574,8 @@ export class Prefs {
       this.#zoneChecks++;
       if (generation === this.#generation) this.#inflight = null;
     }
+    // Not before: an error in the handler would take back in this tab what the server has stored.
+    if (saved) this.#saved?.();
     if (generation === this.#generation && Object.keys(this.#pending).length > 0) await this.#flush();
   }
 
