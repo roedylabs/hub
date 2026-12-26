@@ -799,7 +799,7 @@ struct ExportReadyView<'a> {
     size: String,
     /// "October 31, 2026 at 14:57".
     until: String,
-    /// Account › Profile, where the download is.
+    /// Account › Profile at its card "Your data", where the download is.
     link: String,
 }
 
@@ -813,7 +813,7 @@ impl ExportReady<'_> {
             file: self.file,
             size: size(self.size, lang),
             until: ctx.date_at_time(self.expires_at),
-            link: ctx.link("/hub/account/profile"),
+            link: ctx.link("/hub/account/profile?show=data"),
         };
         let pair = export_ready::pair(lang, &f, &v)?;
         Ok(assemble("export_ready", self.to, subject, pair))

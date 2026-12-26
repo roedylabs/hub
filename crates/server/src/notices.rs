@@ -492,7 +492,7 @@ pub fn export_ready(
                 tf(lang, "notification.export_ready.text", &[("date", &until)]),
             )
         },
-        "/hub/account/profile",
+        "/hub/account/profile?show=data",
     )?;
     outbox.1.push(user_id.to_owned());
     outbox.0.push(Pending {
@@ -1027,14 +1027,17 @@ mod tests {
             "{mail}"
         );
         assert!(
-            mail.contains("https://hub.example.com/hub/account/profile"),
+            mail.contains("https://hub.example.com/hub/account/profile?show=data"),
             "{mail}"
         );
 
         let bell = crate::db::repo::notifications::list(&conn, &id, None, 5).unwrap();
         assert_eq!(bell.len(), 1);
         assert_eq!(bell[0].topic, "security");
-        assert_eq!(bell[0].link.as_deref(), Some("/hub/account/profile"));
+        assert_eq!(
+            bell[0].link.as_deref(),
+            Some("/hub/account/profile?show=data")
+        );
         let title: serde_json::Value = serde_json::from_str(&bell[0].title).unwrap();
         let body: serde_json::Value =
             serde_json::from_str(bell[0].body.as_deref().unwrap()).unwrap();
