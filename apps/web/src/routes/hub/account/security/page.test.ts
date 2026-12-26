@@ -134,7 +134,7 @@ describe('Security page', () => {
     await loaded(view);
   });
 
-  it('leaves the focus with "No connection" when the connection is lost as a form opens', async () => {
+  it('leaves the focus with "No connection" when the connection is lost as a form opens, which has it after', async () => {
     const view = renderPage();
     await loaded(view);
     const change = view.getByRole('button', { name: 'Change password' });
@@ -145,8 +145,11 @@ describe('Security page', () => {
     await vi.waitFor(() => expect(again).toHaveFocus());
     // The form would have taken it by now.
     await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(view.getByLabelText('New password')).toBeInTheDocument();
+    const field = view.getByLabelText('New password');
     expect(again).toHaveFocus();
+    // The button that opened the form went with it: the message cannot give the focus back.
+    lost.unmount();
+    await vi.waitFor(() => expect(field).toHaveFocus());
   });
 
   it('changes the password in its tile', async () => {

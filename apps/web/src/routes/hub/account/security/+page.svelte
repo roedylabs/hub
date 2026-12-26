@@ -203,10 +203,11 @@
     tablet: 'ti-device-tablet',
   };
 
-  /** Once it shows, unless something in front of the page took the focus meanwhile ("No connection"): it stays there. */
+  /** Once it shows, and once nothing in front of the page has the focus that came up meanwhile ("No connection"). */
   function focusSoon(id: string) {
     setTimeout(() => {
-      if (!document.activeElement?.closest('[aria-modal="true"]')) document.getElementById(id)?.focus();
+      if (document.activeElement?.closest('[aria-modal="true"]')) focusSoon(id);
+      else document.getElementById(id)?.focus();
     }, 40);
   }
 
