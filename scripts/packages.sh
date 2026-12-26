@@ -156,11 +156,12 @@ crates)
   for crate in "${crates[@]}"; do pkgs+=(-p "$crate"); done
   log=$(mktemp "${TMPDIR:-/tmp}/roedy-cargo-package.XXXXXX")
   trap 'rm -f "$log"' EXIT
-  cargo package --locked "${pkgs[@]}" 2>&1 | tee "$log"
-  # Expected: the contract's vector test reads docs/app-contract/vectors.json
-  # of the repository, so it stays out of the package.
+  # Colours off: CI sets CARGO_TERM_COLOR=always, and an escape code in front
+  # of "warning" would hide it from the check below.
+  cargo package --locked --color never "${pkgs[@]}" 2>&1 | tee "$log"
+  # Expected: `include` in Cargo.toml keeps the tests in tests/ out.
   # shellcheck disable=SC2016 # backticks of cargo's message
-  ! grep '^warning' "$log" | grep -vq '^warning: ignoring test `vectors` as `tests/vectors.rs` is not included' ||
+  ! grep '^warning' "$log" | grep -v '^warning: ignoring test `.*` as `tests/.*` is not included' ||
     die "cargo package warned"
   for crate in "${crates[@]}"; do
     file="${CARGO_TARGET_DIR:-target}/package/$crate-$version.crate"
