@@ -59,7 +59,7 @@ export class DataExport {
   #disposed = false;
   /** Counts the clicks that changed the copy: a read that began before one no longer counts. */
   #changes = 0;
-  /** The newest reload of the session's account while it is on its way (`#syncSession`). */
+  /** The newest reload of the session's account while the card waits for it (`#syncSession`). */
   #sync: object | null = null;
   /** The state has to be read (again) as soon as nothing is in the way anymore (`#blocked`). */
   #due = false;
@@ -187,12 +187,18 @@ export class DataExport {
 
   /**
    * Reloads the session's account: the page then shows another one's, or the layout the sign-in. Until then nothing is
-   * read, as it could be another account's copy. Only the newest reload counts, as for the session itself.
+   * read, as it could be another account's copy – but for no longer than a read may take. Only the wait ends, not the
+   * request: a late answer still counts for the session. Only the newest reload counts, as for the session itself.
    */
   async #syncSession(): Promise<void> {
     const sync = {};
     this.#sync = sync;
-    await session.refreshUser().catch(() => {});
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const tooLate = new Promise<void>((resolve) => {
+      limit = setTimeout(resolve, READ_TIMEOUT_MS);
+    });
+    await Promise.race([session.refreshUser().catch(() => {}), tooLate]);
+    clearTimeout(limit);
     if (this.#sync !== sync) return;
     this.#sync = null;
     if (this.#due) await this.read();

@@ -75,6 +75,7 @@ async function shown(copy: DataCopy | null, routes: Parameters<typeof mockApi>[0
 const sent = (calls: ReturnType<typeof mockApi>['calls']) => calls.map((c) => `${c.method} ${c.path}`);
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.mocked(downloadBlob).mockReset().mockReturnValue(true);
@@ -142,12 +143,13 @@ describe('reading the state of the copy', () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        (_url: string, init?: RequestInit) =>
-          new Promise((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
-          }),
-      ),
+      vi.fn((url: string, init?: RequestInit) => {
+        // Only the read stalls: anything else the app asks the hub meanwhile gets an answer.
+        if (!url.endsWith('/auth/me/export')) return Promise.resolve(new Response('{}'));
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+        });
+      }),
     );
     const exp = new DataExport(OWNER);
     const read = exp.read();
@@ -512,6 +514,21 @@ describe('when it fails', () => {
     expect(sent(calls)).toEqual([REMOVE, REMOVE, READ]);
     await done();
     expect(sent(calls)).toEqual([REMOVE, REMOVE, READ]);
+  });
+
+  it('waits for it no longer than a read may take: one that stalls must not hold the card', async () => {
+    const refresh = vi.spyOn(session, 'refreshUser').mockReturnValue(new Promise(() => {}));
+    const { exp, calls } = await shown(READY, { [REMOVE]: [OTHER_ACCOUNT], [READ]: [is(null)] });
+    vi.useFakeTimers();
+    await exp.remove();
+    await exp.read();
+    expect(refresh).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+    expect(sent(calls)).toEqual([REMOVE]);
+    // What was due follows.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent(calls)).toEqual([REMOVE, READ]);
+    expect(exp.copy).toBeNull();
   });
 
   it('takes the answer to a click meanwhile: the server gives it only to the account that the click names', async () => {
