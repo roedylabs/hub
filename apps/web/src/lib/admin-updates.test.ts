@@ -268,6 +268,29 @@ describe('"Check now"', () => {
     expect(calls.map((c) => c.method)).toEqual(['POST', 'GET']);
   });
 
+  it.each([
+    [
+      'how long to wait',
+      { status: 429, body: { error: 'rate_limited' } },
+      'Too many requests. Try again in 30 seconds.',
+    ],
+    ['that it is off', { status: 409, body: { error: 'updates_off' } }, 'The update check is switched off.'],
+    ['that it failed', unanswered, 'That didn’t work. Please try again.'],
+  ])('still says %s when the page does not load again either', async (_, answer, text) => {
+    const view = updatesView();
+    const { calls } = mockApi({
+      'POST admin/updates/check': [answer],
+      [ASKED]: [{ body: {} }],
+      'GET admin/updates': [failed],
+    });
+    const page = pageOf(view);
+    await page.check();
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    await settle();
+    expect(ui.toast).toMatchObject({ text, error: true });
+    expect([page.status, page.view]).toEqual(['ready', view]);
+  });
+
   it('leaves that to the return of a lost connection, and says so once', async () => {
     const { calls } = mockApi({ 'POST admin/updates/check': [unanswered] });
     await pageOf(updatesView()).check();

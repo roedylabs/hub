@@ -240,7 +240,8 @@ export class UpdatesPage {
   #seq = 0;
   #disposed = false;
 
-  async load(): Promise<void> {
+  /** `quiet`: says nothing when it fails, as `check()` has just said something. */
+  async load(quiet = false): Promise<void> {
     const seq = ++this.#seq;
     try {
       const view = await this.loading.run(queue(() => api<UpdatesView>('GET', 'admin/updates')));
@@ -253,7 +254,7 @@ export class UpdatesPage {
       if (this.status !== 'ready') {
         this.failure = loadFailText(error);
         this.status = 'failed';
-      } else ui.toasts.error(failText(error, m.up_load_failed()));
+      } else if (!quiet) ui.toasts.error(failText(error, m.up_load_failed()));
     }
   }
 
@@ -307,7 +308,7 @@ export class UpdatesPage {
       if (isApiError(error, 409, 'updates_off')) ui.toasts.error(m.up_err_off());
       else ui.toasts.error(isApiError(error, 429) ? loadFailText(error) : failText(error, m.error_act()));
       // The hub may have checked all the same, and only its answer got lost. A lost connection loads on its return.
-      if (!network.offline) void this.load();
+      if (!network.offline) void this.load(true);
     } finally {
       this.checking = false;
     }
