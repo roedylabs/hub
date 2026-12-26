@@ -1,5 +1,5 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/errors.test.ts`).
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ApiError, NetworkError } from './api.ts';
 import {
   ERRS,
@@ -16,6 +16,7 @@ import {
   type ErrorEnv,
   type ErrorPage,
 } from './errors.ts';
+import { network } from './state/network.svelte.ts';
 
 describe('errorCodeOf', () => {
   it('maps HTTP statuses to the error pages', () => {
@@ -133,22 +134,30 @@ describe('environment for bug reports', () => {
 
 describe('text of the error toast', () => {
   const answered = new ApiError(500, { error: 'internal' });
+  const unanswered = new NetworkError(new TypeError('Failed to fetch'));
+
+  afterEach(() => network.forget());
 
   it('counts as offline only without a server response, not for errors in the code', () => {
-    expect(isOffline(new NetworkError(new TypeError('Failed to fetch')))).toBe(true);
+    expect(isOffline(unanswered)).toBe(true);
     expect(isOffline(new TypeError('Cannot read properties of undefined'))).toBe(false);
     expect(isOffline(undefined)).toBe(false);
     expect(isOffline(answered)).toBe(false);
     expect(isOffline(new ApiError(401, { error: 'unauthorized' }))).toBe(false);
   });
 
-  it('names “No connection” without a connection, otherwise the text of the caller', () => {
+  it('names “No connection” only while the connection is lost, otherwise the text of the caller', () => {
     expect(failText(answered)).toBe('That didn’t work. Please try again.');
     expect(failText(answered, 'The list could not be refreshed.')).toBe('The list could not be refreshed.');
-    expect(failText(new NetworkError(new TypeError('Failed to fetch')))).toBe('No connection. Please try again.');
-    expect(failText(new NetworkError(new TypeError('Failed to fetch')), 'The list could not be refreshed.')).toBe(
-      'No connection. Please try again.',
-    );
+    // The hub is there, only this request got no answer.
+    expect(failText(unanswered)).toBe('That didn’t work. Please try again.');
+    expect(failText(unanswered, 'The list could not be refreshed.')).toBe('The list could not be refreshed.');
+
+    network.record(location.origin, false);
+    expect(failText(unanswered)).toBe('No connection. Please try again.');
+    expect(failText(unanswered, 'The list could not be refreshed.')).toBe('No connection. Please try again.');
+    // An answer from before the loss keeps its own text.
+    expect(failText(answered)).toBe('That didn’t work. Please try again.');
   });
 
   it('names the wait time after 429 on a "Couldn’t load …" card, otherwise like the toast', () => {
@@ -156,6 +165,8 @@ describe('text of the error toast', () => {
       'Too many requests. Try again in 30 seconds.',
     );
     expect(loadFailText(answered)).toBe('That didn’t work. Please try again.');
-    expect(loadFailText(new NetworkError(new TypeError('Failed to fetch')))).toBe('No connection. Please try again.');
+    expect(loadFailText(unanswered)).toBe('That didn’t work. Please try again.');
+    network.record(location.origin, false);
+    expect(loadFailText(unanswered)).toBe('No connection. Please try again.');
   });
 });

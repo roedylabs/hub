@@ -30,7 +30,10 @@ export class ApiError extends Error {
   }
 }
 
-/** No response from the server (offline, network, aborted): `fetch` rejected. */
+/**
+ * No response from the server to this request (offline, network, aborted): `fetch` rejected. Whether the connection is
+ * lost is for `network` to say, which knows it by then (`network.offline`).
+ */
 export class NetworkError extends Error {
   constructor(cause: unknown) {
     super('No connection', { cause });
@@ -77,27 +80,31 @@ export async function api<T>(method: Method, path: string, body?: unknown, optio
     ...(keepalive ? { keepalive: true } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
   };
-  const epoch = network.epoch;
-  let res: Response;
-  try {
-    res = await appFetch(url, init);
-  } catch (error) {
-    throw new NetworkError(error);
-  }
-  let text: string;
-  try {
-    text = await res.text();
-  } catch (error) {
-    // The body broke off after the headers (connection lost, `signal` expired): no answer either – also for the
-    // connection, which `appFetch` had already recorded as answered.
-    recordUnanswered(url, init, error, epoch);
-    throw new NetworkError(error);
-  }
+  const { res, body: text } = await answerTo(url, init, (res) => res.text());
   const data = parsed(text);
   if (!res.ok) {
     throw new ApiError(res.status, isRecord(data) ? data : {});
   }
   return data as T;
+}
+
+/** Sends a request and reads the whole answer; without one `NetworkError`. */
+async function answerTo<T>(
+  url: string,
+  init: RequestInit,
+  read: (res: Response) => Promise<T>,
+): Promise<{ res: Response; body: T }> {
+  const { epoch } = network;
+  let res: Response | undefined;
+  try {
+    res = await appFetch(url, init);
+    return { res, body: await read(res) };
+  } catch (error) {
+    // The body broke off after the headers (connection lost, `signal` expired): no answer either – also for the
+    // connection, which `appFetch` had already recorded as answered.
+    if (res) await recordUnanswered(url, init, error, epoch);
+    throw new NetworkError(error);
+  }
 }
 
 function parsed(text: string): unknown {
@@ -111,18 +118,13 @@ function parsed(text: string): unknown {
 
 /** Like `api`, but returns the body as a file (export of the audit log). */
 export async function apiBlob(method: Method, path: string): Promise<Blob> {
-  try {
-    const res = await appFetch(`${API_BASE}/${path}`, {
-      method,
-      headers: { 'X-Requested-With': 'fetch' },
-      credentials: 'same-origin',
-    });
-    if (res.ok) return await res.blob();
-    const data = parsed(await res.text());
-    throw new ApiError(res.status, isRecord(data) ? data : {});
-  } catch (error) {
-    throw error instanceof ApiError ? error : new NetworkError(error);
-  }
+  const init: RequestInit = { method, headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' };
+  const { res, body } = await answerTo<Blob | string>(`${API_BASE}/${path}`, init, (res) =>
+    res.ok ? res.blob() : res.text(),
+  );
+  if (typeof body !== 'string') return body;
+  const data = parsed(body);
+  throw new ApiError(res.status, isRecord(data) ? data : {});
 }
 
 /** Error response with this status and, if given, this error code. */

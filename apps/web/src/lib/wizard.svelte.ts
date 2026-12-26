@@ -16,7 +16,7 @@
  *
  * Design: the "Roedy Hub" design canvas, pages "Setup" and "Invitation".
  */
-import { ApiError, fieldsOf, type IconName, isApiError, NetworkError, retryAfter } from '@roedy/ui';
+import { ApiError, fieldsOf, type IconName, isApiError, network, NetworkError, retryAfter } from '@roedy/ui';
 import type { StepHead } from '#lib/auth-layout.ts';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
@@ -256,8 +256,8 @@ export abstract class WizardFlow {
   /** The last key; it belongs to `key.owner`. */
   key = $state<TotpKey | null>(null);
   /**
-   * The key's request: running (`loading`, for `keyOwner`), failed with an answer (`failed`) or without one
-   * (`offline`: asks again once the server answers); `idle` otherwise.
+   * The key's request: running (`loading`, for `keyOwner`), failed (`failed`) or lost with the connection (`offline`:
+   * asks again once the server answers); `idle` otherwise.
    */
   keyState = $state<'idle' | 'loading' | 'failed' | 'offline'>('idle');
   /** For what the running or last key request was made. */
@@ -481,9 +481,9 @@ export abstract class WizardFlow {
   }
 
   /**
-   * A new key. It arrives: focus as on entering the step. A server error: "Key not created" with "Try again"; no
-   * answer: "No connection", then the step asks again by itself (`online`). Answers after leaving the step are kept
-   * (a key) or dropped (an error: entering again asks again).
+   * A new key. It arrives: focus as on entering the step. A server error, or only this request got no answer: "Key not
+   * created" with "Try again"; the connection is lost: "No connection", then the step asks again by itself (`online`).
+   * Answers after leaving the step are kept (a key) or dropped (an error: entering again asks again).
    *
    * One request at a time: each one replaces the key the server keeps, and two at once could be stored in either
    * order. A request waits for the one before it and is not sent at all once a newer one is waiting; only the answer
@@ -504,15 +504,17 @@ export abstract class WizardFlow {
       if (this.step === 4) this.hooks.refocus?.(!normalizeName(this.app) ? 'app' : this.otpOff ? 'heading' : 'otp');
     } catch (error) {
       if (req !== this.keyReq) return;
-      this.keyState = error instanceof NetworkError ? 'offline' : 'failed';
+      this.keyState = error instanceof NetworkError && network.offline ? 'offline' : 'failed';
       if (this.step !== 4) return;
       await this.keyFailed(error);
     }
   }
 
-  /** The key's request failed with an answer or without one (on step 4). */
+  /** The key's request failed (on step 4): `rejected`, except that "No connection" stays away while the hub is there. */
   protected async keyFailed(error: unknown): Promise<void> {
-    await this.rejected(error, () => this.hooks.refocus?.('retry'));
+    const retry = () => this.hooks.refocus?.('retry');
+    if (error instanceof NetworkError && this.keyState === 'failed') retry();
+    else await this.rejected(error, retry);
   }
 
   /**

@@ -17,13 +17,12 @@
  * The list loads again when the tab becomes visible again (an app may have
  * come back online or access may have changed), quietly: a failure then
  * keeps the tiles and the hint. Only the latest request writes; nothing
- * after `dispose`. Without an answer at all (no connection) the page calls
- * `offline` – the page shows "No connection" over everything – instead of
- * the load card; "Try again" of the card keeps it and shows "Loading …" on
- * its button. What loaded is handed to the header's apps menu and the search
- * (`myApps`).
+ * after `dispose`. While the connection is lost it calls `offline` – the
+ * page shows "No connection" over everything – instead of the load card;
+ * "Try again" of the card keeps it and shows "Loading …" on its button. What
+ * loaded is handed to the header's apps menu and the search (`myApps`).
  */
-import { api, loadFailText, Loading, NetworkError } from '@roedy/ui';
+import { api, loadFailText, Loading, network, NetworkError } from '@roedy/ui';
 import { appName, shownEntries, type AdminApp, type HomeApp } from '#lib/apps.ts';
 import { normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -52,7 +51,7 @@ export class HomePage {
   #disposed = false;
   #offline: () => void;
 
-  /** `offline`: a request got no answer (no connection). */
+  /** `offline`: the apps did not load because the connection is lost. */
   constructor(hooks: { offline?: () => void } = {}) {
     this.#offline = hooks.offline ?? (() => {});
   }
@@ -80,7 +79,7 @@ export class HomePage {
       });
     } catch (error) {
       if (!latest()) return;
-      if (error instanceof NetworkError) {
+      if (error instanceof NetworkError && network.offline) {
         this.#offline();
         return;
       }
@@ -140,8 +139,7 @@ export class HomePage {
 
 /**
  * Whether the administration answers within `REASON_WAIT_MS` from now. Only the wait ends, not the request: a late
- * answer still counts, and a request that ran out of time would count as a lost connection, although the hub did
- * answer – "No connection" would stand over the administration next.
+ * answer still counts.
  */
 async function inTime(answer: Promise<boolean>): Promise<boolean> {
   let limit: ReturnType<typeof setTimeout> | undefined;

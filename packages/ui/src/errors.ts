@@ -21,6 +21,7 @@
 import { isApiError, NetworkError, retryAfter } from './api.ts';
 import type { IconName } from './icons.ts';
 import { texts } from './i18n.ts';
+import { network } from './state/network.svelte.ts';
 import { waitText } from './wait.ts';
 
 const t = texts({
@@ -258,20 +259,26 @@ export function gatewayErrorIn(
   return gatewayErrorOf(content);
 }
 
-/** Without a response from the server (offline, network): `api()` then throws `NetworkError`. */
+/**
+ * Without a response from the server to this request (offline, network): `api()` then throws `NetworkError`. The
+ * connection may be there all the same; whether it is lost is `network.offline`.
+ */
 export function isOffline(error: unknown): boolean {
   return error instanceof NetworkError;
 }
 
 /**
- * Text of the error toast: without a connection "No connection.", otherwise the text of the caller – "That didn’t
- * work. …" if it has none of its own.
+ * Text of the error toast: without a response because the connection is lost "No connection.", otherwise the text of
+ * the caller – "That didn’t work. …" if it has none of its own.
  */
 export function failText(error: unknown, text: string = t.act()): string {
-  return isOffline(error) ? t.offline() : text;
+  return isOffline(error) && network.offline ? t.offline() : text;
 }
 
-/** Text of a "Couldn’t load …" card: the wait time after 429, "No connection" without a response, otherwise "That didn’t work". */
+/**
+ * Text of a "Couldn’t load …" card: the wait time after 429, "No connection" while the connection is lost, otherwise
+ * "That didn’t work".
+ */
 export function loadFailText(error: unknown): string {
   return isApiError(error, 429) ? t.limit({ wait: waitText(retryAfter(error)) }) : failText(error);
 }

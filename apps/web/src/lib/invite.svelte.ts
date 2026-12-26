@@ -16,11 +16,12 @@
  * step 4 opens again, now without "Set up later".
  *
  * Besides the steps: loading (step 1 with placeholders), "Invitation not
- * loaded" (a server error; "Try again"), "Invitation expired" with "Request
- * a new invitation" (`POST …/request`) and "Request sent", "Invitation
- * invalid" (an unknown, accepted or withdrawn link: 404, also in the middle
- * of the flow). A request without an answer shows "No connection"
- * (`offline`) over the page it came from; everything entered stays.
+ * loaded" (a server error, or only this request got no answer; "Try again"),
+ * "Invitation expired" with "Request a new invitation" (`POST …/request`) and
+ * "Request sent", "Invitation invalid" (an unknown, accepted or withdrawn
+ * link: 404, also in the middle of the flow). A request without an answer
+ * shows "No connection" (`offline`) over the page it came from; everything
+ * entered stays.
  *
  * Session of this browser tab (`roedy.hub.invite.*`): the name and the
  * app's name typed for the invitation's address; passwords, the key and the
@@ -30,7 +31,7 @@
  * Design: the "Roedy Hub" design canvas, page "Invitation". Taken over from
  * Roedy Mail (`apps/web/src/lib/invite.svelte.ts`) in the setup's steps.
  */
-import { api, ApiError, failText, fieldsOf, isApiError, retryAfter } from '@roedy/ui';
+import { api, ApiError, failText, fieldsOf, isApiError, network, retryAfter } from '@roedy/ui';
 import { cardDate } from '#lib/datetime-input.ts';
 import { invitationHeads } from '#lib/invite-heads.ts';
 import { initials, nameError, normalizeName } from '#lib/name.ts';
@@ -143,7 +144,7 @@ export class InviteFlow extends WizardFlow {
   declare readonly hooks: InviteHooks;
   /** Requests of the page: a new link (or leaving) invalidates their answers. */
   private req = 0;
-  /** Loading the invitation got no answer: `online` asks again. */
+  /** The connection was lost while the invitation loaded: `online` asks again. */
   private lost = false;
 
   constructor(hooks: InviteHooks = {}) {
@@ -263,8 +264,8 @@ export class InviteFlow extends WizardFlow {
 
   /**
    * `GET invites/:token`. As "Try again" of "Invitation not loaded" the page stays with "Checking …" until the
-   * answer is there; failing again shakes it. No answer: "No connection" over the placeholders (or over "Invitation
-   * not loaded"); it loads again once the server answers.
+   * answer is there; failing again shakes it. Without a connection: "No connection" over the placeholders (or over
+   * "Invitation not loaded"); it loads again once the server answers.
    */
   async load(): Promise<void> {
     const req = ++this.req;
@@ -294,7 +295,7 @@ export class InviteFlow extends WizardFlow {
       if (req !== this.req) return;
       if (isApiError(error, 404)) {
         this.status = 'invalid';
-      } else if (this.offline(error)) {
+      } else if (network.offline && this.offline(error)) {
         this.lost = true;
       } else {
         this.status = 'failed';

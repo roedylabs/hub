@@ -3,7 +3,7 @@
 // (`#lib/setup.test.ts`); the screens in `src/routes/invite/[token]/page.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InviteFlow, SESSION_PREFIX, type InviteHooks, type InviteInfo } from '#lib/invite.svelte.ts';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { CODE_LOCK_S, MASKED_PW } from '#lib/wizard.svelte.ts';
 
@@ -181,6 +181,21 @@ describe('Loading', () => {
     // Back online later, there is nothing left to ask for.
     flow.online();
     expect(calls).toHaveLength(3);
+  });
+
+  it('shows "Invitation not loaded" when only this request gets no answer and the hub is there', async () => {
+    session.config = CONFIG;
+    const { calls } = mockApi({ [show]: [noAnswer, noAnswer, { body: INFO }], [ASKED]: [{ body: CONFIG }] });
+    const h = hooks();
+    const flow = new InviteFlow(h);
+    await flow.open(TOKEN);
+    expect([flow.status, flow.failedAgain]).toEqual(['failed', false]);
+    // Asked twice, then it waits for the button: an answer of the hub does not repeat it.
+    flow.online();
+    expect(calls).toHaveLength(2);
+    expect(h.offline).not.toHaveBeenCalled();
+    flow.retry();
+    await vi.waitFor(() => expect(flow.status).toBe('ready'));
   });
 
   it('shows "No connection" over "Invitation not loaded" when "Try again" gets no answer', async () => {

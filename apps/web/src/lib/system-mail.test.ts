@@ -380,6 +380,7 @@ describe('test connection', () => {
       'POST admin/system-mail/test': [
         { status: 500, body: { error: 'internal' } },
         { status: 429, body: { error: 'rate_limited', retry_after: 120 } },
+        () => Promise.reject(new TypeError('Failed to fetch')),
       ],
     });
     await p.test();

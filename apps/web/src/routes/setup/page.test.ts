@@ -772,16 +772,14 @@ describe('Step 4: authenticator app', () => {
 
   it('asks again for a key that got no answer once the server answers', async () => {
     sessionStorage.setItem('roedy.hub.setup.app', 'iPhone');
-    const routes = {
-      'POST setup/totp': [] as { body: unknown }[],
+    const view = await atPassword({
+      'POST setup/totp': [() => Promise.reject(new TypeError('Failed to fetch')), KEY],
       'GET public/config': [{ body: { setup_required: true } }],
-    };
-    const view = await atPassword(routes);
+    });
     await type(/^Password$/, 'Safe-enough1');
     await type('Confirm password', 'Safe-enough1');
     await next();
     expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
-    routes['POST setup/totp'].push(KEY);
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
     await vi.waitFor(() => expect(view.getByRole('img', { name: 'QR code for the authenticator app' })).toBeVisible());

@@ -22,10 +22,11 @@
  * automatic, `load()` reports the device's zone when it differs, so that the
  * hub's mails and the apps' backends use it; when the device changes its zone
  * while the app is open, or the hub still has another one, the settings load
- * again as soon as the tab is shown (`followZone()`). A new region resets the
- * four formats to "Automatic" (`null`), as the server does. Every change also
- * goes to the shared preferences (`#lib/shared-prefs.ts`) that the apps read,
- * and to `@roedy/ui` (`connectSettings`).
+ * again as soon as the tab is shown or the connection is back
+ * (`followZone()`). A new region resets the four formats to "Automatic"
+ * (`null`), as the server does. Every change also goes to the shared
+ * preferences (`#lib/shared-prefs.ts`) that the apps read, and to `@roedy/ui`
+ * (`connectSettings`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/prefs.svelte.ts`) with
  * the hub's settings: Mail's own (list design, swipe gestures, external
@@ -279,7 +280,7 @@ export class Prefs {
       this.#browserLang = browserLang();
     });
     globalThis.document?.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void this.followZone(true);
+      if (document.visibilityState === 'visible') void this.followZone();
     });
   }
 
@@ -357,26 +358,23 @@ export class Prefs {
   }
 
   /**
-   * The device may be in another time zone by now: called when the tab is shown again (`shown`) and when the connection
-   * is back. The times follow at once (`timeZone`). While the zone is automatic the settings load again, and `#load`
-   * reports the new one as at the start – not when "automatic" was switched off on another device meanwhile, which the
-   * fresh settings tell. What is being saved comes first: the report would wait behind it and could be out of date by
-   * then. If they do not load, nothing says so and the next call tries again. Returns whether this call had them load,
-   * also when that failed.
+   * The device may be in another time zone by now: called when the tab is shown again and when the connection is back.
+   * The times follow at once (`timeZone`). While the zone is automatic the settings load again, and `#load` reports the
+   * new one as at the start – not when "automatic" was switched off on another device meanwhile, which the fresh
+   * settings tell. What is being saved comes first: the report would wait behind it and could be out of date by then. If
+   * they do not load, nothing says so and the next call tries again.
    */
-  async followZone(shown = false): Promise<boolean> {
+  async followZone(): Promise<void> {
     const generation = this.#generation;
     this.#zoneChecks++;
     await this.settled();
-    if (generation !== this.#generation || !this.remote || this.loading || !this.values.time_zone_auto) return false;
+    if (generation !== this.#generation || !this.remote || this.loading || !this.values.time_zone_auto) return;
     const zone = deviceZone();
-    // The last load reported it. The hub may have another one all the same: saving it failed, one chosen here took its
-    // place and was not saved, or another device reported its own. Only the tab sees to that, not the connection: a
-    // report that gets no answer would bring the next return about itself, over and over.
-    const known = zone === this.#loadedZone && (!shown || zone === this.#confirmed.time_zone);
-    if (!zone || known) return false;
+    // The last load reported it, and the hub has it. It may have another one all the same: saving it failed, one chosen
+    // here took its place and was not saved, or another device reported its own.
+    const known = zone === this.#loadedZone && zone === this.#confirmed.time_zone;
+    if (!zone || known) return;
     await this.load().catch(() => {});
-    return true;
   }
 
   /** The newest load is over, or a sign-out ended it. */

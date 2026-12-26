@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, mount, unmount, type Snippet } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { forgetAccount, loadSession } from '#lib/state/account.ts';
@@ -51,8 +51,7 @@ afterEach(() => {
   inbox.reset();
   ui.reset();
   // What a test's requests showed about the connection does not carry over to the next.
-  network.epoch++;
-  network.reached = new Map();
+  network.forget();
   page.url = new URL('http://localhost/');
   page.status = 200;
   page.error = null;
@@ -1735,6 +1734,7 @@ describe('the account’s settings did not load', () => {
     const now = within(message).getByRole('button', { name: 'Try now' });
     await vi.waitFor(() => expect(now).toHaveFocus());
     expect(main.getByRole('alert')).toHaveTextContent(TITLE);
+    await vi.waitFor(() => expect(button).toHaveTextContent('Try again'));
     await fireEvent.click(now);
     await vi.waitFor(() => expect(main.getByRole('heading', pageHeading)).toHaveFocus());
     expect(view.queryByRole('alertdialog')).toBeNull();
@@ -1808,6 +1808,12 @@ describe('the account’s settings did not load', () => {
     expect(loads()).toBe(2);
   });
 
+  /** The connection is lost – a request without an answer, and the hub is silent too – and back with the next answer. */
+  async function lostAndBack() {
+    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
+    await api('GET', 'public/config');
+  }
+
   it('asks for loaded settings again after a lost connection only when the device has another time zone by now', async () => {
     const loaded = { body: { version: 1, settings: { lang: 'en', mode: 'dark', time_zone: 'Europe/Berlin' } } };
     const { sent, loads } = await at('/hub/start', [loaded, loaded], {
@@ -1817,10 +1823,6 @@ describe('the account’s settings did not load', () => {
       },
     });
     await started();
-    const lostAndBack = async () => {
-      await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
-      await api('GET', 'public/config');
-    };
     await lostAndBack();
     expect(loads()).toBe(1);
     moveTo('Asia/Tokyo');
@@ -1828,6 +1830,22 @@ describe('the account’s settings did not load', () => {
     await vi.waitFor(() => expect(sent('settings', 'PUT')).toHaveLength(1));
     expect(loads()).toBe(2);
     expect(sent('settings', 'PUT')[0]!.body).toEqual({ version: 1, settings: { time_zone: 'Asia/Tokyo' } });
+  });
+
+  it('loads them at once with each return of the connection, also with one right after the other', async () => {
+    const { main, loads } = await at('/hub/account/general', [FAILS, LOST, LOADS], {
+      more: {
+        'GET public/config': Array.from({ length: 3 }, () => ({ body: CONFIG })),
+        'GET auth/passkeys': [LOST, LOST],
+      },
+    });
+    await main.findByRole('button', tryAgain);
+    await lostAndBack();
+    expect(loads()).toBe(2);
+    await vi.waitFor(() => expect(network.offline).toBe(true));
+    await api('GET', 'public/config');
+    expect(loads()).toBe(3);
+    expect(await main.findByRole('heading', pageHeading)).toBeInTheDocument();
   });
 
   /** From here on time passes only as the test says. */
@@ -1861,140 +1879,71 @@ describe('the account’s settings did not load', () => {
     return { list, children, more: { 'GET users': every(answer) } };
   }
 
-  it('lets a page finish that loads again with the connection too when only the settings get no answer', async () => {
+  it('neither covers a page nor has it load again when only the settings get no answer', async () => {
     stopClock();
     const { list, children, more } = listPage();
-    const { loads } = await at('/hub/admin/users', every(LOST), { children, more });
-    await vi.advanceTimersByTimeAsync(4_000);
-    // At the start, and at once with the connection; then the next answer brings it back again.
-    expect({ list, loads: loads() }).toEqual({ list: { asked: 3, shown: 3 }, loads: 2 });
+    const { view, loads } = await at('/hub/admin/users', every(LOST), {
+      children,
+      more: { ...more, [ASKED]: every({ body: CONFIG }) },
+    });
+    await vi.advanceTimersByTimeAsync(20_000);
+    // The hub is there: they went out once more, and that was it.
+    expect({ list, loads: loads() }).toEqual({ list: { asked: 1, shown: 1 }, loads: 2 });
+    expect(view.queryByRole('alertdialog')).toBeNull();
   });
 
-  it('does so too when they are there and the device has another time zone by now', async () => {
+  it('has a page load again once when the connection returns and only the settings get no answer then', async () => {
     stopClock();
     const { list, children, more } = listPage();
     const { loads } = await at('/hub/admin/users', [LOADS, ...every(LOST)], {
       children,
-      more: { ...more, 'GET public/config': [{ body: CONFIG }, { body: CONFIG }], 'GET auth/passkeys': [LOST] },
+      more: {
+        ...more,
+        'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+        'GET auth/passkeys': [LOST],
+        // Silent at first, there again afterwards.
+        [ASKED]: [LOST, ...every({ body: CONFIG })],
+      },
     });
     await started();
     await vi.advanceTimersByTimeAsync(100);
     expect({ list, loads: loads() }).toEqual({ list: { asked: 1, shown: 1 }, loads: 1 });
     moveTo('Asia/Tokyo');
-    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
-    await api('GET', 'public/config');
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect({ list, loads: loads() }).toEqual({ list: { asked: 3, shown: 3 }, loads: 2 });
+    await lostAndBack();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect({ list, loads: loads() }).toEqual({ list: { asked: 2, shown: 2 }, loads: 3 });
   });
 
-  it.each<[string, (view: View) => unknown, number[]]>([
-    ['loads them once it is over', () => {}, [2, 3, 3]],
-    [
-      'not after "Try again", which does not wait',
-      (view) => fireEvent.click(view.getByRole('button', tryAgain)),
-      [3, 3, 3],
-    ],
-    [
-      'not without a connection by then, but with its return',
-      () => api('GET', 'auth/passkeys').catch(() => {}),
-      [2, 2, 3],
-    ],
-    ['not after a sign-out', () => forgetAccount(), [2, 2, 2]],
-    ['not once the layout is gone', (view) => view.unmount(), [2, 2, 2]],
-  ])('waits five seconds when the connection comes back again at once: %s', async (_, meanwhile, expected) => {
-    stopClock();
-    const { view, main, loads } = await at('/hub/account/general', [LOST, LOST, LOADS, LOADS], {
-      more: { 'GET public/config': every({ body: CONFIG }), 'GET auth/passkeys': [LOST, LOST] },
-    });
-    await main.findByRole('button', tryAgain);
-    const answered = async () => {
-      await api('GET', 'public/config');
-      await vi.advanceTimersByTimeAsync(0);
-      return loads();
-    };
-    // The first return has them load at once; they get no answer again, and the next answer is another return.
-    expect([await answered(), await answered()]).toEqual([2, 2]);
-    // A third one changes nothing.
-    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
-    expect(await answered()).toBe(2);
-    await vi.advanceTimersByTimeAsync(4_000);
-    await meanwhile(view);
-    const before = loads();
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect([before, loads(), await answered()]).toEqual(expected);
-  });
-
-  it('waits five seconds between two of the browser’s offline phases too', async () => {
-    stopClock();
-    const { view, main, loads } = await at('/hub/account/general', [FAILS, FAILS, LOADS], {
-      more: { 'GET public/config': every({ body: CONFIG }) },
-    });
-    await main.findByRole('button', tryAgain);
-    await browserOffline(view);
-    expect(loads()).toBe(2);
-    await browserOffline(view);
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(loads()).toBe(2);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(loads()).toBe(3);
-  });
-
-  it('repeats a report of the time zone without an answer with the tab, not with each return that it brings about', async () => {
+  it('repeats a report of the time zone without an answer once with each return of the connection, and with the tab', async () => {
     stopClock();
     const { sent, loads } = await at('/hub/account/general', every(LOADS), {
-      more: { 'PUT settings': every(LOST), 'GET public/config': every({ body: CONFIG }), 'GET auth/passkeys': [LOST] },
-    });
-    await started();
-    moveTo('Asia/Tokyo');
-    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
-    const returns = async () => {
-      for (let i = 0; i < 3; i++) {
-        await api('GET', 'public/config');
-        await vi.advanceTimersByTimeAsync(6_000);
-      }
-      return [loads(), sent('settings', 'PUT').length];
-    };
-    expect(await returns()).toEqual([2, 1]);
-    document.dispatchEvent(new Event('visibilitychange'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(await returns()).toEqual([3, 2]);
-  });
-
-  it('waits five seconds from the load, not from before a save that it let finish first', async () => {
-    stopClock();
-    const save = later();
-    const { loads } = await at('/hub/start', [LOADS, LOST, LOST], {
       more: {
-        'PUT settings': [save.reply],
+        'PUT settings': every(LOST),
         'GET public/config': every({ body: CONFIG }),
-        'GET auth/passkeys': [LOST],
+        'GET auth/passkeys': every(LOST),
+        // Silent when the connection is lost, there when only the report gets no answer.
+        [ASKED]: [LOST, { body: CONFIG }, LOST, { body: CONFIG }, { body: CONFIG }],
       },
     });
     await started();
-    prefs.set({ font_size: 'large' });
     moveTo('Asia/Tokyo');
-    await expect(api('GET', 'auth/passkeys')).rejects.toThrow();
-    await api('GET', 'public/config');
-    await vi.advanceTimersByTimeAsync(6_000);
-    expect(loads()).toBe(1);
-    save.answer({ body: { version: 2, settings: { lang: 'en', mode: 'dark', font_size: 'large' } } });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(loads()).toBe(2);
-    // They got no answer, and the next one is another return.
-    await api('GET', 'public/config');
-    await vi.advanceTimersByTimeAsync(4_900);
-    expect(loads()).toBe(2);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(loads()).toBe(3);
+    const reported = async (again: () => unknown) => {
+      await again();
+      await vi.advanceTimersByTimeAsync(20_000);
+      return [loads(), sent('settings', 'PUT').length];
+    };
+    expect(await reported(lostAndBack)).toEqual([2, 1]);
+    expect(await reported(lostAndBack)).toEqual([3, 2]);
+    expect(await reported(() => document.dispatchEvent(new Event('visibilitychange')))).toEqual([4, 3]);
   });
 
-  it.each<[string, Routes[string][number], () => void, number]>([
-    ['once more when only they got no answer', LOST, forgetAccount, 3],
-    ['not once more when the hub answered with an error', FAILS, forgetAccount, 2],
-    ['not twice when the frame, which knows the account, does it', LOST, () => prefs.reset(), 3],
-  ])('loads them after a sign-in: %s', async (_, answer, forget, expected) => {
+  it.each<[string, Routes[string], () => void, number]>([
+    ['once more when the connection was lost', [LOST], forgetAccount, 3],
+    ['not once more when the hub answered with an error', [FAILS], forgetAccount, 2],
+    ['not twice when the frame, which knows the account, does it', [LOST], () => prefs.reset(), 3],
+  ])('loads them after a sign-in: %s', async (_, answers, forget, expected) => {
     const next = later();
-    const { loads } = await at('/hub/account/general', [LOADS, answer, next.reply], {
+    const { loads } = await at('/hub/account/general', [LOADS, ...answers, next.reply], {
       more: { 'GET session': [{ body: SESSION }, { body: SESSION }] },
     });
     await started();
@@ -2005,6 +1954,17 @@ describe('the account’s settings did not load', () => {
     next.answer(LOADS);
     await vi.waitFor(() => expect(prefs.loading).toBe(false));
     expect(prefs.remote).toBe(expected === 3);
+  });
+
+  it('does not load them a third time after a sign-in when only they get no answer', async () => {
+    const { loads } = await at('/hub/account/general', [LOADS, ...every(LOST)], {
+      more: { 'GET session': [{ body: SESSION }, { body: SESSION }], [ASKED]: every({ body: CONFIG }) },
+    });
+    await started();
+    forgetAccount();
+    expect(await loadSession()).toBe('in');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(loads()).toBe(3);
   });
 
   it('leads to the sign-in again when the session has ended by the time they load once more after it', async () => {

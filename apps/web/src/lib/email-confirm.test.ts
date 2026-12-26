@@ -1,6 +1,6 @@
 // Taken over in part from Roedy Mail (`apps/web/src/lib/email-confirm.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import { EmailConfirmFlow } from '#lib/email-confirm.svelte.ts';
@@ -231,6 +231,23 @@ describe('without an answer', () => {
     await vi.waitFor(() => expect(flow.busy).toBe(false));
     expect([flow.phase, hooks.refused.mock.calls.length]).toEqual(['check-failed', 0]);
     flow.online();
+    await vi.waitFor(() => expect(flow.phase).toBe('ask'));
+  });
+
+  it('says that the check failed when only it gets no answer and the hub is there', async () => {
+    const { flow, hooks, calls } = await opened({
+      'POST auth/email/check': [lost, lost, { body: VALID }],
+      [ASKED]: [{ body: {} }, { body: {} }],
+    });
+    expect([flow.phase, flow.busy]).toEqual(['check-failed', false]);
+    flow.retry();
+    await vi.waitFor(() => expect(flow.busy).toBe(false));
+    expect([flow.phase, hooks.refused.mock.calls.length]).toEqual(['check-failed', 1]);
+    // It waits for the button: an answer of the hub does not repeat it.
+    flow.online();
+    expect(calls).toHaveLength(2);
+    expect(hooks.offline).not.toHaveBeenCalled();
+    flow.retry();
     await vi.waitFor(() => expect(flow.phase).toBe('ask'));
   });
 

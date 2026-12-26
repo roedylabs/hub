@@ -1,6 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/setup.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import {
   CODE_LOCK_S,
   MASKED_PW,
@@ -592,9 +592,29 @@ describe('Step 4: authenticator app', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('shows the failed key too when only its request gets no answer and the hub is there', async () => {
+    const offline = vi.fn();
+    const { calls } = mockApi({
+      'POST setup/totp': [
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        { body: { secret: SECRET, uri: URI } },
+      ],
+      [ASKED]: [{ body: {} }],
+    });
+    const { flow, h } = intoMfa({ ...hooks(), offline } as ReturnType<typeof hooks>);
+    await vi.waitFor(() => expect(flow.keyStatus).toBe('failed'));
+    expect(h.refocus).toHaveBeenLastCalledWith('retry');
+    // It waits for "Try again": an answer of the hub does not repeat it.
+    flow.online();
+    expect(calls).toHaveLength(1);
+    expect(offline).not.toHaveBeenCalled();
+    flow.retryKey();
+    await vi.waitFor(() => expect(flow.keyStatus).toBe('ready'));
+  });
+
   it('asks again by itself once the server answers after the key got no answer', async () => {
     const offline = vi.fn();
-    const { calls } = mockApi({ 'POST setup/totp': [] });
+    const { calls } = mockApi({ 'POST setup/totp': [() => Promise.reject(new TypeError('Failed to fetch'))] });
     const { flow } = intoMfa({ ...hooks(), offline } as ReturnType<typeof hooks>);
     await vi.waitFor(() => expect(offline).toHaveBeenCalledOnce());
     // Placeholders stay until the next attempt.

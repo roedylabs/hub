@@ -62,8 +62,7 @@ export class Aside<T> {
 
   /**
    * Loads it (again), `busy` until the answer; never rejects. Who waits for it goes on after `ASIDE_WAIT_MS` without
-   * one. Only the wait ends, not the request: a late answer still counts, and a request that ran out of time would
-   * count as a lost connection, although the hub did answer.
+   * one. Only the wait ends, not the request: a late answer still counts.
    *
    * `keep`: a request on its way with nothing to show yet – the first one, "Try again" – goes on instead of a new one
    * and is sent once more if it fails, however late that is.

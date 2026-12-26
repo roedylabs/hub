@@ -392,8 +392,6 @@ describe('prefs', () => {
       expect(prefs.error).toBeInstanceOf(Error);
       expect(prefs.values).toMatchObject({ ...kept, time_zone_auto: true, time_zone: 'Europe/Berlin' });
       const before = calls.length;
-      // The connection's return does not repeat it.
-      expect(await prefs.followZone()).toBe(false);
       await showTab();
       // The server has it now: the next time asks for nothing.
       await showTab();

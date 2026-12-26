@@ -6,8 +6,7 @@ import { network } from './state/network.svelte.ts';
 describe('api', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    network.epoch++;
-    network.reached = new Map();
+    network.forget();
   });
 
   it('reports missing responses as `NetworkError`, error responses as `ApiError`', async () => {
@@ -32,37 +31,54 @@ describe('api', () => {
     await expect(api('POST', 'auth/me/email/resend')).rejects.toBeInstanceOf(NetworkError);
   });
 
-  it('counts a body that breaks off as no answer for the connection, unless the caller cancelled it', async () => {
-    const breaking = () =>
-      new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }), { status: 200 });
+  const breaking = (status = 200) =>
+    new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }), { status });
+  /** `fetch` whose answers break off after the headers; what `network` asks the hub then gets this. */
+  function breakOff(status: number, question: () => Promise<Response>): void {
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => Promise.resolve(breaking())),
+      vi.fn((url: string) => (url.endsWith('/public/config') ? question() : Promise.resolve(breaking(status)))),
     );
-    await expect(api('GET', 'admin/updates')).rejects.toBeInstanceOf(NetworkError);
-    expect(network.offline).toBe(true);
+  }
+  const silent = () => Promise.reject(new TypeError('Failed to fetch'));
 
-    // A complete error response is an answer.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.resolve(new Response('{}', { status: 500 }))),
-    );
-    await expect(api('GET', 'admin/updates')).rejects.toBeInstanceOf(ApiError);
-    expect(network.offline).toBe(false);
+  it.each<[string, number, () => Promise<unknown>]>([
+    ['api', 200, () => api('GET', 'admin/updates')],
+    ['apiBlob', 200, () => apiBlob('POST', 'admin/audit/export')],
+    ['apiBlob', 500, () => apiBlob('POST', 'admin/audit/export')],
+  ])(
+    'counts a body that breaks off as no answer (`%s`, %i): lost only if the hub is silent too',
+    async (_, status, run) => {
+      breakOff(status, () => Promise.resolve(new Response('{}')));
+      await expect(run()).rejects.toBeInstanceOf(NetworkError);
+      expect(network.offline).toBe(false);
 
-    // Cancelled by the caller while the body came: says nothing about the connection.
+      breakOff(status, silent);
+      await expect(run()).rejects.toBeInstanceOf(NetworkError);
+      expect(network.offline).toBe(true);
+
+      // A complete error response is an answer.
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => Promise.resolve(new Response('{}', { status: 500 }))),
+      );
+      await expect(run()).rejects.toBeInstanceOf(ApiError);
+      expect(network.offline).toBe(false);
+    },
+  );
+
+  it('says nothing about the connection when the caller cancelled it while the body came', async () => {
     const controller = new AbortController();
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => {
-        controller.abort();
-        return Promise.resolve(breaking());
-      }),
-    );
+    const fetch = vi.fn(() => {
+      controller.abort();
+      return Promise.resolve(breaking());
+    });
+    vi.stubGlobal('fetch', fetch);
     await expect(api('GET', 'admin/updates', undefined, { signal: controller.signal })).rejects.toBeInstanceOf(
       NetworkError,
     );
     expect(network.offline).toBe(false);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('returns the body as a file with `apiBlob`', async () => {
