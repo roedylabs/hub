@@ -872,7 +872,9 @@ hub: appearance, language and region, and general behaviour. An app applies
 them and offers no settings of its own for these; its own settings (Mail's
 list design, say) stay in the app. Colour is not among them: every app has
 one of its own, the same for everyone, and sets it itself – `--acc` and, for
-what stands on it, `--accink` on its page, which the hub's frame follows
+what stands on it, `--accink`. Both belong on `:root`, where the design tokens
+mix the accent's other tones: with a colour set on `body`, say, these would
+stay in the default one. The hub's frame follows the app's colour
 ([§ 5.5](#55-the-hubs-frame)). The hub neither knows nor needs it: a new app
 in a new colour changes nothing here. `prefs` of `GET /api/v1/session`:
 
