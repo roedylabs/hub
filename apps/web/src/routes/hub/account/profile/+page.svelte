@@ -5,8 +5,14 @@
   as value tiles (display name, email address with its form and "Confirmation
   pending" – "Not confirmed" for a new address kept without a link, as no
   system mail is set up –, user ID), role and access, a summary of sign-in and
-  security and "Delete account". Desktop: two columns; phone: one stack in the
-  same order. Flow and values in `#lib/profile.svelte.ts`.
+  security, a copy of the account's data to download and "Delete account".
+  Desktop: two columns; phone: one stack in the same order. Flow and values in
+  `#lib/profile.svelte.ts`.
+
+  "Your data" goes its own way (`#lib/data-export.svelte.ts`): what fails there
+  shows on its card alone. While a copy is being prepared the card asks again
+  every few seconds, on the return to the tab and once the connection is back,
+  so that "Ready" comes by itself.
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -16,6 +22,9 @@
     AppIcon,
     AVATAR_DEFAULT,
     avatarColors,
+    byteText,
+    network,
+    pollVisible,
     SettingsButton,
     SettingsCard,
     SettingsCode,
@@ -31,7 +40,10 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { shownEntries } from '#lib/apps.ts';
+  import LoadingRow from '#lib/components/LoadingRow.svelte';
+  import { DataExport } from '#lib/data-export.svelte.ts';
   import { cardDate } from '#lib/datetime-input.ts';
+  import { intlLocale } from '#lib/locale.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { AVATAR_COLORS, ProfilePage, daysSince, type AvatarColor } from '#lib/profile.svelte.ts';
   import { myApps } from '#lib/state/my-apps.svelte.ts';
@@ -54,11 +66,22 @@
       setTimeout(() => document.getElementById('st-f-em')?.focus(), 40);
     });
   });
-  onDestroy(() => p.dispose());
+  /** The copy of the data, one instance per account: what still arrives for the one before does not show here. */
+  let dataExport = $state.raw<DataExport | null>(null);
+  onDestroy(() => {
+    p.dispose();
+    dataExport?.dispose();
+  });
   // Another tab signed in a different account: show its profile.
   $effect(() => {
     const id = session.user?.id;
-    untrack(() => p.follow(id));
+    untrack(() => {
+      p.follow(id);
+      if (!id || id === dataExport?.owner) return;
+      dataExport?.dispose();
+      dataExport = new DataExport(id);
+      void dataExport.read();
+    });
   });
 
   const isMobile = $derived(ui.isMobile);
@@ -103,6 +126,49 @@
       const change = document.getElementById('st-b-email');
       if (!change) text.tabIndex = -1;
       (change ?? text).focus();
+    });
+  });
+
+  // The copy of the data. "Ready" comes by asking again while it is being prepared; with the connection the card asks in
+  // any state, as a click without an answer may have arrived. Otherwise a copy only expires or is changed elsewhere:
+  // "Download" notices when it is gone, and the page reads the state each time it opens.
+  const EXPORT_POLL_MS = 3_000;
+  const dataCopy = $derived(dataExport?.copy);
+  const copyState = $derived(dataCopy?.state);
+  const copyFailed = $derived(!!dataExport?.failed);
+  $effect(() => {
+    if (copyState !== 'preparing') return;
+    return pollVisible(
+      window,
+      EXPORT_POLL_MS,
+      () => document.visibilityState === 'visible',
+      () => void dataExport?.read(),
+    );
+  });
+  onMount(() => network.onReturn(() => void dataExport?.read()));
+  /** Under "Download your data": what is in the copy, how it gets here, or the file. */
+  const exportDesc = $derived.by(() => {
+    if (!dataCopy) return m.prof_export_desc();
+    if (dataCopy.state === 'ready') {
+      const { file, size, expires_at } = dataCopy;
+      return m.prof_export_ready_text({ file, size: byteText(size, intlLocale()), date: cardDate(expires_at) });
+    }
+    return canMail ? m.prof_export_prep_text({ addr: me?.email ?? '' }) : m.prof_export_prep_no_mail();
+  });
+  // Each state has its own buttons, so the one with the focus goes with it, also when "Ready" comes by itself. Then the
+  // row's text takes the focus, never the new button: a second Enter would cancel the copy or delete it. The page stays
+  // where it is scrolled to.
+  $effect.pre(() => {
+    void [copyState, copyFailed];
+    const card = document.getElementById('st-g-data')?.closest('section');
+    if (!card?.contains(document.activeElement)) return;
+    void tick().then(() => {
+      const at = document.activeElement;
+      if (at && at !== document.body) return;
+      const text = document.getElementById('st-d-exp');
+      if (!text) return;
+      text.tabIndex = -1;
+      text.focus({ preventScroll: true });
     });
   });
 
@@ -227,6 +293,7 @@
       { key: 'me', col: 'L', card: details },
       { key: 'access', col: 'R', card: access },
       { key: 'sign', col: 'R', card: security },
+      { key: 'data', col: 'L', card: data },
       { key: 'del', col: 'L', card: del },
     ];
   });
@@ -691,14 +758,106 @@
                 </span>
               </span>
               <span class="stext" aria-hidden="true">
-                <span class="sval">{s.val}</span>
                 <span class="slbl">{s.label}</span>
+                <span class="sval">{s.val}</span>
               </span>
             </a>
           </li>
         {/each}
       </ul>
     </div>
+  </SettingsCard>
+{/snippet}
+
+{#snippet exportRetry()}
+  <SettingsButton
+    label={m.prof_retry()}
+    icon="ti-refresh"
+    busy={dataExport?.reading}
+    busyLabel={m.prof_retrying()}
+    {isMobile}
+    onclick={() => void dataExport?.read()}
+  />
+{/snippet}
+
+{#snippet data()}
+  {@const busy = dataExport?.busy ?? null}
+  <SettingsCard
+    id="data"
+    title={m.prof_data_title()}
+    desc={m.prof_data_desc({ app })}
+    tile={{ icon: 'ti-database', bg: 'var(--lavender)', fg: 'var(--lavender-ink)' }}
+    banner={copyFailed
+      ? {
+          tone: 'err',
+          icon: 'ti-cloud-off',
+          title: m.prof_export_load_failed(),
+          text: m.prof_load_failed_text(),
+          actions: exportRetry,
+          spaced: 'none',
+        }
+      : null}
+    {isMobile}
+  >
+    {#if dataCopy !== undefined}
+      <!-- Two buttons beside the text would leave it hardly any room: when the copy is ready they stand under it -->
+      <SettingsRow
+        id="exp"
+        first
+        label={m.prof_export()}
+        desc={exportDesc}
+        chips={copyState === 'preparing'
+          ? [{ label: m.prof_export_prep(), tone: 'acc', icon: 'ti-clock' }]
+          : copyState === 'ready'
+            ? [{ label: m.prof_export_ready(), tone: 'ok', icon: 'ti-circle-check' }]
+            : []}
+        tile={copyState === 'ready'
+          ? { icon: 'ti-file-text', bg: 'var(--acc)', fg: 'var(--accink)', rotate: -6 }
+          : { icon: copyState === 'preparing' ? 'ti-hourglass' : 'ti-download' }}
+        stack={copyState === 'ready' ? 'always' : true}
+        {isMobile}
+      >
+        {#snippet controls()}
+          {#if copyState === 'preparing'}
+            <SettingsButton
+              label={m.prof_cancel()}
+              tone="ghost"
+              busy={busy === 'remove'}
+              {isMobile}
+              onclick={() => void dataExport?.remove()}
+            />
+          {:else if copyState === 'ready'}
+            <SettingsButton
+              label={m.prof_export_delete()}
+              tone="ghost"
+              busy={busy === 'remove'}
+              disabled={busy === 'download'}
+              {isMobile}
+              onclick={() => void dataExport?.remove()}
+            />
+            <SettingsButton
+              label={m.sec_download()}
+              tone="primary"
+              icon="ti-download"
+              busy={busy === 'download'}
+              disabled={busy === 'remove'}
+              {isMobile}
+              onclick={() => void dataExport?.download()}
+            />
+          {:else}
+            <SettingsButton
+              label={m.prof_export_request()}
+              icon="ti-cloud-download"
+              busy={busy === 'request'}
+              {isMobile}
+              onclick={() => void dataExport?.request()}
+            />
+          {/if}
+        {/snippet}
+      </SettingsRow>
+    {:else if !copyFailed}
+      <LoadingRow id="exp-load" icon="ti-download" {isMobile} />
+    {/if}
   </SettingsCard>
 {/snippet}
 
@@ -1046,10 +1205,11 @@
     transition: transform 220ms;
   }
 
+  /* The value shows above its label, but the source has them in the order of the link's name ("label in name"). */
   .stext {
     min-width: 0;
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
     gap: 2px;
   }
 
