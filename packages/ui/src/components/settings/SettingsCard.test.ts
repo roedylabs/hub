@@ -1,8 +1,10 @@
-// A card without a head: the box alone, named by the page's heading (the users' list), and a banner on its own;
-// what stands under the box.
+// A card's tile: a symbol, a logo or an app's icon; a card without a head: the box alone, named by the page's heading
+// (the users' list), and a banner on its own; what stands under the box.
 import { render } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { AppLogo } from '../../logo.ts';
+import { TASKS } from '../../logos.test.data.ts';
 import { violations } from '../../testing/axe.ts';
 import SettingsCard from './SettingsCard.svelte';
 
@@ -10,6 +12,40 @@ const html = (markup: string) => createRawSnippet(() => ({ render: () => markup 
 
 afterEach(() => {
   document.body.innerHTML = '';
+});
+
+describe('SettingsCard tile', () => {
+  const symbol = { icon: 'ti-apps', bg: 'var(--rose)', fg: 'var(--rose-ink)' } as const;
+  const shown = (tile: (typeof symbol & { img?: string | null }) | { logo: AppLogo }) => {
+    const { container } = render(SettingsCard, { id: 'acc', title: 'Account', tile, isMobile: false });
+    return container.querySelector<HTMLElement>('.htile')!;
+  };
+
+  it('shows a symbol on the colour given', () => {
+    const tile = shown(symbol);
+    expect(tile.querySelector('.tabler-icon-apps')).not.toBeNull();
+    expect(tile.style.background).toBe('var(--rose)');
+    expect(tile.style.color).toBe('var(--rose-ink)');
+    expect(tile).not.toHaveClass('flat');
+  });
+
+  it('lets a logo fill it, flat and without a colour behind it', () => {
+    const tile = shown({ logo: TASKS });
+    expect(tile.querySelector('[data-app="tasks"]')).toHaveClass('framed');
+    expect(tile).toHaveClass('flat');
+    expect(tile.style.background).toBe('');
+  });
+
+  it('lets another app’s icon fill it the same way, and shows the symbol for an app without one', () => {
+    const tile = shown({ ...symbol, img: '/icon.svg' });
+    expect(tile.querySelector('img')).toHaveAttribute('src', '/icon.svg');
+    expect(tile).toHaveClass('flat');
+    expect(tile.style.background).toBe('');
+    expect(tile.querySelector('.tabler-icon-apps')).toBeNull();
+    const without = shown({ ...symbol, img: null });
+    expect(without.querySelector('.tabler-icon-apps')).not.toBeNull();
+    expect(without.style.background).toBe('var(--rose)');
+  });
 });
 
 describe('SettingsCard without a head', () => {

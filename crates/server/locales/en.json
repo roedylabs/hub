@@ -215,7 +215,7 @@
   "notification.topic.apps": "Apps",
   "notification.topic.apps.description": "When an app isn’t responding or is waiting for pairing",
   "notification.topic.security": "Security",
-  "notification.topic.security.description": "Sign-ins, password, second factor and email address",
+  "notification.topic.security.description": "Sign-ins, changes to your sign-in and email address, and copies of your data",
   "notification.topic.updates": "Updates",
   "notification.topic.updates.description": "When a new version of {app} is ready",
   "notification.topic.users": "Users",

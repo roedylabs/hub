@@ -11,10 +11,10 @@
   meanwhile shows at once and leaves what is being read in its place
   (`#lib/keep-place.ts`).
 
-  Loading: the list's skeleton; refused by the hub: the load card with "Try
-  again"; without a connection "No connection" covers the page and fetches the
-  list once the hub answers. Nothing there, or nothing unread: the empty card,
-  the latter with "Show all".
+  Loading: the list's skeleton; refused by the hub, or without an answer while
+  the hub is there: the load card with "Try again"; without a connection "No
+  connection" covers the page and fetches the list once the hub answers.
+  Nothing there, or nothing unread: the empty card, the latter with "Show all".
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -26,6 +26,7 @@
     type IconName,
     LoadCard,
     loadFailText,
+    network,
     NetworkError,
     radiogroup,
     Reconnect,
@@ -70,10 +71,14 @@
    */
   const items = $derived(newest(inbox.view, ALL));
   const failure = $derived(inbox.failure === past ? null : inbox.failure);
-  /** The hub's answer in place of the list. */
-  const refused = $derived(
-    items || !failure || failure.status === null ? null : new ApiError(failure.status, failure.body),
-  );
+  /** The hub is there, only the list got no answer. */
+  let alone = $state(false);
+  /** Why there is no list, on its card: the hub's answer, or that it is `alone` without one. */
+  const refused = $derived.by(() => {
+    if (items || !failure) return null;
+    if (failure.status !== null) return new ApiError(failure.status, failure.body);
+    return alone ? new NetworkError(null) : null;
+  });
 
   /** The account's time format for a row's day and time in full, from where the bell has it. */
   let format = $state(timeFormat());
@@ -131,9 +136,19 @@
     }
   }
   const net = new Reconnect({ probe, answered: () => void inbox.refresh() });
+  // The list without an answer: there is no connection only if the hub gives none at all. Until that is known, what
+  // showed before stays, also the card while its "Try again" runs.
   $effect(() => {
-    const lost = failure?.status === null;
-    untrack(() => (lost ? net.show() : net.close()));
+    const unanswered = failure?.status === null;
+    let over = false;
+    void untrack(async () => {
+      const there = !unanswered || (await network.failed('/api/v1/notifications'));
+      if (over) return;
+      alone = unanswered && there;
+      if (there) net.close();
+      else net.show();
+    });
+    return () => (over = true);
   });
   onDestroy(() => net.close());
 

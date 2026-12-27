@@ -1,19 +1,21 @@
-// Settings › Notifications without the page: the banner's counts and tone, the pause, the test email, the recent
-// notices, and the topics' channels (`NotificationSettings`).
+// Settings › Notifications without the page: the banner's counts and tone, the pause, the test email, what the page
+// loads (`NotificationsPage`), and the topics' channels (`NotificationSettings`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatTime, ui } from '@roedy/ui';
-import { NotificationSettings, type NotificationSource } from '#lib/notification-settings.svelte.ts';
+import { NotificationSettings, type Channel, type NotificationSource } from '#lib/notification-settings.svelte.ts';
 import {
   countsOf,
+  NotificationsPage,
   pauseEnd,
   pauseText,
   pausedUntil,
-  RecentNotices,
   TestEmail,
   tomorrowAt,
   toneOf,
 } from '#lib/notifications-page.svelte.ts';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { push } from '#lib/push.svelte.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { sourcesOf } from '#lib/test/notifications.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
@@ -22,12 +24,32 @@ import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 beforeEach(() => signIn('user'));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  push.reset();
   ui.reset();
   resetSignedIn();
 });
 
 const HOUR = 3_600_000;
+
+interface Reply {
+  status?: number;
+  body?: unknown;
+}
+
+/** An answer that comes when the test gives it. */
+function later() {
+  const { promise, resolve } = Promise.withResolvers<Reply>();
+  return { reply: () => promise, answer: resolve };
+}
+
+const FAILS: Reply = { status: 500, body: {} };
+/** A request without an answer. */
+const lost = () => Promise.reject(new TypeError('offline'));
+
+/** Gives what has been answered the time to arrive. */
+const arrived = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 /** Every topic that can be switched off is off. */
 function quiet(): NotificationSource[] {
@@ -120,82 +142,171 @@ describe('test email', () => {
     expect(ui.toast).toMatchObject({ text: 'Too many requests. Try again in 2 minutes.', error: true });
     expect(test.sent).toBe(false);
   });
+
+  it('tells nobody else who has signed in meanwhile', async () => {
+    const [sent, failed] = [later(), later()];
+    mockApi({ 'POST notifications/test-email': [sent.reply, failed.reply] });
+    for (const [answer, reply] of [
+      [sent.answer, { status: 204 }],
+      [failed.answer, FAILS],
+    ] as const) {
+      const sending = new TestEmail().send('alex@example.com');
+      session.current = { ...session.current!, id: `${session.current!.id}2` };
+      answer(reply);
+      await sending;
+      expect(ui.toast).toBeNull();
+    }
+  });
 });
 
-describe('recent notices', () => {
+describe('what the page loads', () => {
   const notice = (id: string, read = false) => ({
     id,
     title: `Notice ${id}`,
     created_at: '2026-10-26T11:00:00Z',
     read,
   });
+  /** The notices that show, the unread ones, and how the newest load ended. */
+  const shown = ({ recent }: NotificationsPage) => [
+    recent.last?.items.map((n) => n.id),
+    recent.last?.unread,
+    recent.status,
+  ];
 
-  it('keeps the newest four and the unread count; a failed load keeps them', async () => {
+  it('keeps the newest four notices and the unread count, also when a later load fails', async () => {
     mockApi({
       'GET notifications': [
         { body: { notifications: ['1', '2', '3', '4', '5'].map((id) => notice(id)), unread: 7 } },
-        { status: 500, body: {} },
+        FAILS,
       ],
     });
-    const recent = new RecentNotices();
-    await recent.load();
-    expect([recent.items.map((n) => n.id), recent.unread, recent.loaded]).toEqual([['1', '2', '3', '4'], 7, true]);
-    await recent.load();
-    expect(recent.items).toHaveLength(4);
+    const p = new NotificationsPage();
+    await p.recent.load();
+    expect(shown(p)).toEqual([['1', '2', '3', '4'], 7, 'ready']);
+    await p.recent.load();
+    expect(shown(p)).toEqual([['1', '2', '3', '4'], 7, 'failed']);
   });
 
   it('knows a list it could not read from one that is empty', async () => {
-    mockApi({ 'GET notifications': [{ status: 500, body: {} }, { body: { notifications: [] } }] });
-    const recent = new RecentNotices();
-    await recent.load();
-    expect([recent.loaded, recent.failed]).toEqual([false, true]);
-    await recent.load();
-    expect([recent.loaded, recent.failed, recent.items]).toEqual([true, false, []]);
+    mockApi({ 'GET notifications': [FAILS, { body: {} }, { body: { notifications: [] } }] });
+    const p = new NotificationsPage();
+    await p.recent.load();
+    expect(shown(p)).toEqual([undefined, undefined, 'failed']);
+    // Nor is an answer without a list an empty one.
+    await p.recent.load();
+    expect(shown(p)).toEqual([undefined, undefined, 'failed']);
+    await p.recent.load();
+    expect(shown(p)).toEqual([[], 0, 'ready']);
   });
 
   it('applies only the latest of two loads', async () => {
-    let answer: (a: { body: unknown }) => void = () => {};
-    mockApi({
-      'GET notifications': [
-        () => new Promise((resolve) => (answer = resolve)),
-        { body: { notifications: [notice('new', true)] } },
-      ],
+    const older = later();
+    mockApi({ 'GET notifications': [older.reply, { body: { notifications: [notice('new', true)] } }] });
+    const p = new NotificationsPage();
+    const first = p.recent.load();
+    await p.recent.load();
+    older.answer({ body: { notifications: [notice('old')] } });
+    await first;
+    await arrived();
+    expect(shown(p)).toEqual([['new'], 0, 'ready']);
+  });
+
+  it('loads what is missing once the connection is back, and nothing that is there', async () => {
+    const { calls } = mockApi({
+      'GET notifications/settings': [FAILS, { body: { sources: sourcesOf() } }],
+      'GET notifications': [FAILS, { body: { notifications: [notice('1')] } }],
+      'GET push/subscriptions': [FAILS, { body: { subscriptions: [{}, {}] } }],
     });
-    const recent = new RecentNotices();
-    const older = recent.load();
-    await recent.load();
-    answer({ body: { notifications: [notice('old')] } });
-    await older;
-    expect([recent.items.map((n) => n.id), recent.unread]).toEqual([['new'], 0]);
+    const p = new NotificationsPage();
+    p.start();
+    await vi.waitFor(() =>
+      expect([p.topics.status, p.recent.status, p.devices.status]).toEqual(['failed', 'failed', 'failed']),
+    );
+    expect(p.devices.value).toBeNull();
+    p.reload();
+    await vi.waitFor(() => expect([p.topics.status, p.recent.status, p.devices.value]).toEqual(['ready', 'ready', 2]));
+    p.reload();
+    expect(calls).toHaveLength(6);
+  });
+
+  it('registers this browser for push again if that failed without a connection', () => {
+    mockApi({});
+    const resume = vi.spyOn(push, 'resume').mockResolvedValue();
+    const p = new NotificationsPage();
+    p.start();
+    expect(resume.mock.calls).toEqual([[session.user!.id]]);
+    // Not allowed, or not known yet.
+    p.reload();
+    push.permission = 'granted';
+    // Being turned on or off right now: that reports itself.
+    push.busy = true;
+    p.reload();
+    push.busy = false;
+    // It is registered.
+    push.current = { id: 'me', endpoint: '', device: '', created_at: '', expires_at: null, current: true };
+    p.reload();
+    expect(resume).toHaveBeenCalledTimes(1);
+    push.current = null;
+    p.reload();
+    expect(resume).toHaveBeenCalledTimes(2);
+    push.permission = 'default';
   });
 });
 
 describe('topics', () => {
-  it('shows the failure of the first load and loads again', async () => {
-    mockApi({
-      'GET notifications/settings': [{ status: 500, body: {} }, { body: { sources: sourcesOf() } }],
+  /** The calendar's topics by their place in `sourcesOf`. */
+  const [INVITATIONS, REMINDERS] = [0, 1];
+  const channels = (p: NotificationSettings, topic: number) => p.sources[1]!.topics[topic]!.channels;
+  const flip = (p: NotificationSettings, topic: number, channel: Channel) =>
+    p.toggle('calendar', p.sources[1]!.topics[topic]!, channel);
+  /** `GET` or `PUT notifications/settings` with these answers; `sent` counts the calls of a method. */
+  function settings(
+    get: (Reply | (() => Promise<Reply>))[],
+    put: (Reply | (() => Promise<Reply>))[] = [],
+    there = true,
+  ) {
+    const { calls } = mockApi({
+      'GET notifications/settings': get,
+      'PUT notifications/settings': put,
+      ...(there ? { [ASKED]: [{ body: {} }] } : {}),
     });
+    return { calls, sent: (method: string) => calls.filter((c) => c.method === method).length };
+  }
+  const has = (sources: NotificationSource[]): Reply => ({ body: { sources } });
+  async function loaded() {
     const p = new NotificationSettings();
     await p.load();
+    return p;
+  }
+
+  it('keeps the failure of the first load until "Try again" brings the settings', async () => {
+    const second = later();
+    const { sent } = settings([FAILS, second.reply]);
+    const p = await loaded();
     expect([p.status, p.failure]).toEqual(['failed', 'That didn’t work. Please try again.']);
-    p.retry();
-    expect(p.status).toBe('loading');
-    await vi.waitFor(() => expect(p.status).toBe('ready'));
+    const again = p.retry();
+    // A second click does nothing.
+    await p.retry();
+    expect([p.status, p.retrying, sent('GET')]).toEqual(['failed', true, 2]);
+    second.answer(has(sourcesOf()));
+    await again;
+    expect([p.status, p.retrying]).toEqual(['ready', false]);
+  });
+
+  it('asks for the account again when the session has ended', async () => {
+    settings([{ status: 401, body: { error: 'unauthorized' } }]);
+    const refresh = vi.spyOn(session, 'refreshUser').mockResolvedValue();
+    await loaded();
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('switches a channel at once and leaves locked ones alone', async () => {
-    const { calls } = mockApi({
-      'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
-      'PUT notifications/settings': [{ body: { sources: sourcesOf() } }],
-    });
-    const p = new NotificationSettings();
-    await p.load();
-    const security = p.sources[0]!.topics[0]!;
-    const reminders = p.sources[1]!.topics[1]!;
-    void p.toggle(null, security, 'email');
-    void p.toggle('calendar', reminders, 'push');
-    expect(reminders.channels).toEqual(['app', 'email', 'push']);
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    const { calls, sent } = settings([has(sourcesOf())], [has(sourcesOf())]);
+    const p = await loaded();
+    void p.toggle(null, p.sources[0]!.topics[0]!, 'email');
+    void flip(p, REMINDERS, 'push');
+    expect(channels(p, REMINDERS)).toEqual(['app', 'email', 'push']);
+    await vi.waitFor(() => expect(sent('PUT')).toBe(1));
     expect(calls.at(-1)?.body).toEqual({
       app: 'calendar',
       topic: 'reminders',
@@ -205,34 +316,27 @@ describe('topics', () => {
   });
 
   it('"Recommended settings" sends only the topics off their defaults', async () => {
-    let first: (reply: { body: unknown }) => void = () => {};
-    // The last answer names a topic as only the server can: the page must show that one.
+    const [first, second] = [later(), later()];
+    const { calls, sent } = settings([has(quiet())], [first.reply, second.reply]);
+    const p = await loaded();
+    const all = () => p.sources.flatMap((s) => s.topics.map((t) => t.channels));
+    const done = p.recommend();
+    const recommended = [['app', 'email'], ['app'], ['app', 'email']];
+    expect(all()).toEqual(recommended);
+    expect(p.recommending).toBe(true);
+    await vi.waitFor(() => expect(sent('PUT')).toBe(1));
+    // The first answer is from before the second change, which shows all the same.
+    const half = quiet();
+    half[1]!.topics[INVITATIONS]!.channels = ['app'];
+    first.answer(has(half));
+    await vi.waitFor(() => expect(sent('PUT')).toBe(2));
+    expect(all()).toEqual(recommended);
+    // The last answer names a topic as only the server can: the page shows that one.
     const last = sourcesOf();
     last[0]!.topics[0]!.name = 'Security (server)';
-    let second: (reply: { body: unknown }) => void = () => {};
-    const { calls } = mockApi({
-      'GET notifications/settings': [{ body: { sources: quiet() } }],
-      'PUT notifications/settings': [
-        () => new Promise((resolve) => (first = resolve)),
-        () => new Promise((resolve) => (second = resolve)),
-      ],
-    });
-    const p = new NotificationSettings();
-    await p.load();
-    const done = p.recommend();
-    expect(p.sources.flatMap((s) => s.topics.map((t) => t.channels))).toEqual([
-      ['app', 'email'],
-      ['app'],
-      ['app', 'email'],
-    ]);
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
-    // The first answer (older) does not replace what shows; only the last one does.
-    const optimistic = p.sources.flatMap((s) => s.topics.map((t) => t.channels));
-    first({ body: { sources: quiet() } });
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
-    expect(p.sources.flatMap((s) => s.topics.map((t) => t.channels))).toEqual(optimistic);
-    second({ body: { sources: last } });
+    second.answer(has(last));
     expect(await done).toBe(true);
+    expect(p.recommending).toBe(false);
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
       { app: 'calendar', topic: 'invitations', channels: null, session: '01SESSION' },
       { app: 'calendar', topic: 'reminders', channels: null, session: '01SESSION' },
@@ -241,106 +345,141 @@ describe('topics', () => {
     expect(countsOf(p.sources, true).on).toBe(3);
   });
 
-  it('after a failed change, toasts and loads again once the queued changes are through', async () => {
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    const { calls } = mockApi({
-      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf(false) } }],
-      'PUT notifications/settings': [
-        { status: 500, body: {} },
-        async () => {
-          await gate;
-          return { body: { sources: sourcesOf(false) } };
-        },
-      ],
-    });
-    const p = new NotificationSettings();
-    await p.load();
-    void p.toggle('calendar', p.sources[1]!.topics[1]!, 'app');
-    void p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
-    expect(ui.toast).toMatchObject({ text: 'Couldn’t save the change', error: true });
-    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(1);
-    release();
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2));
-    await vi.waitFor(() => expect(p.sources[1]!.topics[0]!.channels).toEqual([]));
-  });
-
-  it('shows the confirmed channels again when a failed change cannot be read back', async () => {
-    mockApi({
-      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { status: 500, body: {} }],
-      'PUT notifications/settings': [{ status: 500, body: {} }],
-    });
-    const p = new NotificationSettings();
-    await p.load();
-    const before = p.sources[1]!.topics[0]!.channels;
-    const saved = await p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
-    expect(saved).toBe(false);
-    await vi.waitFor(() => expect(p.sources[1]!.topics[0]!.channels).toEqual(before));
-  });
-
-  it('keeps a newer change when a failed one cannot be read back', async () => {
-    let reload: (reply: { status: number; body: unknown }) => void = () => {};
-    const { calls } = mockApi({
-      'GET notifications/settings': [
-        { body: { sources: sourcesOf() } },
-        () => new Promise((resolve) => (reload = resolve)),
-      ],
-      'PUT notifications/settings': [{ status: 500, body: {} }, () => new Promise(() => {})],
-    });
-    const p = new NotificationSettings();
-    await p.load();
-    const failed = p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2));
-    // While the failed change is read back, another one comes (its answer still on its way).
-    void p.toggle('calendar', p.sources[1]!.topics[1]!, 'push');
-    reload({ status: 500, body: {} });
+  it('takes a failed change back at once, not the one after it, whose answer has everything', async () => {
+    const second = later();
+    const { sent } = settings([has(sourcesOf())], [FAILS, second.reply]);
+    const p = await loaded();
+    const failed = flip(p, REMINDERS, 'app');
+    const saved = flip(p, INVITATIONS, 'app');
+    expect([channels(p, INVITATIONS), channels(p, REMINDERS)]).toEqual([[], ['email']]);
     expect(await failed).toBe(false);
-    expect(p.sources[1]!.topics[1]!.channels).toContain('push');
+    expect(ui.toast).toMatchObject({ text: m.error_pref(), error: true });
+    expect([channels(p, INVITATIONS), channels(p, REMINDERS)]).toEqual([[], ['app', 'email']]);
+    second.answer(has(sourcesOf(false)));
+    expect(await saved).toBe(true);
+    expect([channels(p, INVITATIONS), channels(p, REMINDERS)]).toEqual([[], ['app', 'email']]);
+    expect(sent('GET')).toBe(1);
+  });
+
+  it('shows a change whose answer got lost as soon as it is read back', async () => {
+    const { sent } = settings([has(sourcesOf()), has(sourcesOf(false))], [lost]);
+    const p = await loaded();
+    expect(await flip(p, INVITATIONS, 'app')).toBe(false);
+    expect(ui.toast?.error).toBe(true);
+    expect(channels(p, INVITATIONS)).toEqual(['app']);
+    await vi.waitFor(() => expect(channels(p, INVITATIONS)).toEqual([]));
+    expect(sent('GET')).toBe(2);
+  });
+
+  it('reads what could not be read back once the connection is back, then nothing more', async () => {
+    const { sent } = settings([has(sourcesOf()), lost, has(sourcesOf(false))], [lost], false);
+    const p = await loaded();
+    expect(await flip(p, INVITATIONS, 'app')).toBe(false);
+    await vi.waitFor(() => expect(sent('GET')).toBe(2));
+    await arrived();
+    expect([p.status, channels(p, INVITATIONS)]).toEqual(['ready', ['app']]);
+    p.reload();
+    await vi.waitFor(() => expect(channels(p, INVITATIONS)).toEqual([]));
+    p.reload();
+    expect(sent('GET')).toBe(3);
+  });
+
+  it('goes on with the next change while a failed one is still being read back, and keeps its answer', async () => {
+    const back = later();
+    const { sent } = settings([has(sourcesOf()), back.reply], [FAILS, has(sourcesOf(false))]);
+    const p = await loaded();
+    expect(await flip(p, REMINDERS, 'push')).toBe(false);
+    expect(sent('GET')).toBe(2);
+    expect(await flip(p, INVITATIONS, 'app')).toBe(true);
+    // What is read back now began before that change.
+    back.answer(has(sourcesOf()));
+    await arrived();
+    expect(channels(p, INVITATIONS)).toEqual([]);
+  });
+
+  it('shows what is read while a change is on its way, with the change over it', async () => {
+    const [back, second] = [later(), later()];
+    settings([has(sourcesOf()), back.reply], [FAILS, second.reply]);
+    const p = await loaded();
+    await flip(p, REMINDERS, 'push');
+    const changing = flip(p, REMINDERS, 'push');
+    // Another tab has turned the invitations off.
+    back.answer(has(sourcesOf(false)));
+    await vi.waitFor(() => expect(channels(p, INVITATIONS)).toEqual([]));
+    expect(channels(p, REMINDERS)).toEqual(['app', 'email', 'push']);
+    second.answer(FAILS);
+    expect(await changing).toBe(false);
+    expect([channels(p, INVITATIONS), channels(p, REMINDERS)]).toEqual([[], ['app', 'email']]);
+  });
+
+  it('does not drop a load for the connection that returns meanwhile, but repeats it once if it fails', async () => {
+    const [first, second] = [later(), later()];
+    const { sent } = settings([first.reply, second.reply]);
+    const p = new NotificationSettings();
+    const loading = p.load();
+    p.reload();
+    expect(sent('GET')).toBe(1);
+    first.answer(FAILS);
+    await vi.waitFor(() => expect(sent('GET')).toBe(2));
+    expect(p.status).toBe('loading');
+    second.answer(FAILS);
+    await loading;
+    expect([p.status, sent('GET')]).toEqual(['failed', 2]);
   });
 
   it('sends nothing for an account that signed out or was replaced meanwhile', async () => {
-    let first: (reply: { body: unknown }) => void = () => {};
-    const { calls } = mockApi({
-      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
-      'PUT notifications/settings': [() => new Promise((resolve) => (first = resolve))],
-    });
-    const p = new NotificationSettings();
-    await p.load();
-    void p.toggle('calendar', p.sources[1]!.topics[1]!, 'push');
-    const waiting = p.toggle('calendar', p.sources[1]!.topics[0]!, 'app');
-    await vi.waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    const first = later();
+    const { sent } = settings([has(sourcesOf()), has(sourcesOf())], [first.reply]);
+    const p = await loaded();
+    const sending = flip(p, REMINDERS, 'push');
+    const waiting = flip(p, INVITATIONS, 'app');
+    await vi.waitFor(() => expect(sent('PUT')).toBe(1));
     // The same account signs in again (a new session) before the queue drains – or another one: the session differs.
     session.current = { ...session.current!, id: '01JNEWSESSION' };
-    first({ body: { sources: sourcesOf() } });
+    first.answer(has(sourcesOf()));
+    // Whoever is signed in now did not save anything.
+    expect(await sending).toBe(false);
     expect(await waiting).toBe(false);
-    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
     // The change not sent does not stay on screen: the settings are read again, without a toast.
-    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2);
-    expect(p.sources[1]!.topics[0]!.channels).toEqual(sourcesOf()[1]!.topics[0]!.channels);
+    expect([sent('PUT'), sent('GET')]).toEqual([1, 2]);
+    expect(channels(p, INVITATIONS)).toEqual(['app']);
     expect(ui.toast).toBeNull();
   });
 
   it('reads the settings again, without a toast, when the server refuses a change for another session', async () => {
-    const { calls } = mockApi({
-      'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: sourcesOf() } }],
-      'PUT notifications/settings': [{ status: 409, body: { error: 'session_mismatch' } }],
-    });
-    const p = new NotificationSettings();
-    await p.load();
-    expect(await p.toggle('calendar', p.sources[1]!.topics[1]!, 'push')).toBe(false);
+    const { sent } = settings(
+      [has(sourcesOf()), has(sourcesOf())],
+      [{ status: 409, body: { error: 'session_mismatch' } }],
+    );
+    const p = await loaded();
+    expect(await flip(p, REMINDERS, 'push')).toBe(false);
     expect(ui.toast).toBeNull();
-    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2);
-    expect(p.sources[1]!.topics[1]!.channels).not.toContain('push');
+    expect(sent('GET')).toBe(2);
+    expect(channels(p, REMINDERS)).not.toContain('push');
+  });
+
+  it('still sends what waits when the page is left, and says what failed, but changes nothing on it', async () => {
+    const first = later();
+    const { sent } = settings([has(sourcesOf())], [first.reply, FAILS]);
+    const p = await loaded();
+    const saved = flip(p, INVITATIONS, 'app');
+    const failed = flip(p, REMINDERS, 'app');
+    p.dispose();
+    first.answer(has(sourcesOf()));
+    expect(await saved).toBe(true);
+    expect(await failed).toBe(false);
+    expect(ui.toast?.text).toBe(m.error_pref());
+    expect([sent('PUT'), sent('GET')]).toEqual([2, 1]);
+    expect([channels(p, INVITATIONS), channels(p, REMINDERS)]).toEqual([[], ['email']]);
   });
 
   it('changes nothing once the page is left', async () => {
-    let answer: (a: { body: unknown }) => void = () => {};
-    mockApi({ 'GET notifications/settings': [() => new Promise((resolve) => (answer = resolve))] });
+    const first = later();
+    settings([first.reply]);
     const p = new NotificationSettings();
     const loading = p.load();
     p.dispose();
-    answer({ body: { sources: sourcesOf() } });
+    first.answer(has(sourcesOf()));
     await loading;
     expect([p.status, p.sources]).toEqual(['loading', []]);
   });

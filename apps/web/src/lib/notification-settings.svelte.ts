@@ -5,13 +5,15 @@
  * own. Locked channels (the hub's security topic: bell and email) cannot be
  * switched.
  *
- * A switch changes at once; the server answers with the whole settings,
- * which replace the shown ones. Changes go out one after the other, so that
- * a later answer never shows an earlier state; a failure toasts, and once
- * the last queued change is through the settings load again – not before,
- * or the load could show a state from before a change still on its way.
+ * What shows is what the server last confirmed, with the changes on their way
+ * over it: a switch changes at once, and one that fails goes back by itself.
+ * Every answer has the whole settings. Changes go out one after the other, so
+ * the newest answer to one counts, over any read that began before it, which
+ * may be older. A change that failed may have arrived all the same (its answer
+ * got lost): once none is on its way, the settings are read again. A read that
+ * fails, that one or the first, is due when the connection is back (`reload`).
  */
-import { api, isApiError, loadFailText, Loading, ui } from '@roedy/ui';
+import { api, failText, isApiError, loadFailText, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { session } from '#lib/state/session.svelte.ts';
 
@@ -37,55 +39,92 @@ export interface NotificationSource {
 
 export type SettingsStatus = 'loading' | 'ready' | 'failed';
 
+/** How long the page waits for an answer: one that stalls neither hides "Try again" nor holds up the next change. */
+export const ANSWER_MS = 15_000;
+
+/** Answer to reading and to every change. */
+interface Answer {
+  sources: NotificationSource[];
+}
+
+/** A topic's channels to save; `null`: its defaults. */
+interface Change {
+  /** The app's slug; `null`: the hub. */
+  app: string | null;
+  topic: string;
+  channels: Channel[] | null;
+}
+
+/** What "Recommended settings" gives a topic: its defaults and what is locked. */
+const recommended = ({ defaults, locked }: NotificationTopic): Channel[] =>
+  CHANNELS.filter((c) => defaults.includes(c) || locked.includes(c));
+
 export class NotificationSettings {
   sources = $state<NotificationSource[]>([]);
   status = $state<SettingsStatus>('loading');
+  /** Text of the failed first load. */
   failure = $state('');
-  readonly loading = new Loading();
+  /** The failed first load runs again: its card stays until the answer, the button busy. */
+  retrying = $state(false);
+  /** "Recommended settings" is on its way. */
+  recommending = $state(false);
 
-  #queue: Promise<void> = Promise.resolve();
-  /** Changes sent or waiting. */
-  #pending = 0;
-  /** A change failed: load once the queue is empty. */
-  #failed = false;
-  #seq = 0;
-  #disposed = false;
-  /** The sources as the server last confirmed them: what shows again if a failed change cannot be read back. */
+  /** The settings as the server last confirmed them. */
   #confirmed: NotificationSource[] = [];
-  /** Counts the loads that succeeded. */
-  #loads = 0;
-  /** Counts the changes sent: a fallback after a failure must not undo a newer one. */
-  #sends = 0;
+  /** The changes on their way or waiting, oldest first. */
+  #open: Change[] = [];
+  /** Settles with the newest of them. */
+  #queue: Promise<unknown> = Promise.resolve();
+  /**
+   * The read on its way that counts: the newest one, until a change is answered. `again`: the connection came back
+   * meanwhile.
+   */
+  #read: { again: boolean } | null = null;
+  /** A change failed and nothing has been read since: what shows may not be what the server has. */
+  #due = false;
+  #disposed = false;
 
-  start(): void {
-    void this.load();
-  }
-
+  /** Reads the settings. */
   async load(): Promise<void> {
-    const seq = ++this.#seq;
+    if (this.#disposed) return;
+    const read = (this.#read = { again: false });
+    const counts = () => read === this.#read && !this.#disposed;
     try {
-      const { sources } = await this.loading.run(
-        api<{ sources: NotificationSource[] }>('GET', 'notifications/settings'),
-      );
-      if (seq !== this.#seq || this.#disposed) return;
+      const { sources } = await api<Answer>('GET', 'notifications/settings', undefined, {
+        signal: AbortSignal.timeout(ANSWER_MS),
+      });
+      if (!counts()) return;
       this.#confirm(sources);
-      this.#loads += 1;
       this.status = 'ready';
     } catch (error) {
-      if (seq !== this.#seq || this.#disposed || this.status === 'ready') return;
+      if (!counts()) return;
+      if (read.again) return this.load();
+      this.#read = null;
+      // Without a session the account reloads, the layout then shows the sign-in.
+      if (isApiError(error, 401)) void session.refreshUser().catch(() => {});
+      // Read again in the background: the page keeps what it shows.
+      if (this.status === 'ready') return;
       this.failure = loadFailText(error);
       this.status = 'failed';
     }
   }
 
-  retry(): void {
-    this.status = 'loading';
-    void this.load();
+  /** "Try again" of the failed first load. */
+  async retry(): Promise<void> {
+    if (this.retrying || this.#disposed) return;
+    this.retrying = true;
+    await this.load();
+    this.retrying = false;
   }
 
-  /** Whether the user gets the topic on `channel`. */
-  static has(topic: NotificationTopic, channel: Channel): boolean {
-    return topic.channels.includes(channel);
+  /**
+   * The connection is back (`network.onReturn`): what could not be read is read again. A read on its way is not dropped
+   * for a new one, as often its own answer is what brought the connection back; it is sent once more if it fails.
+   */
+  reload(): void {
+    if (this.#read) this.#read.again = true;
+    else if (this.status === 'failed') void this.retry();
+    else if (this.#due) void this.load();
   }
 
   /**
@@ -94,92 +133,83 @@ export class NotificationSettings {
    */
   toggle(app: string | null, topic: NotificationTopic, channel: Channel): Promise<boolean> {
     if (topic.locked.includes(channel)) return Promise.resolve(false);
-    const on = !NotificationSettings.has(topic, channel);
-    const others = topic.channels.filter((c) => c !== channel);
-    const channels: Channel[] = CHANNELS.filter((c) => (c === channel ? on : others.includes(c)));
-    // At once on the page; the answer replaces it.
-    topic.channels = channels;
-    return this.#send(app, topic.id, channels);
+    const channels = CHANNELS.filter((c) => topic.channels.includes(c) !== (c === channel));
+    const saved = this.#send({ app, topic: topic.id, channels });
+    this.#show();
+    return saved;
   }
 
   /** "Recommended settings": every topic back to its defaults. Resolves `true` once the server saved every one. */
   async recommend(): Promise<boolean> {
-    const sent: Promise<boolean>[] = [];
-    for (const source of this.sources) {
-      for (const topic of source.topics) {
-        const target = CHANNELS.filter((c) => topic.defaults.includes(c) || topic.locked.includes(c));
-        if (target.length === topic.channels.length && target.every((c) => topic.channels.includes(c))) continue;
-        topic.channels = target;
-        sent.push(this.#send(source.app?.slug ?? null, topic.id, null));
-      }
-    }
-    return (await Promise.all(sent)).every(Boolean);
+    this.recommending = true;
+    const sent = this.sources.flatMap(({ app, topics }) =>
+      topics
+        .filter((topic) => CHANNELS.some((c) => recommended(topic).includes(c) !== topic.channels.includes(c)))
+        .map((topic) => this.#send({ app: app?.slug ?? null, topic: topic.id, channels: null })),
+    );
+    this.#show();
+    const saved = await Promise.all(sent);
+    this.recommending = false;
+    return saved.every(Boolean);
   }
 
-  /** Sends one topic's channels (`null`: its defaults), after the changes before it; `true` once it is saved. */
-  #send(app: string | null, topic: string, channels: Channel[] | null): Promise<boolean> {
-    const seq = ++this.#seq;
-    this.#sends += 1;
-    this.#pending += 1;
-    // The session the change was made in: a change still waiting when it ends (signed out, another account or a new
-    // sign-in) goes nowhere – here, and on the server, which checks it against the cookie's session.
+  /**
+   * Sends a change after those before it; `true` once the server saved it, for a session that is still there. It is for
+   * the session it was made in: one still waiting when that ends (signed out, another account or a new sign-in) goes
+   * nowhere – here, and on the server, which checks it against the cookie's session. The page may be left meanwhile.
+   */
+  #send(change: Change): Promise<boolean> {
     const owner = session.current?.id;
-    const done = this.#queue.then(async () => {
-      let saved = false;
+    const signedIn = () => !!owner && session.current?.id === owner;
+    this.#open.push(change);
+    const saved = this.#queue.then(async () => {
+      let sources: NotificationSource[] | null = null;
       try {
-        if (!owner || session.current?.id !== owner) {
-          // Not sent: what shows is read again from the server once the queue is through.
-          this.#failed = true;
-          return false;
-        }
-        const { sources } = await api<{ sources: NotificationSource[] }>('PUT', 'notifications/settings', {
-          app,
-          topic,
-          channels,
-          session: owner,
-        });
-        saved = true;
-        if (!this.#disposed) {
-          // The newest answer shows; every answer is what the server has now.
-          this.#confirmed = structuredClone(sources);
-          if (seq === this.#seq) this.sources = sources;
+        if (signedIn()) {
+          const body = { ...change, session: owner };
+          const signal = AbortSignal.timeout(ANSWER_MS);
+          ({ sources } = await api<Answer>('PUT', 'notifications/settings', body, { signal }));
         }
       } catch (error) {
-        if (this.#disposed) return false;
-        // Made in a session that has ended meanwhile: nothing was changed and nothing to report, but what shows is
-        // read again from the server.
-        if (isApiError(error, 409, 'session_mismatch')) {
-          this.#failed = true;
-          return false;
-        }
-        ui.toasts.error(m.nt_save_failed());
-        this.#failed = true;
-      } finally {
-        this.#pending -= 1;
-        if (this.#pending === 0 && this.#failed && !this.#disposed) {
-          this.#failed = false;
-          const loads = this.#loads;
-          const sends = this.#sends;
-          await this.load();
-          // Not read back either: what the server last confirmed shows again, not the unsaved change – unless a
-          // newer change came meanwhile, which shows and reconciles itself.
-          if (loads === this.#loads && sends === this.#sends && !this.#disposed) {
-            this.sources = structuredClone(this.#confirmed);
-          }
-        }
+        // As for every other setting (the layout's `prefs.error`). Refused for the ended session: nothing was changed, and
+        // there is nothing to report.
+        if (signedIn() && !isApiError(error, 409, 'session_mismatch')) ui.toasts.error(failText(error, m.error_pref()));
       }
-      return saved;
+      this.#open = this.#open.filter((c) => c !== change);
+      if (sources) this.#confirm(sources);
+      else {
+        this.#due = true;
+        this.#show();
+        // The answer to a change still waiting has the whole settings, too.
+        if (!this.#open.length) void this.load();
+      }
+      return !!sources && signedIn();
     });
-    this.#queue = done.then(() => undefined);
-    return done;
+    this.#queue = saved;
+    return saved;
   }
 
-  /** Shows `sources` as the server confirmed them and keeps a copy of them. */
+  /** The server has `sources`. A read still on its way began before this answer. */
   #confirm(sources: NotificationSource[]): void {
-    this.#confirmed = structuredClone(sources);
+    this.#confirmed = sources;
+    this.#read = null;
+    this.#due = false;
+    this.#show();
+  }
+
+  /** Shows what the server has, with the changes on their way over it. */
+  #show(): void {
+    if (this.#disposed) return;
+    const sources = structuredClone(this.#confirmed);
+    for (const { app, topic: id, channels } of this.#open) {
+      const source = sources.find((s) => (s.app?.slug ?? null) === app);
+      const topic = source?.topics.find((t) => t.id === id);
+      if (topic) topic.channels = channels ?? recommended(topic);
+    }
     this.sources = sources;
   }
 
+  /** The page is gone, or shows another account: late answers change nothing on it anymore. */
   dispose(): void {
     this.#disposed = true;
   }

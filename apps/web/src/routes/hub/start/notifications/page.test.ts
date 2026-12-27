@@ -1,7 +1,7 @@
 import { fireEvent, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -387,6 +387,25 @@ describe('notifications', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
     expect(await view.findByRole('link', { name: /^Unread: Team meeting/ })).toBeInTheDocument();
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  test('says that loading failed, without covering the page, when only the list gets no answer', async () => {
+    const lost = () => Promise.reject(new TypeError('offline'));
+    const view = show({
+      [INBOX]: [lost, lost, { body: inboxBody(mixed()) }],
+      [ASKED]: [{ body: {} }, { body: {} }],
+    });
+    expect(await view.findByRole('alert')).toHaveTextContent('That didn’t work');
+    await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(view.calls).toHaveLength(2));
+    // Without an answer again: the card stays.
+    const again = await view.findByRole('button', { name: 'Try again' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(again).toBeInTheDocument();
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    await fireEvent.click(again);
+    expect(await view.findByRole('link', { name: /^Unread: Team meeting/ })).toBeInTheDocument();
+    expect(view.queryByRole('alert')).toBeNull();
   });
 
   test('tries at once when the browser is back online, also while an attempt still hangs', async () => {
