@@ -28,8 +28,11 @@
  * now, in another tab for instance, the hub refuses it, so that nothing of
  * that account turns read, and the list is fetched anew.
  */
+import { localPath, request } from './base.ts';
 import { subscribe } from './live.ts';
 import { fill, type BellMessages, type Locale } from './messages.ts';
+
+export { localPath };
 
 export const LIST_URL = '/api/v1/notifications';
 export const READ_URL = '/api/v1/notifications/read';
@@ -99,17 +102,6 @@ export interface NotificationsNeed {
   rows?: number;
   /** Whether it shows the list right now (not only the number): a new count then fetches it at once. */
   shown?: () => boolean;
-}
-
-/** A path on this origin (as the switcher's links), else `null`. */
-export function localPath(value: unknown): string | null {
-  return typeof value === 'string' &&
-    /^\/(?![/\\])/.test(value) &&
-    !value.includes('\\') &&
-    // eslint-disable-next-line no-control-regex -- control characters are what it looks for
-    !/[\u0000-\u001f\u007f]/.test(value)
-    ? value
-    : null;
 }
 
 function parseApp(value: unknown): NotificationApp | null {
@@ -183,13 +175,6 @@ const HUB_SOURCES = new Map<string, (t: BellMessages) => [entry: string, topic: 
 /** Where a notification comes from: the app's name, of the hub's own "Account · Security"; empty if unknown. */
 export function sourceOf(item: NotificationItem, t: BellMessages): string {
   return item.app?.name ?? HUB_SOURCES.get(item.topic)?.(t).join(' · ') ?? '';
-}
-
-async function request(url: string, init: RequestInit = {}): Promise<Response> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (init.method && init.method !== 'GET') headers['X-Requested-With'] = 'fetch';
-  if (init.body) headers['Content-Type'] = 'application/json';
-  return fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init, headers });
 }
 
 /** Marks `what` as read, as long as the `session` of its list is the one signed in: else the hub refuses it (409). */

@@ -14,7 +14,8 @@
 //! | Path | What it does |
 //! |---|---|
 //! | `/<slug>` | Redirects to `/<slug>/` |
-//! | `/<slug>/` | A small page with the frame (notice bar, bell, app switcher), the signed-in user, their time zone and formats from the users endpoint, the link to the hub and "Send a test notification" |
+//! | `/<slug>/` | A small page with the frame (notice bar, bell, app switcher, account menu), the signed-in user, their time zone and formats from the users endpoint, the link to the hub and "Send a test notification" |
+//! | `/<slug>/app.js` | The page's script: it follows the user's colour scheme and language |
 //! | `/<slug>/healthz`, `/<slug>/readyz` | `200` while running; `readyz` only once paired and while [`Example::set_ready`] allows it |
 //! | `/<slug>/whoami` | The verified identity, otherwise `401` |
 //! | `/<slug>/notify` | `POST` from the page: a notification of the topic `greetings` to the signed-in user, then back to the page |
@@ -676,6 +677,7 @@ impl Example {
         Router::new()
             .route(&p, get(to_slash))
             .route(&format!("{p}/"), get(home))
+            .route(&format!("{p}/app.js"), get(script))
             .route(&format!("{p}/healthz"), get(healthz))
             .route(&format!("{p}/readyz"), get(readyz))
             .route(&format!("{p}/whoami"), get(whoami))
@@ -716,15 +718,15 @@ async fn to_slash(State(example): State<Example>) -> Redirect {
     Redirect::permanent(&format!("/{}/", example.slug()))
 }
 
-/// The page: who is signed in, the link to the hub's home page, and the
-/// notice bar and app switcher of the hub's frame (contract § 5.4, § 5.5).
-/// Landmarks and a viewport,
+/// The page: who is signed in, the link to the hub's home page, and the hub's
+/// frame – notice bar, bell, app switcher and account menu (contract § 5.4,
+/// § 5.5). Landmarks and a viewport,
 /// so that the end-to-end suite's axe check passes on it as on the hub's
 /// pages. The policy is as strict as an app's can be: scripts and images only
-/// from the origin (the switcher and the apps' icons), no styles at all (the
-/// switcher adopts a constructed style sheet, which no `style-src` governs);
-/// `connect-src 'self'` lets the switcher ask the hub, and the suite open
-/// the SSE and WebSocket endpoints from it.
+/// from the origin (the frame, the apps' icons and the user's photo), no
+/// styles at all (the frame adopts constructed style sheets, which no
+/// `style-src` governs); `connect-src 'self'` lets the frame ask the hub, and
+/// the suite open the SSE and WebSocket endpoints from it.
 async fn home(State(example): State<Example>, headers: HeaderMap) -> Response {
     let who = match example.identity(&headers).await {
         Ok(identity) => {
@@ -755,19 +757,81 @@ async fn home(State(example): State<Example>, headers: HeaderMap) -> Response {
     let page = format!(
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <meta name=\"color-scheme\" content=\"light dark\">\
          <title>Example</title>\
+         <script type=\"module\" src=\"/{slug}/app.js\"></script>\
          <script type=\"module\" src=\"{FRAME}\"></script>\
          <roedy-notice-bar></roedy-notice-bar>\
          <header><nav aria-label=\"Hub\"><a href=\"/hub/start\">Home</a>\
          <roedy-notification-bell></roedy-notification-bell>\
-         <roedy-app-switcher></roedy-app-switcher></nav></header>\
-         <main><h1>Example</h1>{who}</main></html>"
+         <roedy-app-switcher></roedy-app-switcher>\
+         <roedy-account-menu></roedy-account-menu></nav></header>\
+         <main><h1>Example</h1>{who}</main></html>",
+        slug = escape(example.slug())
     );
     ([(header::CONTENT_SECURITY_POLICY, CSP)], Html(page)).into_response()
 }
 
-/// The hub's frame with the notice bar, the bell and the app switcher
-/// (contract § 5.5).
+/// The page's script: the user's colour scheme and language (contract § 6.1)
+/// from the browser's copy at once, then from the hub, and after that whenever
+/// another tab or the page's own account menu changes them. The page is in
+/// English alone, so the language goes to the parts of the frame only.
+const SCRIPT: &str = r"const KEY = 'roedy.hub.prefs';
+const parts = document.querySelectorAll(
+  'roedy-notice-bar, roedy-notification-bell, roedy-app-switcher, roedy-account-menu',
+);
+let changed = false;
+
+// Follows the scheme as the browser's own background does, which axe takes for white.
+document.documentElement.style.backgroundColor = 'Canvas';
+
+function apply({ theme = 'system', language = 'system' }) {
+  document.documentElement.style.colorScheme = theme === 'system' ? 'light dark' : theme;
+  for (const part of parts) {
+    if (theme === 'system') part.removeAttribute('theme');
+    else part.setAttribute('theme', theme);
+    part.lang = language === 'system' ? navigator.language : language;
+  }
+}
+
+function copy() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+apply(copy());
+addEventListener('storage', ({ key }) => {
+  if (key !== KEY && key !== null) return;
+  changed = true;
+  apply(copy());
+});
+addEventListener('change', ({ detail }) => {
+  if (!detail?.prefs) return;
+  changed = true;
+  apply(detail.prefs);
+});
+fetch('/api/v1/session')
+  .then((reply) => (reply.ok ? reply.json() : null))
+  .then((session) => {
+    // A change since the request is newer than its answer.
+    if (session && !changed) apply(session.prefs);
+  })
+  .catch(() => {});
+";
+
+async fn script() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        SCRIPT,
+    )
+        .into_response()
+}
+
+/// The hub's frame with the notice bar, the bell, the app switcher and the
+/// account menu (contract § 5.5).
 pub const FRAME: &str = "/api/v1/frame.js";
 
 /// Policy of the page.
@@ -1369,6 +1433,39 @@ mod tests {
             get(&example, "/other/echo", &[]).await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn its_page_holds_the_frame_and_its_script() {
+        let example = paired();
+        let (status, headers, page) = get(&example, "/example/", &[]).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_SECURITY_POLICY], CSP);
+        let page = String::from_utf8(page.to_vec()).unwrap();
+        let (status, headers, script) = get(&example, "/example/app.js", &[]).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers[header::CONTENT_TYPE],
+            "text/javascript; charset=utf-8"
+        );
+        let script = String::from_utf8(script.to_vec()).unwrap();
+        for part in [
+            "roedy-notice-bar",
+            "roedy-notification-bell",
+            "roedy-app-switcher",
+            "roedy-account-menu",
+        ] {
+            assert!(page.contains(&format!("<{part}></{part}>")), "{part}");
+            assert!(script.contains(part), "{part} in the script");
+        }
+        // The policy allows no inline script: each one has an address.
+        assert_eq!(page.matches("<script").count(), 2);
+        for src in ["/example/app.js", FRAME] {
+            assert!(
+                page.contains(&format!("<script type=\"module\" src=\"{src}\"></script>")),
+                "{src}"
+            );
+        }
     }
 
     #[tokio::test]

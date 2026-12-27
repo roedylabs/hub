@@ -8,8 +8,9 @@ import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 // On the phone the account sheet of the hub's header, whose bell is a link there (`inbox.mjs`); Account and
 // Administration have neither bell nor avatar there. Then the hub's frame in an app's page, which brings no tokens of
 // its own: the app switcher with apps, without, signed out and not loaded, the bell with notifications, without, while
-// it loads, not loaded, trying again, as high as before, and signed out – on the phone its sheet. And the notice bar in
-// its tones, those of the area's colour in each area, and while maintenance mode is on, over the banner.
+// it loads, not loaded, trying again, as high as before, and signed out, the account menu, while it loads, not loaded,
+// signed out and after a choice that was not saved – each on the phone as its sheet. And the notice bar in its tones,
+// those of the area's colour in each area, and while maintenance mode is on, over the banner.
 export default ({ mock, SESSION }) => {
   const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
   const own = (id, topic, title, body, hours) => ({
@@ -64,14 +65,19 @@ export default ({ mock, SESSION }) => {
   });
   const bell = { en: bellText(en), de: bellText(de) };
 
+  /** The apps menu, on the phone a sheet with links, and an entry of it. */
+  const apps = (page) => {
+    const menu = page.getByRole(phone(page) ? 'dialog' : 'menu', { name: 'Apps' });
+    return { menu, entry: (name) => menu.getByRole(phone(page) ? 'link' : 'menuitem', { name, exact: true }) };
+  };
   /** What opens from the header: how, and what shows that it is there. */
   const menus = {
     'apps menu': async (page, lang, open) => {
       await page.getByRole('button', { name: 'Apps', exact: true }).click();
+      const { menu, entry } = apps(page);
       // Names, not translated: Start, Account and Admin.
-      for (const name of ['Start', 'Account', 'Admin'])
-        await page.getByRole('menuitem', { name, exact: true }).waitFor();
-      const current = page.getByRole('menu').locator('[aria-current="page"]');
+      for (const name of ['Start', 'Account', 'Admin']) await entry(name).waitFor();
+      const current = menu.locator('[aria-current="page"]');
       if ((await current.textContent()).trim() !== open) throw new Error(`header.mjs: ${open} is not the marked entry`);
     },
     'account menu': async (page) => {
@@ -123,7 +129,8 @@ export default ({ mock, SESSION }) => {
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
 <script type="module" src="/src/frame/frame.ts"></script></head><body><roedy-notice-bar></roedy-notice-bar>
 <header style="display:flex;justify-content:flex-end"><roedy-notification-bell></roedy-notification-bell>
-<roedy-app-switcher></roedy-app-switcher></header><main><h1>Mail</h1></main></body></html>`,
+<roedy-app-switcher></roedy-app-switcher><roedy-account-menu></roedy-account-menu></header>
+<main><h1>Mail</h1></main></body></html>`,
         }),
     );
   const unauthorized = { status: 401, body: { error: 'unauthorized' } };
@@ -131,14 +138,31 @@ export default ({ mock, SESSION }) => {
   const pending = () => new Promise(() => {});
   const switcher = async (page) => {
     await page.getByRole('button', { name: 'Apps', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Start', exact: true }).waitFor();
+    await apps(page).entry('Start').waitFor();
+  };
+  /** Opens the account menu from the avatar, which bears the user's name or, without one, "Account". */
+  const account =
+    (text, name = null) =>
+    async (page, lang) => {
+      const { texts } = bell[lang];
+      const menu = page.locator('roedy-account-menu');
+      await menu.getByRole('button', { name: name ?? texts.shell_account, exact: true }).click();
+      await menu.getByText(texts[text], { exact: true }).waitFor();
+    };
+  /** A choice that the hub does not take: a message below says so. */
+  const notSaved = async (page, lang) => {
+    const { texts } = bell[lang];
+    await account('shell_admin', SESSION.user.name)(page, lang);
+    await page.locator('roedy-account-menu').getByRole('radio', { name: texts.account_dark, exact: true }).click();
+    await page.getByRole('alert').getByText(texts.error_pref, { exact: true }).waitFor();
   };
   /** Opens the bell without a list: `text` stands in its place, and below it the link, except signed out. */
   const without = (text) => async (page, lang) => {
     const { texts } = bell[lang];
-    await page.getByRole('button', { name: texts.bell_toggle, exact: true }).click();
-    await page.getByText(texts[text], { exact: true }).waitFor();
-    const links = await page.getByRole('link', { name: texts.bell_all, exact: true }).count();
+    const inBell = page.locator('roedy-notification-bell');
+    await inBell.getByRole('button', { name: texts.bell_toggle, exact: true }).click();
+    await inBell.getByText(texts[text], { exact: true }).waitFor();
+    const links = await inBell.getByRole('link', { name: texts.bell_all, exact: true }).count();
     if (links !== (text === 'bell_signed_out' ? 0 : 1)) throw new Error(`header.mjs: ${links} links below ${text}`);
   };
   /** "Try again" after a failed load: the panel keeps its height. */
@@ -174,6 +198,15 @@ export default ({ mock, SESSION }) => {
       { 'GET apps': unauthorized, 'GET session': unauthorized, 'GET notifications': unauthorized },
       without('bell_signed_out'),
     ],
+    ['account menu', {}, account('shell_admin', SESSION.user.name)],
+    ['account menu loading', { 'GET session': pending }, account('loading_data')],
+    ['account menu not loaded', { 'GET session': refused }, account('switcher_retry')],
+    [
+      'account menu signed out',
+      { 'GET apps': unauthorized, 'GET session': unauthorized, 'GET notifications': unauthorized },
+      account('switcher_sign_in'),
+    ],
+    ['account menu not saved', { 'PUT settings': refused }, notSaved],
   ].flatMap(([id, more, show]) =>
     languages.map(([lang, suffix]) => ({
       id: `frame ${id}${suffix}`,

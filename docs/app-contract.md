@@ -198,14 +198,20 @@ read `localStorage["roedy.hub.prefs"]` – the user's shared settings as a JSON
 object with the fields of `prefs` in `GET /api/v1/session`
 ([§ 6.1](#61-shared-settings)) – to apply them before their first request, and
 follow its `storage` events to apply a change the user makes in another tab.
-The hub writes it whenever a setting changes. Any field may be missing or
+The hub's pages write it whenever a setting changes, and the frame's account
+menu once a choice made there is stored. Of that one the app on the same page
+hears from the menu's event `change` ([§ 5.5](#55-the-hubs-frame)), since a tab
+gets no `storage` events for what it writes itself. Any field may be missing or
 hold a value the app does not know; the app then keeps its default. After
 signing out it holds only `theme`, `language`, `font_size` and `animations`
 (for the pages without sign-in). It is a copy for the first paint: the
 response of `GET /api/v1/session` is authoritative.
 The frame's notification bell ([§ 5.5](#55-the-hubs-frame)) uses the Web
 Lock and the `BroadcastChannel` `roedy.hub.notifications`, so that one tab
-keeps the notification stream for all tabs of the browser.
+keeps the notification stream for all tabs of the browser; its account menu
+and the hub's own pages tell each other on `roedy.hub.session` that someone
+signed in or out or changed their account or settings. Both channels are the
+hub's own and may change.
 Apps MUST NOT write any key outside their namespace.
 
 **The hub's service worker.** For web push the hub registers its own
@@ -436,7 +442,9 @@ with a new `sid`.
 
 ### 5.3 Signing out
 
-The app signs out through the hub:
+The account menu of the hub's frame ([§ 5.5](#55-the-hubs-frame)) does all of
+this behind its "Sign out", and an app with something unsaved can hold it back
+there. An app that signs out itself does so through the hub:
 
 ```http
 POST /api/v1/auth/logout
@@ -452,9 +460,9 @@ client-side storage being cleared at sign-out.
 ### 5.4 Links to the hub
 
 The app MUST show a visible link to the hub's home page `/hub/start` in its
-main navigation. It SHOULD offer the app switcher of the hub's
-frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
-`GET /api/v1/apps` ([§ 6](#6-browser-api-of-the-hub)).
+main navigation. It SHOULD offer the app switcher and the account menu of
+the hub's frame ([§ 5.5](#55-the-hubs-frame)) rather than building its own from
+`GET /api/v1/apps` and `GET /api/v1/session` ([§ 6](#6-browser-api-of-the-hub)).
 
 The hub's pages are the hub's entries, as an app's pages are its own: Start
 (the home page and the notifications), Account (the user's profile,
@@ -484,25 +492,29 @@ What every app needs around its own content belongs to the hub, so that the
 apps look and behave alike and contain only what is their own. The hub serves
 these shared parts as web components in one dependency-free script, the
 **frame**. Including it defines the elements; the app places the notice bar
-at the very top of its page and the notification bell and the app switcher
-in its header:
+at the very top of its page and the notification bell, the app switcher and
+the account menu, in this order, at the end of its header:
 
 ```html
 <script type="module" src="/api/v1/frame.js"></script>
 …
 <roedy-notice-bar></roedy-notice-bar>
-<header>… <roedy-notification-bell></roedy-notification-bell> <roedy-app-switcher></roedy-app-switcher></header>
+<header>
+  …
+  <roedy-notification-bell></roedy-notification-bell>
+  <roedy-app-switcher></roedy-app-switcher>
+  <roedy-account-menu></roedy-account-menu>
+</header>
 ```
 
 For the frame as a whole:
 
 - **CSP:** it needs `script-src 'self'`, `connect-src 'self'` (it reads the
   endpoints of [§ 6](#6-browser-api-of-the-hub) with the session cookie) and
-  `img-src 'self'` (the apps' icons; the hub's logos it draws itself). It
-  has no inline script or style and
-  needs no `style-src` (its styles are constructed style sheets in shadow
-  roots) and no `font-src`; it makes no request to another origin. This is
-  the policy of the example app:
+  `img-src 'self'` (the apps' icons and the user's photo; the hub's logos it
+  draws itself). It has no inline script or style and needs no `style-src` (its
+  styles are constructed style sheets in shadow roots) and no `font-src`; it
+  makes no request to another origin. This is the policy of the example app:
   `default-src 'none'; script-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'self'`.
 - **Look:** the design tokens of `@roedy/tokens`. Custom properties reach
   into the shadow DOM: an app that sets the tokens' properties on its page
@@ -513,14 +525,34 @@ For the frame as a whole:
   adjustments go through `::part()`.
 - **Language:** English or German (`de…`) from `lang` on the element, else
   the closest `lang` in the page, else the browser's language.
+- **Following the user's settings:** `theme` and `lang` on an element apply at
+  once, while a new `lang` further up in the page does not. So an app that
+  changes its colour scheme or language without a new load
+  ([§ 6.1](#61-shared-settings)) sets both on every element of the frame, and
+  takes `theme` off for `system`.
+- **Panels:** the bell's panel, the app switcher's menu and the account menu
+  open at their button, one of them at a time. Narrower than 640 px each is a
+  bottom sheet over a scrim: edge to edge, its top corners rounded, with a grab
+  handle. A sheet follows the finger down and closes past 30 % of its height or
+  when flicked, springs back otherwise, and what is scrolled down in it scrolls
+  first; Escape and a tap on the scrim let it glide down (380 ms, taking no taps
+  or keys meanwhile) before it closes and the focus is back on the button – at
+  once with the system's reduced motion or when the page sets `--dur: 0ms`
+  (the tokens' "animations off").
+- **From a button of the app's own,** say in its bar at the bottom of a phone,
+  the method `show(opener?)` opens each of the three: the focus moves into the
+  panel, and Escape returns it to `opener` instead of the element's button. An
+  app that then does not need that button hides it with
+  `::part(button) { display: none }`, not the element, whose panel would be
+  hidden with it.
 - **Updates:** the address stays; the hub revalidates the script on every
   load (`Cache-Control: no-cache` with an `ETag`), so that every app shows
   the hub's current frame without a release of its own.
 
 #### App switcher: `<roedy-app-switcher>`
 
-A 40 × 40 px button that opens a menu that is the same in every app and in
-the hub's own header. First come the hub's entries
+A 40 × 40 px button that opens a menu – on the phone a sheet – that is the
+same in every app and in the hub's own header. First come the hub's entries
 ([§ 5.4](#54-links-to-the-hub)), each by its short name, the same in every
 language: Start (its logo on honey, to the home page, `hub.start`), Account
 (its logo on orchid, to `hub.account`) and, for administrators, Admin (its
@@ -543,16 +575,90 @@ be reached, a retry; both with Start, the link to the home page.
   | `align` | `end` (default) or `start`: the edge of the button the menu lines up with. |
 
 - **Script interface:** the property `open` (whether the menu is open), the
-  methods `close()` and `refresh()` (fetch the apps again; the switcher does
-  so by itself when the menu opens and its data is older than 30 s), and the
-  event `toggle` (does not bubble) when the menu opens or closes.
+  methods `show(opener?)` (see above), `close()` and `refresh()` (fetch the apps
+  again; the switcher does so by itself when the menu opens and its data is
+  older than 30 s), and the event `toggle` (does not bubble) when the menu opens
+  or closes.
 - **Parts:** `button` and `menu`.
 - **Behaviour:** the menu button pattern of WAI-ARIA: Enter, Space or ↓ open
   the menu on its first item (Start), ↑ on its last; in the menu the
   arrow keys move (↑/↓ by row, across the line too; ←/→ one by one), Home
   and End go to the ends, a letter to the
   next item starting with it, Escape closes it and puts focus back on the
-  button, Tab or a click outside closes it.
+  button, Tab or a click outside closes it. The sheet is a dialog with the
+  entries as links: it takes the focus, Tab goes from link to link, and a link
+  that is followed closes it.
+
+#### Account menu: `<roedy-account-menu>`
+
+The avatar of the signed-in user, 46 × 46 px (44 × 44 px narrower than
+640 px), and behind it the menu that the hub's own header has: their photo or
+initials, name and address with "Manage account" (to `hub.account`), for
+administrators "Administration" (to `hub.admin`), the colour scheme (light,
+dark), the language (German, English) and "Sign out". Signed out, it offers
+`/login?next=<the current page>`; when the hub cannot be reached, a retry.
+
+- **Attributes,** all optional: `theme`, `lang` and `align` as for the app
+  switcher.
+- **Script interface:** the property `open` (whether the menu is open) and the
+  methods `show(opener?)` (see above), `close()`, `refresh()` (read the account
+  and its settings again; the menu does so by itself when it opens and they are
+  older than 30 s, and when a page of the hub or a menu in another tab changes
+  them) and `signOut()` (sign out without asking the app; a promise of whether
+  it worked). The events:
+
+  | Event | When |
+  |---|---|
+  | `toggle` | The menu opened or closed; does not bubble. |
+  | `change` | The hub has stored a colour scheme or language chosen in this menu; bubbles. `detail.prefs` holds all the shared settings as `prefs` in `GET /api/v1/session`. If the app has taken the menu out of the page by then, `document` gets the event as well. |
+  | `signout` | The user chose "Sign out", before anything happens; bubbles and can be cancelled. |
+
+- **Parts:** `button`, `menu` and `toast` (the message, see below).
+- **Colour scheme and language** are shared settings
+  ([§ 6.1](#61-shared-settings)): a choice counts for every app and device. The
+  menu shows it at once and stores it; if the hub does not take it or is out of
+  reach, the menu goes back to what applied, and a message says so. While the
+  user leaves the scheme to the system, the one it shows is marked. The app
+  applies a choice from `change`, as it applies `prefs` at its start;
+  `connectHub()` of `@roedy/ui` does so by itself. Other parts of the frame and
+  form fields send a `change` as well, without `detail.prefs`:
+
+  ```js
+  addEventListener('change', (event) => {
+    if (event.detail?.prefs) applySettings(event.detail.prefs);
+  });
+  ```
+
+  The apps in other tabs hear of it from the `storage` event of
+  `roedy.hub.prefs` ([§ 3.6](#36-namespaces-in-the-browser)), the pages of the
+  hub by themselves.
+- **Signing out** goes as in [§ 5.3](#53-signing-out), once the hub has
+  answered a choice still on its way, whether it takes it or not; then the menu
+  leads to `/login`. If it fails, the menu stays as it is, and a message says
+  so. The session may have ended all the same, if only the answer was lost;
+  signing out once more is safe either way. An app with something unsaved holds
+  it back, which closes the menu, and goes on when it is ready:
+
+  ```js
+  menu.addEventListener('signout', async (event) => {
+    if (!hasDraft()) return;
+    event.preventDefault();
+    if (await mayDiscardDraft()) menu.signOut();
+  });
+  ```
+
+- **The message** that something did not work shows for 4.6 s at the bottom of
+  the window, as in the hub, above the menu and whether that is open or not. An
+  app with a bar down there on the phone lifts it above that:
+  `roedy-account-menu::part(toast) { bottom: 96px }`.
+- **Behaviour:** a group named after the user behind a button with
+  `aria-expanded` (not a menu in the ARIA sense, since it holds radio groups).
+  Opened at the avatar, the focus stays there and Tab goes on into the menu; the
+  sheet is a dialog and takes the focus. The arrow keys choose the colour scheme
+  but only move between the languages, where Enter or Space chooses, since an
+  app may load anew for another language. Escape closes the menu and puts the
+  focus back on the avatar; Tab out of it, a click outside or a link that is
+  followed closes it.
 
 #### Notice bar: `<roedy-notice-bar>`
 
@@ -597,20 +703,18 @@ hub's own with the icon of their topic and the hub's entry they belong to:
 marked; the number counts every unread one, also those further back. Opening a
 notification marks it as read and follows its link; its × removes it. Below
 the list, always in sight, the link "All notifications" leads to the hub's page
-with all of them (`/hub/start/notifications`). Narrower than 640 px the panel
-is a bottom sheet over a scrim: edge to edge, its top corners rounded, with a
-grab handle; the list scrolls between the title and the link. Signed out, it
+with all of them (`/hub/start/notifications`); in the sheet the list scrolls
+between the title and the link. Signed out, it
 offers `/login?next=<the current page>` and no link to the page; when the hub
 cannot be reached, a retry.
 
 - **Attributes,** all optional: `theme`, `lang` and `align` as for the app
   switcher.
 - **Script interface:** the properties `open` (whether the panel is open)
-  and `unread`, the methods `show(opener?)` (open the panel and move the focus
-  into it; with an `opener` element, Escape returns the focus there instead of
-  to the bell's button), `close()` and `refresh()` (fetch the notifications again), and the events `toggle` (does not bubble) when the
-  panel opens or closes and `change` (bubbles, `detail.unread`) when the
-  number of unread notifications changes.
+  and `unread`, the methods `show(opener?)` (see above), `close()` and
+  `refresh()` (fetch the notifications again), and the events `toggle` (does not
+  bubble) when the panel opens or closes and `change` (bubbles, `detail.unread`)
+  when the number of unread notifications changes.
 - **Parts:** `button`, `badge` and `panel`.
 - **Live:** the number follows every change without a reload – a new
   notification, one read or removed in another tab or on another device.
@@ -630,15 +734,9 @@ cannot be reached, a retry.
   one in an open popover (`aria-modal="true"`, like "No connection") the page
   puts it back, within 100 ms, on what had it, the bell's
   `shadowRoot.activeElement`. While the dialog has the focus the list stays
-  as it is; what is new shows after it, even if the focus stays away. As a
-  sheet it follows the finger down and closes past 30 % of its height or when
-  flicked, springs back otherwise, and a list scrolled down scrolls first;
-  Escape and a tap on the scrim let it glide down (380 ms, taking no taps or
-  keys meanwhile) before it closes and the focus is back on the button – at
-  once with the system's reduced motion or when the page sets `--dur: 0ms`
-  (the tokens' "animations off"). The button names the number of unread
-  notifications ("Notifications, 3 unread"); one that arrives while the page
-  is open is announced politely.
+  as it is; what is new shows after it, even if the focus stays away. The
+  button names the number of unread notifications ("Notifications, 3 unread");
+  one that arrives while the page is open is announced politely.
 
 ## 6. Browser API of the hub
 
@@ -868,7 +966,8 @@ See [§ 5.3](#53-signing-out).
 ### 6.1 Shared settings
 
 Users set how every Roedy app looks and behaves once, under Account in the
-hub: appearance, language and region, and general behaviour. An app applies
+hub: appearance, language and region, and general behaviour; colour scheme and
+language also in the frame's account menu. An app applies
 them and offers no settings of its own for these; its own settings (Mail's
 list design, say) stay in the app. Colour is not among them: every app has
 one of its own, the same for everyone, and sets it itself – `--acc` and, for
@@ -903,8 +1002,11 @@ browser, an app takes the time zone of the device while `time_zone_auto` is
 `true`. New fields and values may appear (compatible additions,
 [§ 14](#14-versioning-and-extensions)); an app keeps its default for what it
 does not know. `@roedy/ui` applies all of this (`connectHub()`, see its
-README). A change reaches other tabs through `localStorage` ([§ 3.6](#36-namespaces-in-the-browser)),
-other devices with the next `GET /api/v1/session`. The app's backend gets
+README). A choice in the frame's account menu reaches the app on the same page
+with the menu's event `change` ([§ 5.5](#55-the-hubs-frame)); that and a change
+in the hub reach other tabs through `localStorage`
+([§ 3.6](#36-namespaces-in-the-browser)) and other devices with the next
+`GET /api/v1/session`. The app's backend gets
 time zone, region and formats with the users ([§ 7](#7-internal-api)) and
 `user.updated` ([§ 10.2](#102-event-types)).
 
@@ -1644,7 +1746,7 @@ An app in hub mode MUST:
 - [ ] identify users by `sub` and grant permissions by `app_role` alone;
 - [ ] accept no sign-in of its own and hide identity features, linking to the hub instead;
 - [ ] answer 401 to unauthenticated requests for non-public resources and send the browser to `/login?next=…`;
-- [ ] sign out via `POST /api/v1/auth/logout` and cope with cleared client storage;
+- [ ] sign out via the frame's account menu or `POST /api/v1/auth/logout` ([§ 5.3](#53-signing-out)) and cope with cleared client storage;
 - [ ] keep all client-side storage, service worker and manifest in its namespace, and leave the hub's service worker at `/` alone ([§ 3.6](#36-namespaces-in-the-browser));
 - [ ] check `Origin` on WebSocket upgrades;
 - [ ] show a link to the hub's home page `/hub/start`;
@@ -1654,14 +1756,15 @@ An app in hub mode MUST:
 
 It SHOULD:
 
-- [ ] use the app switcher, the notification bell and the notice bar of the hub's frame ([§ 5.5](#55-the-hubs-frame));
+- [ ] use the app switcher, the notification bell, the account menu and the notice bar of the hub's frame ([§ 5.5](#55-the-hubs-frame));
 - [ ] tell users about what concerns them through the hub's notifications
   ([§ 7.1](#71-notifications-for-a-user)) on topics declared in its manifest,
   with a `key` where a retry could send one twice, rather than with a bell
   of its own;
-- [ ] apply the shared settings ([§ 6.1](#61-shared-settings)) and offer no
-  settings of its own for them; write texts for a user in their time zone
-  and formats (`prefs` of [§ 7](#7-internal-api));
+- [ ] apply the shared settings ([§ 6.1](#61-shared-settings)), also when they
+  change while it is open, and offer no settings of its own for them; write
+  texts for a user in their time zone and formats (`prefs` of
+  [§ 7](#7-internal-api));
 - [ ] name `search` in its manifest (with `entries`, in each entry that has
   content of its own) and answer `GET /<slug>/_roedy/v1/search`
   ([§ 7.2](#72-search-across-apps)) if it has content users look for;
@@ -1686,9 +1789,9 @@ It SHOULD:
   all Roedy apps: what several apps need is built
   in the hub, and an app should not build its own. Part of this document are
   the shared settings and the directory ([§ 6.1](#61-shared-settings),
-  [`GET /api/v1/directory`](#get-apiv1directory)), the app switcher
-  and the notice bar ([§ 5.5](#55-the-hubs-frame)), switching an app off
-  ([§ 3.7](#37-switched-off)) and maintenance mode
+  [`GET /api/v1/directory`](#get-apiv1directory)), the app switcher, the
+  account menu and the notice bar ([§ 5.5](#55-the-hubs-frame)), switching an
+  app off ([§ 3.7](#37-switched-off)) and maintenance mode
   ([§ 3.8](#38-maintenance-mode)), notifications with topics from the
   manifest and the notification bell ([§ 6.2](#62-notifications),
   [§ 7.1](#71-notifications-for-a-user)). Planned as compatible additions:

@@ -121,6 +121,26 @@ export const PALETTE = {
 export type PaletteName = keyof typeof PALETTE;
 
 /**
+ * The avatar's colour until one is picked: apricot, in every app and area alike, so that a person looks the same
+ * everywhere (the accent differs from app to app).
+ */
+export const AVATAR_DEFAULT: PaletteName = 'apricot';
+
+/** The avatar's colours: its fill and ink, and the soft tone and its ink the header's round avatar takes. */
+export function avatarColors(
+  color: string | null | undefined,
+  dark: boolean,
+): { bg: string; fg: string; soft: string; softFg: string } {
+  const bg = `var(--${color || AVATAR_DEFAULT})`;
+  return {
+    bg,
+    fg: `var(--${color || AVATAR_DEFAULT}-ink)`,
+    soft: `color-mix(in oklab, ${bg} ${dark ? 22 : 26}%, var(--surface))`,
+    softFg: dark ? `color-mix(in oklab, ${bg} 80%, white)` : `color-mix(in oklab, ${bg} 52%, #2b1405)`,
+  };
+}
+
+/**
  * Shares in percent of an app's colour in the tones derived from it, per mode, where it needs others than all the rest
  * (`ACCSOFT_SHARE`, `ACCENT_TEXT`): a very light colour, say, less of itself in the light `--deep`. The light
  * `--toastacc` is the colour itself, a share for it changes nothing.

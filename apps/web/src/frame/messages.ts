@@ -1,9 +1,11 @@
 /**
  * Texts of the frame in English and German, from the web app's message files
- * (`switcher_*`, `notice_*` and `bell_*` keys), so that they are translated in one
- * place. Named imports: the build keeps only these keys, not the whole files.
+ * (`switcher_*`, `notice_*` and `bell_*` keys, and those of the hub's pages that the account menu shares), so that
+ * they are translated in one place. Named imports: the build keeps only these keys, not the whole files.
  */
 import {
+  account_dark as enDark,
+  account_light as enLight,
   bell_all as enBellAll,
   bell_announce as enBellAnnounce,
   bell_announce_many as enBellAnnounceMany,
@@ -31,6 +33,9 @@ import {
   bell_topic_users as enBellTopicUsers,
   bell_unread as enBellUnread,
   bell_yesterday as enBellYesterday,
+  error_logout as enNotSignedOut,
+  error_pref as enNotSaved,
+  loading_data as enLoadingData,
   notice_close as enNoticeClose,
   notice_maint_admin_text as enMaintAdminText,
   notice_maint_admin_title as enMaintAdminTitle,
@@ -40,6 +45,11 @@ import {
   notice_manage as enManage,
   notice_more as enMore,
   notice_region as enRegion,
+  region_lang_de as enGerman,
+  region_lang_en as enEnglish,
+  region_tab_lang as enLanguage,
+  shell_account as enOwnAccount,
+  shell_admin as enAdministration,
   switcher_account as enAccount,
   switcher_admin as enAdmin,
   switcher_failed as enFailed,
@@ -52,6 +62,8 @@ import {
   switcher_toggle as enToggle,
 } from '../../messages/en.json';
 import {
+  account_dark as deDark,
+  account_light as deLight,
   bell_all as deBellAll,
   bell_announce as deBellAnnounce,
   bell_announce_many as deBellAnnounceMany,
@@ -79,6 +91,9 @@ import {
   bell_topic_users as deBellTopicUsers,
   bell_unread as deBellUnread,
   bell_yesterday as deBellYesterday,
+  error_logout as deNotSignedOut,
+  error_pref as deNotSaved,
+  loading_data as deLoadingData,
   notice_close as deNoticeClose,
   notice_maint_admin_text as deMaintAdminText,
   notice_maint_admin_title as deMaintAdminTitle,
@@ -88,6 +103,11 @@ import {
   notice_manage as deManage,
   notice_more as deMore,
   notice_region as deRegion,
+  region_lang_de as deGerman,
+  region_lang_en as deEnglish,
+  region_tab_lang as deLanguage,
+  shell_account as deOwnAccount,
+  shell_admin as deAdministration,
   switcher_account as deAccount,
   switcher_admin as deAdmin,
   switcher_failed as deFailed,
@@ -285,6 +305,73 @@ export const MESSAGES: Record<Locale, Messages> = {
     signIn: deSignIn,
     signedOut: deSignedOut,
     toggle: deToggle,
+  },
+};
+
+/** Texts of the account menu. */
+export interface AccountMessages {
+  /** The avatar's name while there is no account to name it after. */
+  account: string;
+  admin: string;
+  dark: string;
+  design: string;
+  english: string;
+  failed: string;
+  german: string;
+  language: string;
+  light: string;
+  loading: string;
+  manage: string;
+  notSaved: string;
+  notSignedOut: string;
+  retry: string;
+  signedOut: string;
+  signIn: string;
+  signOut: string;
+}
+
+/**
+ * Written out here: the words that the hub's own menu has in the package (`AccountMenu` of `@roedy/ui`), which the
+ * frame does not load, and what only the frame says.
+ */
+export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
+  en: {
+    account: enOwnAccount,
+    admin: enAdministration,
+    dark: enDark,
+    design: 'Appearance',
+    english: enEnglish,
+    failed: 'Couldn’t load your account',
+    german: enGerman,
+    language: enLanguage,
+    light: enLight,
+    loading: enLoadingData,
+    manage: 'Manage account',
+    notSaved: enNotSaved,
+    notSignedOut: enNotSignedOut,
+    retry: enRetry,
+    signedOut: enSignedOut,
+    signIn: enSignIn,
+    signOut: 'Sign out',
+  },
+  de: {
+    account: deOwnAccount,
+    admin: deAdministration,
+    dark: deDark,
+    design: 'Design',
+    english: deEnglish,
+    failed: 'Ihr Konto konnte nicht geladen werden',
+    german: deGerman,
+    language: deLanguage,
+    light: deLight,
+    loading: deLoadingData,
+    manage: 'Konto verwalten',
+    notSaved: deNotSaved,
+    notSignedOut: deNotSignedOut,
+    retry: deRetry,
+    signedOut: deSignedOut,
+    signIn: deSignIn,
+    signOut: 'Abmelden',
   },
 };
 
