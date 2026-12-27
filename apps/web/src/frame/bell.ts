@@ -19,12 +19,8 @@
  * newest 30; the link "All notifications" below the list, which stays in
  * sight, leads to the hub's page with the older ones as well – on that page
  * itself it only closes the panel, and signed out it is not there. Narrower
- * than 640 px the panel is Roedy Webmail's bottom sheet over a scrim: it
- * follows the finger down and closes past 30 % or when flicked, springs back
- * otherwise, and its list scrolls first; the scrim and Escape let it glide
- * down before it closes, without taking taps or keys meanwhile, and the focus
- * goes back to the button (`@roedy/ui/swipe`). Without animations (the
- * system's reduced motion, or `--dur: 0ms` from the page) it closes at once.
+ * than 640 px the panel is a bottom sheet over a scrim. How it opens, closes
+ * and lies at the button is that of every panel of the frame (`layer.ts`).
  *
  * Data: `GET /api/v1/notifications` when it is placed, when the panel
  * opens with data older than 30 s and after every change the live count
@@ -52,9 +48,10 @@
  * `change` (bubbles, `detail.unread`) when the number changes. Parts:
  * `button`, `badge`, `panel`.
  */
-import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
-import { BELL_CSS, LIST_MAX, SHEET_BELOW } from './bell-styles.ts';
+import { adoptStyles, signInPath } from './base.ts';
+import { BELL_CSS, LIST_MAX } from './bell-styles.ts';
 import { icon, type IconName } from './icons.ts';
+import { Layer } from './layer.ts';
 import { BELL_MESSAGES, fill, localeOf, type BellMessages, type Locale } from './messages.ts';
 import {
   byDay,
@@ -74,28 +71,8 @@ export const TAG = 'roedy-notification-bell';
 export const SETTINGS_PATH = '/hub/account/notifications';
 /** The hub's page with all of them. */
 export const ALL_PATH = '/hub/start/notifications';
-/** Distance of the panel from the button and from the edge of the window, and how far it reaches past the button, in px. */
-const GAP = 14;
-const EDGE = 12;
-const OVER = 6;
 /** How long the page has to put the focus back into the panel once a dialog over it is gone, in ms. */
 const BACK = 100;
-
-let sharedSheet: CSSStyleSheet | undefined;
-
-function adoptStyles(root: ShadowRoot) {
-  if ('adoptedStyleSheets' in root && typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype) {
-    if (!sharedSheet) {
-      sharedSheet = new CSSStyleSheet();
-      sharedSheet.replaceSync(BELL_CSS);
-    }
-    root.adoptedStyleSheets = [sharedSheet];
-  } else {
-    const style = document.createElement('style');
-    style.textContent = BELL_CSS;
-    root.append(style);
-  }
-}
 
 // A `Map`: an app's topic `constructor` must not find `Object`'s.
 const TOPIC_ICONS = new Map<string, IconName>([
@@ -104,21 +81,6 @@ const TOPIC_ICONS = new Map<string, IconName>([
   ['apps', 'plug'],
   ['users', 'userPlus'],
 ]);
-
-/**
- * The modal dialogs that can lie over the open panel, all in the top layer as the panel is: the browser's own
- * (`showModal()`), and those in an open popover.
- */
-const MODAL_ON_TOP = 'dialog:modal, [aria-modal="true"]:popover-open, :popover-open [aria-modal="true"]';
-/**
- * The same without popovers, where the panel lies in the page and every modal dialog covers it. A browser that does
- * not know `:modal` either ignores only that part in `:is()`, and not the whole list.
- */
-const MODAL_IN_PAGE = ':is(dialog:modal), [aria-modal="true"]';
-
-/** Whether a dialog shows, and does not wait closed in the page (as in `beside` of `@roedy/ui`). */
-const shows = (dialog: Element) =>
-  typeof dialog.checkVisibility !== 'function' || dialog.checkVisibility({ visibilityProperty: true });
 
 export class RoedyNotificationBell extends HTMLElement {
   static readonly observedAttributes = ['theme', 'lang', 'align'];
@@ -133,15 +95,10 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #body: HTMLDivElement;
   /** "All notifications" below the list. */
   readonly #all: HTMLAnchorElement;
-  /** The sheet's scrim (below 640 px), opened and closed with the panel. */
-  readonly #scrim: HTMLDivElement;
   readonly #live: HTMLDivElement;
-  readonly #popover: boolean;
-  #open = false;
+  readonly #layer: Layer;
   /** The bell needs the newest notifications, and shows them while its panel is open. */
-  readonly #need: NotificationsNeed = { shown: () => this.#open };
-  /** The pointer is down on the button. */
-  #pressing = false;
+  readonly #need: NotificationsNeed = { shown: () => this.open };
   /** The dialog over the panel that has the focus: the panel stays as it is until that is back (`#redraw`). */
   #cover: Element | null = null;
   /** Something new waits for that. */
@@ -150,15 +107,13 @@ export class RoedyNotificationBell extends HTMLElement {
   readonly #watch = new ResizeObserver(() => this.#look());
   /** Runs once the dialog is gone: the page still has this moment to put the focus back. */
   #moment: ReturnType<typeof setTimeout> | undefined;
-  /** What opened the panel through `show(opener)`: Escape returns the focus there instead of to the button. */
-  #opener: HTMLElement | null = null;
   #leave: (() => void) | null = null;
   #scheme: MediaQueryList | null = null;
 
   constructor() {
     super();
     this.#shadow = this.attachShadow({ mode: 'open' });
-    adoptStyles(this.#shadow);
+    adoptStyles(this.#shadow, BELL_CSS);
     const doc = this.ownerDocument;
     this.#root = doc.createElement('div');
     this.#root.className = 'root';
@@ -167,7 +122,6 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#toggle.className = 'toggle';
     this.#toggle.part.add('button');
     this.#toggle.setAttribute('aria-haspopup', 'dialog');
-    this.#toggle.setAttribute('aria-expanded', 'false');
     this.#toggle.setAttribute('aria-controls', 'panel');
     this.#badge = doc.createElement('span');
     this.#badge.className = 'badge';
@@ -181,10 +135,6 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#pop.part.add('panel');
     this.#pop.setAttribute('role', 'dialog');
     this.#pop.setAttribute('aria-labelledby', 'title');
-    this.#pop.tabIndex = -1;
-    const grip = doc.createElement('div');
-    grip.className = 'grip';
-    grip.setAttribute('aria-hidden', 'true');
     this.#head = doc.createElement('div');
     this.#head.className = 'head';
     // The list below the head: it scrolls on its own.
@@ -195,54 +145,42 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#all.href = ALL_PATH;
     this.#all.dataset.key = 'all';
     this.#all.addEventListener('click', (event) => this.#openAll(event));
-    this.#pop.append(grip, this.#head, this.#body, this.#all);
-    this.#scrim = doc.createElement('div');
-    this.#scrim.className = 'scrim';
-    this.#scrim.setAttribute('aria-hidden', 'true');
-    this.#popover = typeof this.#pop.showPopover === 'function';
-    for (const layer of [this.#scrim, this.#pop]) {
-      if (this.#popover) layer.popover = 'manual';
-      else layer.hidden = true;
-    }
+    this.#pop.append(this.#head, this.#body, this.#all);
     this.#live = doc.createElement('div');
     this.#live.className = 'sr';
     this.#live.setAttribute('role', 'status');
     this.#live.setAttribute('aria-live', 'polite');
-    this.#root.append(this.#toggle, this.#scrim, this.#pop, this.#live);
+    this.#root.append(this.#toggle, this.#pop, this.#live);
     this.#shadow.append(this.#root);
 
-    // The sheet: a tap on the scrim lets it glide down (the focus stays in the panel meanwhile), and it follows
-    // the finger when dragged down, closing like Escape.
-    this.#scrim.addEventListener('mousedown', (event) => event.preventDefault());
-    this.#scrim.addEventListener('click', () => this.#glideOut());
-    dragSheet(() =>
-      this.#open && this.#sheet() ? { animations: this.#motion(), scrim: this.#scrim, close: this.#dismiss } : null,
-    )(this.#pop);
-
-    // A press on the button moves focus to it before its click: the click
-    // closes the panel then, not the focus change (which would reopen it).
-    // Only the primary button clicks; the press ends with its release.
-    this.#toggle.addEventListener('pointerdown', (event) => (this.#pressing = event.button === 0));
-    for (const type of ['pointerup', 'pointercancel', 'pointerleave'])
-      this.#toggle.addEventListener(type, () => (this.#pressing = false));
+    this.#layer = new Layer({
+      host: this,
+      root: this.#root,
+      button: this.#toggle,
+      panel: this.#pop,
+      body: this.#body,
+      gap: 14,
+      over: 6,
+      build: () => this.#render('none'),
+      // The window may have shortened its list already.
+      height: () => this.#pop.offsetHeight - this.#body.offsetHeight + Math.min(this.#body.scrollHeight, LIST_MAX),
+      closed: () => {
+        this.ownerDocument.removeEventListener('focusin', this.#onFocus, true);
+        this.#late = false;
+        this.#wait(null);
+      },
+    });
     this.#toggle.addEventListener('click', () => {
-      this.#pressing = false;
-      if (this.#open) this.close();
+      if (this.open) this.close();
       else this.show();
     });
     this.#pop.addEventListener('keydown', (event) => this.#onKey(event));
-    this.#pop.addEventListener('focusout', (event) => {
-      const to = event.relatedTarget;
-      if (!this.#open || !(to instanceof Node) || this.#pop.contains(to)) return;
-      // Tab out of the panel, also back to the button, closes it.
-      if (to === this.#toggle ? !this.#pressing : !this.contains(to) && !this.#under(to)) this.close();
-    });
     this.#pop.addEventListener('focusin', () => this.#wait(null));
   }
 
   /** Whether the panel is open. */
   get open(): boolean {
-    return this.#open;
+    return this.#layer.open;
   }
 
   /** How many notifications are unread. */
@@ -262,6 +200,7 @@ export class RoedyNotificationBell extends HTMLElement {
       unlisten();
       leave();
     };
+    this.#layer.connect();
     this.#label();
   }
 
@@ -269,13 +208,13 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#scheme?.removeEventListener('change', this.#applyTheme);
     this.#leave?.();
     this.#leave = null;
-    this.close();
+    this.#layer.disconnect();
   }
 
   attributeChangedCallback() {
     this.#applyTheme();
     this.#label();
-    if (this.#open) this.#redraw(true);
+    if (this.open) this.#redraw(true);
   }
 
   /** Fetches the newest notifications again (a call during a fetch fetches once more after it). */
@@ -285,21 +224,7 @@ export class RoedyNotificationBell extends HTMLElement {
 
   /** Closes the panel; focus stays where it is (Escape returns it to the button itself). */
   close() {
-    if (!this.#open) return;
-    this.#open = this.#late = false;
-    this.#wait(null);
-    for (const layer of [this.#pop, this.#scrim]) {
-      if (this.#popover) {
-        if (layer.matches(':popover-open')) layer.hidePopover();
-      } else layer.hidden = true;
-    }
-    this.#toggle.setAttribute('aria-expanded', 'false');
-    this.#opener = null;
-    removeEventListener('resize', this.#place);
-    removeEventListener('scroll', this.#place, true);
-    this.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
-    this.ownerDocument.removeEventListener('focusin', this.#onFocus, true);
-    this.dispatchEvent(new Event('toggle'));
+    this.#layer.close();
   }
 
   /**
@@ -307,89 +232,19 @@ export class RoedyNotificationBell extends HTMLElement {
    * returns the focus to it instead of to the bell's own button.
    */
   show(opener?: HTMLElement) {
-    // Still gliding out, or closed another way while it did: back into place, and nothing closes it later.
-    stopClosing(this.#pop);
-    if (this.#open) {
-      // Already open: the newest opener gets the focus back on Escape.
-      if (opener) this.#opener = opener;
-      this.#pop.focus();
-      return;
-    }
-    this.#opener = opener ?? null;
-    this.#open = true;
-    this.#still();
-    this.#render('none');
-    // The scrim first: the panel lies above it.
-    for (const layer of [this.#scrim, this.#pop]) {
-      if (this.#popover) layer.showPopover();
-      else layer.hidden = false;
-    }
-    this.#toggle.setAttribute('aria-expanded', 'true');
-    this.#place();
-    this.#body.scrollTop = 0;
-    this.#pop.focus();
-    addEventListener('resize', this.#place, { passive: true });
-    addEventListener('scroll', this.#place, { passive: true, capture: true });
-    this.ownerDocument.addEventListener('pointerdown', this.#onOutside, true);
+    if (!this.#layer.show(opener, () => this.#pop.focus())) return;
     this.ownerDocument.addEventListener('focusin', this.#onFocus, true);
-    this.dispatchEvent(new Event('toggle'));
     notifications.freshen();
   }
 
-  readonly #onOutside = (event: Event) => {
-    if (!event.composedPath().includes(this) && !this.#under(event.target)) this.close();
-  };
-
   /** A dialog that takes the focus makes the panel wait, also the next one within the moment after the one before. */
   readonly #onFocus = () => this.#look();
-
-  /**
-   * The modal dialog over the panel that `target` lies in, or on the ground around: the focus or a press there does not
-   * close the panel (as `beside` of `@roedy/ui`, which the frame does not load). The panel is in the top layer; it
-   * would cover a dialog that is not, so it closes for that.
-   */
-  #under(target: EventTarget | null): Element | null {
-    if (!(target instanceof Element)) return null;
-    const modal = this.#popover ? MODAL_ON_TOP : MODAL_IN_PAGE;
-    const dialogs = [target.closest(modal), ...target.querySelectorAll(modal)];
-    return dialogs.find((dialog) => dialog && !dialog.contains(this) && shows(dialog)) ?? null;
-  }
-
-  /** Closes the panel like Escape: the focus back to what opened it, or to the button. */
-  readonly #dismiss = () => {
-    if (!this.#open) return;
-    const opener = this.#opener;
-    this.close();
-    if (opener?.isConnected) opener.focus();
-    else this.#toggle.focus();
-  };
-
-  /** Escape and the scrim: as a sheet it glides down first, without taking taps or keys meanwhile. */
-  #glideOut() {
-    closeSheet(this.#sheet() ? this.#pop : null, this.#scrim, this.#motion(), this.#dismiss);
-  }
-
-  /** The panel is the sheet at the bottom (narrower than 640 px). */
-  #sheet(): boolean {
-    return this.#pop.classList.contains('sheet');
-  }
-
-  /** Animations on: not reduced by the system, nor turned off by the page (`--dur: 0ms`, the hub's "Animations"). */
-  #motion(): boolean {
-    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
-    return getComputedStyle(this).getPropertyValue('--dur').trim() !== '0ms';
-  }
-
-  /** Without animations nothing pops in or glides: the panel as it opens, the number as it appears. */
-  #still() {
-    this.#root.classList.toggle('still', !this.#motion());
-  }
 
   /** The notifications changed, here or on the hub's page: the number, and the panel while it is open. */
   readonly #onChange = ({ list, count, fresh }: NotificationsChange) => {
     if (fresh) this.#announce(fresh);
     this.#label();
-    if (this.#open) this.#redraw(!!list);
+    if (this.open) this.#redraw(!!list);
     if (count) {
       this.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: { unread: notifications.unread } }));
     }
@@ -417,7 +272,7 @@ export class RoedyNotificationBell extends HTMLElement {
     this.#toggle.setAttribute('aria-label', text);
     this.#toggle.title = text;
     this.#badge.textContent = unread > 99 ? '99+' : String(unread);
-    if (this.#badge.hidden && unread > 0) this.#still();
+    if (this.#badge.hidden && unread > 0) this.#layer.still();
     this.#badge.hidden = unread === 0;
   }
 
@@ -448,13 +303,13 @@ export class RoedyNotificationBell extends HTMLElement {
     if (this.#cover) this.#late = true;
     else if (list) {
       this.#render('keep');
-      this.#place();
+      this.#layer.place();
     } else this.#update();
   }
 
   /** Looks for the dialog that has the focus. With none left the page has a moment to put it back, until it is `over`. */
   #look(over = false) {
-    const cover = this.#under(this.ownerDocument.activeElement);
+    const cover = this.#layer.under(this.ownerDocument.activeElement);
     if (cover || over) this.#wait(cover);
     else if (this.#cover) this.#moment ??= setTimeout(() => this.#look(true), BACK);
   }
@@ -510,7 +365,6 @@ export class RoedyNotificationBell extends HTMLElement {
     // A focus from the keyboard comes back into view; otherwise the list stays where it was scrolled to.
     const preventScroll = !active?.matches(':focus-visible');
     this.#pop.lang = locale;
-    this.#mode();
 
     const title = doc.createElement('h2');
     title.className = 'title';
@@ -610,11 +464,10 @@ export class RoedyNotificationBell extends HTMLElement {
       retry.addEventListener('click', () => void notifications.retry().then(() => this.#pop.focus()));
       box.append(art('bellOff'), text('p', 's-title', t.failed), retry);
     } else if (view.kind === 'signed-out') {
-      const here = doc.location;
       const signIn = doc.createElement('a');
       signIn.className = 'btn';
       signIn.dataset.key = 'sign-in';
-      signIn.href = `/login?next=${encodeURIComponent(here.pathname + here.search + here.hash)}`;
+      signIn.href = signInPath(doc.location);
       signIn.append(icon(doc, 'signIn'), doc.createTextNode(t.signIn));
       box.append(art('bell'), text('p', 's-title', t.signedOut), signIn);
     } else {
@@ -741,17 +594,11 @@ export class RoedyNotificationBell extends HTMLElement {
     const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
     if (modified || !this.#onPage()) return this.close();
     event.preventDefault();
-    this.#glideOut();
+    this.#layer.glideOut();
   }
 
   #onKey(event: KeyboardEvent) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      this.#glideOut();
-      return;
-    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const items = this.#openItems();
     if (items.length === 0) return;
@@ -763,55 +610,6 @@ export class RoedyNotificationBell extends HTMLElement {
     event.preventDefault();
     next?.focus();
   }
-
-  #isSheet(): boolean {
-    const view = this.ownerDocument.defaultView;
-    const width = this.ownerDocument.documentElement.clientWidth || view?.innerWidth || 0;
-    return width > 0 && width < SHEET_BELOW;
-  }
-
-  /** Panel or sheet by the window's width; the scrim shows only under the sheet. Returns whether it is the sheet. */
-  #mode(): boolean {
-    const sheet = this.#isSheet();
-    this.#pop.classList.toggle('sheet', sheet);
-    this.#scrim.classList.toggle('sheet', sheet);
-    return sheet;
-  }
-
-  /** Places the panel at the button (below it, or above when there is more room), or as a sheet. */
-  readonly #place = () => {
-    if (!this.#open) return;
-    const view = this.ownerDocument.defaultView;
-    if (!view) return;
-    const style = this.#pop.style;
-    const sheet = this.#mode();
-    if (sheet) {
-      for (const name of ['left', 'top', 'bottom', 'max-height', 'transform-origin']) style.removeProperty(name);
-      return;
-    }
-    const button = this.#toggle.getBoundingClientRect();
-    const width = this.#pop.offsetWidth;
-    const viewWidth = this.ownerDocument.documentElement.clientWidth || view.innerWidth;
-    const viewHeight = view.innerHeight;
-    const start = this.getAttribute('align') === 'start';
-    const wanted = start ? button.left - OVER : button.right + OVER - width;
-    const left = Math.max(EDGE, Math.min(wanted, viewWidth - width - EDGE));
-    const below = viewHeight - button.bottom - GAP - EDGE;
-    const above = button.top - GAP - EDGE;
-    // The height the panel would take: the window may have shortened its list already.
-    const height = this.#pop.offsetHeight - this.#body.offsetHeight + Math.min(this.#body.scrollHeight, LIST_MAX);
-    const up = height > below && above > below;
-    style.setProperty('left', `${Math.round(left)}px`);
-    style.setProperty('max-height', `${Math.max(0, Math.floor(up ? above : below))}px`);
-    if (up) {
-      style.setProperty('top', 'auto');
-      style.setProperty('bottom', `${Math.round(viewHeight - button.top + GAP)}px`);
-    } else {
-      style.setProperty('top', `${Math.round(button.bottom + GAP)}px`);
-      style.setProperty('bottom', 'auto');
-    }
-    style.setProperty('transform-origin', `${up ? 'bottom' : 'top'} ${start ? 'left' : 'right'}`);
-  };
 }
 
 if (!customElements.get(TAG)) customElements.define(TAG, RoedyNotificationBell);

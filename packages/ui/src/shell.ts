@@ -31,25 +31,8 @@ export interface AvatarValues {
   color: string | null;
 }
 
-/**
- * The avatar's colour until one is picked: apricot, in every app and area alike, so that a person looks the same
- * everywhere (the accent differs from app to app).
- */
-export const AVATAR_DEFAULT = 'apricot';
-
-/** The avatar's colours: its fill and ink, and the soft tone and its ink the header's round avatar takes. */
-export function avatarColors(
-  color: string | null | undefined,
-  dark: boolean,
-): { bg: string; fg: string; soft: string; softFg: string } {
-  const bg = `var(--${color || AVATAR_DEFAULT})`;
-  return {
-    bg,
-    fg: `var(--${color || AVATAR_DEFAULT}-ink)`,
-    soft: `color-mix(in oklab, ${bg} ${dark ? 22 : 26}%, var(--surface))`,
-    softFg: dark ? `color-mix(in oklab, ${bg} 80%, white)` : `color-mix(in oklab, ${bg} 52%, #2b1405)`,
-  };
-}
+// The avatar's colours come from the tokens, for the hub's frame too, which shows it without Svelte.
+export { AVATAR_DEFAULT, avatarColors } from '@roedy/tokens';
 
 /**
  * The brand at the start of the header: the logo and the name of the app, or of its entry that is open – the hub's

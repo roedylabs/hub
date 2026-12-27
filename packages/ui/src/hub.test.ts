@@ -106,6 +106,35 @@ describe('connectHub', () => {
     expect(hubPrefs().font_size).toBe('large');
   });
 
+  it('follows a choice in the account menu of the same tab, which a session read before it does not undo', async () => {
+    let answer: (value: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))),
+    );
+    disconnect = connectHub({ root: null });
+    const menu = document.createElement('div');
+    document.body.append(menu);
+    const change = (detail: unknown) => menu.dispatchEvent(new CustomEvent('change', { bubbles: true, detail }));
+    change({ prefs: { ...DEFAULT_PREFS, theme: 'dark', language: 'de', time_format: '12h', region: 'XX' } });
+    expect(hubPrefs()).toMatchObject({ theme: 'dark', language: 'de', time_format: '12h', region: null });
+    expect(settings().lang()).toBe('de');
+    answer(new Response(JSON.stringify({ prefs: DEFAULT_PREFS })));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(hubPrefs().theme).toBe('dark');
+
+    // Fields and other parts of the frame have events of the same name.
+    menu.dispatchEvent(new Event('change', { bubbles: true }));
+    for (const detail of [null, 3, { unread: 2 }, { prefs: null }, { prefs: 'x' }]) change(detail);
+    expect(hubPrefs().theme).toBe('dark');
+
+    disconnect();
+    disconnect = undefined;
+    change({ prefs: { ...DEFAULT_PREFS, theme: 'light' } });
+    expect(hubPrefs().theme).toBe('dark');
+    menu.remove();
+  });
+
   it('keeps the copy when signed out and drops what it does not know', async () => {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ undo_delay: 3 }));
     const fetch = stubSession(null, 401);

@@ -8,8 +8,9 @@
  *
  * Order: the copy in `localStorage["roedy.hub.prefs"]` first (before the
  * first request, no flash), then `GET /api/v1/session`; changes in another
- * tab of the hub arrive as `storage` events. The hub's own web app connects
- * its state with `connectSettings()` instead.
+ * tab arrive as `storage` events, a choice in the frame's account menu of
+ * this one as its event `change`. The hub's own web app connects its state
+ * with `connectSettings()` instead.
  */
 import { api } from './api.ts';
 import {
@@ -41,7 +42,7 @@ export interface ConnectHubOptions {
   root?: HTMLElement | null;
   /** Storage with the copy; default `localStorage`. */
   storage?: Pick<Storage, 'getItem'>;
-  /** Without `GET /api/v1/session` (e.g. the app already loaded it): only the copy and the `storage` events. */
+  /** Without `GET /api/v1/session` (e.g. the app already loaded it): only the copy and the events after it. */
   session?: false | { prefs?: unknown };
 }
 
@@ -77,18 +78,26 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
   });
 
   let live = true;
-  /** Counts the copies taken from `storage` events: a session response older than one of them is stale. */
-  let fromStorage = 0;
+  /** Counts the changes taken from events: a session response older than one of them is stale. */
+  let changes = 0;
   const onStorage = (event: StorageEvent) => {
     if (event.key === PREFS_KEY || event.key === null) {
-      fromStorage++;
+      changes++;
       take(readHubPrefs(storage));
     }
+  };
+  /** From `<roedy-account-menu>`, with all the shared settings; other `change` events carry none. */
+  const onChange = (event: Event) => {
+    const prefs = (event as CustomEvent<{ prefs?: unknown } | null | undefined>).detail?.prefs;
+    if (typeof prefs !== 'object' || prefs === null) return;
+    changes++;
+    take(knownPrefs(prefs));
   };
   const onLanguage = () => {
     state.browserLang = browserLang();
   };
   globalThis.addEventListener?.('storage', onStorage);
+  globalThis.addEventListener?.('change', onChange);
   globalThis.addEventListener?.('languagechange', onLanguage);
 
   const stop = root
@@ -101,14 +110,14 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
     : () => {};
 
   if (options.session !== false) {
-    const before = fromStorage;
+    const before = changes;
     const session = options.session
       ? Promise.resolve(options.session)
       : api<{ prefs?: unknown } | null>('GET', 'session');
     session.then(
       (body) => {
-        // A change in another tab after the request started is newer than this answer.
-        if (!live || before !== fromStorage) return;
+        // A change after the request started is newer than this answer.
+        if (!live || before !== changes) return;
         if (body && typeof body.prefs === 'object' && body.prefs !== null) take(knownPrefs(body.prefs));
       },
       // Signed out or no connection: the copy stays.
@@ -119,6 +128,7 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
   return () => {
     live = false;
     globalThis.removeEventListener?.('storage', onStorage);
+    globalThis.removeEventListener?.('change', onChange);
     globalThis.removeEventListener?.('languagechange', onLanguage);
     stop();
     connectSettings({});

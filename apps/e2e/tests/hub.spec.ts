@@ -596,6 +596,167 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   );
 });
 
+test('the account menu in the example app: sign-in, colour scheme and language, sign-out', async ({ browser }) => {
+  // A session of its own, since the test ends it. Signed out, the menu leads to the sign-in and back.
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' });
+  const page = await newPage(context);
+  const blocked: string[] = [];
+  page.on('console', (message) => {
+    if (/content security policy/i.test(message.text())) blocked.push(message.text());
+  });
+  await page.goto('/example/');
+  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  const guest = page.getByRole('group', { name: 'Account' });
+  await expect(guest).toContainText('You’re not signed in');
+  await expectAccessible(page, 'account menu without an account');
+  await guest.getByRole('link', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(`${env.url}/login?next=%2Fexample%2F`);
+  await page.locator('#si-login').fill(admin.email);
+  await button(page, 'Continue').click();
+  await page.locator('#si-pw').fill(admin.password);
+  await button(page, 'Sign in').click();
+  await page.locator('#si-otp').fill(await need(admin.app, 'authenticator app').next());
+  await button(page, 'Verify').click();
+  await expect(page).toHaveURL(`${env.url}/example/`);
+
+  const avatar = page.getByRole('button', { name: admin.name });
+  await avatar.click();
+  await expect(avatar).toHaveAttribute('aria-expanded', 'true');
+  const menu = page.getByRole('group', { name: admin.name });
+  await expect(menu).toContainText(admin.email);
+  await expect(menu.getByRole('link', { name: 'Manage account' })).toHaveAttribute('href', '/hub/account');
+  await expect(menu.getByRole('link', { name: 'Administration' })).toHaveAttribute('href', '/hub/admin');
+  // Left to the system: what it shows is marked.
+  await expect(menu.getByRole('radio', { name: 'Light' })).toBeChecked();
+  // Styled without a `style-src` on the page.
+  const pop = page.locator('roedy-account-menu .pop');
+  await expect(pop).toHaveCSS('border-radius', '30px');
+  await expect(pop).toHaveCSS('background-color', 'rgb(255, 253, 250)');
+  await expectAccessible(page, 'account menu open');
+
+  // Beside it another tab of the app and one of the hub. Neither loads again below, which would lose `sameDocument`.
+  const [other, hub] = [await newPage(context), await newPage(context)];
+  await other.goto('/example/');
+  await hub.goto('/hub/start');
+  await expect(hub.getByRole('heading', { level: 1, name: 'Hello, Alex' })).toBeVisible();
+  for (const tab of [page, other, hub]) await tab.evaluate(() => Object.assign(window, { sameDocument: true }));
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/\/api\/v1\/(session|settings)$/.test(request.url())) requests.push(`${request.method()} ${request.url()}`);
+  });
+
+  await menu.getByRole('radio', { name: 'Dark' }).click();
+  for (const tab of [page, other]) await expect(tab.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(hub.locator('html')).toHaveAttribute('data-mode', 'dark');
+  await expect(menu.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  await expect(pop).toHaveCSS('background-color', 'rgb(50, 43, 37)');
+  await expectAccessible(page, 'account menu after the choice of dark');
+
+  // The menu speaks the language chosen in it, and the focus stays on the choice.
+  const german = menu.getByRole('radio', { name: `DE ${de.region_lang_de}` });
+  await german.focus();
+  await page.keyboard.press('Space');
+  await expect(menu.getByRole('radio', { name: de.account_dark })).toBeVisible();
+  await expect(german).toBeChecked();
+  await expect(german).toBeFocused();
+  await expect(other.getByRole('button', { name: de.bell_toggle })).toBeVisible();
+  await expect(hub.locator('html')).toHaveAttribute('lang', 'de');
+
+  // Then there is quiet: the tabs do not answer each other.
+  let seen = -1;
+  const quiet = () => {
+    const before = seen;
+    seen = requests.length;
+    return seen === before;
+  };
+  await expect.poll(quiet, { intervals: [1_000] }).toBe(true);
+  expect(requests.filter((request) => request.startsWith('PUT'))).toHaveLength(2);
+  for (const tab of [page, other, hub]) expect(await tab.evaluate(() => 'sameDocument' in window)).toBe(true);
+
+  // The other way round: the menu follows the hub's tab, back to the system's as the tests after this one expect it.
+  await hub.goto('/hub/account/language');
+  await hub.getByRole('radio', { name: de.region_lang_system }).click();
+  await expect(menu.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(german).not.toBeChecked();
+  await hub.goto('/hub/account/appearance');
+  await hub.getByRole('radio', { name: 'System' }).click();
+  await expect(menu.getByRole('radio', { name: 'Light' })).toBeChecked();
+  await expect(pop).toHaveCSS('background-color', 'rgb(255, 253, 250)');
+
+  const loggedOut = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/logout'));
+  await menu.getByRole('button', { name: 'Sign out' }).click();
+  expect((await loggedOut).status()).toBe(204);
+  await expect(page).toHaveURL(`${env.url}/login`);
+  // The other tabs hear of it: the hub's leads to the sign-in, the app's menu offers it.
+  await expect(hub).toHaveURL(/\/login\?next=/);
+  await expect(other.getByRole('button', { name: 'Account', exact: true })).toBeVisible();
+  expect(blocked).toEqual([]);
+});
+
+test('on the phone the app switcher and the account menu of the example app are sheets', async ({ browser }) => {
+  const page = await newPage(
+    await newContext(browser, { view: 'mobile', theme: 'dark' }, need(admin.state, 'session')),
+  );
+  await page.goto('/example/');
+  await state(page, 'Example', 'example app on the phone');
+  /** The sheet lies at the lower edge of the window, from side to side. */
+  const atTheEdge = async (sheet: Locator) => {
+    const { x, y, width, height } = need((await sheet.boundingBox()) ?? undefined, 'sheet');
+    expect([x, width, Math.round(y + height)]).toEqual([0, 390, 844]);
+  };
+
+  // From a button of the app's own, as in its bar at the bottom: the focus returns there.
+  await page.evaluate(() => {
+    const tab = Object.assign(document.createElement('button'), { textContent: 'All apps' });
+    tab.style.minHeight = '44px';
+    const switcher = document.querySelector('roedy-app-switcher') as HTMLElement & { show(opener: HTMLElement): void };
+    tab.addEventListener('click', () => switcher.show(tab));
+    document.querySelector('main')?.append(tab);
+  });
+  const opener = page.getByRole('button', { name: 'All apps' });
+  await opener.click();
+  const apps = page.getByRole('dialog', { name: 'Apps' });
+  await expect(apps).toBeFocused();
+  await atTheEdge(apps);
+  await expect(apps.getByRole('link')).toHaveText(['Start', 'Account', 'Admin', 'Example']);
+  await expect(apps.getByRole('link', { name: 'Example' })).toHaveAttribute('aria-current', 'page');
+  await expectAccessible(page, 'app switcher as a sheet');
+  await page.keyboard.press('Escape');
+  await expect(apps).toBeHidden();
+  await expect(opener).toBeFocused();
+
+  const avatar = page.getByRole('button', { name: admin.name });
+  await avatar.click();
+  const account = page.getByRole('dialog', { name: admin.name });
+  await expect(account).toBeFocused();
+  await atTheEdge(account);
+  await expect(account.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  await expectAccessible(page, 'account menu as a sheet');
+
+  // A choice that does not reach the hub: the sheet goes back to what applied, and the message lies above it.
+  await page.route('**/api/v1/settings', (route) => route.abort());
+  await account.getByRole('radio', { name: 'Light' }).click();
+  const message = page.getByRole('alert');
+  await expect(message).toHaveText('Change not saved. Please try again.');
+  await expect(account.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  const onTop = await message.evaluate((toast) => {
+    const { left, top, width, height } = toast.getBoundingClientRect();
+    return toast.contains((toast.getRootNode() as ShadowRoot).elementFromPoint(left + width / 2, top + height / 2));
+  });
+  expect(onTop).toBe(true);
+  await expectAccessible(page, 'account menu after a choice that was not stored');
+  await page.unroute('**/api/v1/settings');
+
+  // A tap beside the sheet closes it.
+  await page.mouse.click(195, 60);
+  await expect(account).toBeHidden();
+  await expect(avatar).toBeFocused();
+
+  await avatar.click();
+  await account.getByRole('link', { name: 'Manage account' }).click();
+  await expect(page).toHaveURL(/\/hub\/account$/);
+});
+
 test('the example app sends a notification; the bell shows it live in every tab', async ({ browser }) => {
   const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
   /** The unread count a bell's button names. */
@@ -1381,6 +1542,6 @@ test('sign-out closes the streams and clears the site data', async ({ browser })
     .toEqual({ sse: 'sign-out', ws: 'sign-out' });
   // The app gets no identity any more: its page is public, `whoami` is not (contract § 5.1).
   await app.reload();
-  await expect(app.getByText('Not signed in')).toBeVisible();
+  await expect(app.getByText('Not signed in', { exact: true })).toBeVisible();
   expect(await app.evaluate(async () => (await fetch('/example/whoami')).status)).toBe(401);
 });

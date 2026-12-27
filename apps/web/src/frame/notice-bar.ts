@@ -42,6 +42,7 @@
  * included – brought other notices than before, `dismiss` (bubbles,
  * `detail.revision`) when someone closes the banner. Parts: `notice` (each row), `link`, `close`.
  */
+import { adoptStyles, localPath, request } from './base.ts';
 import { BANNER_ICONS, icon, type BannerIcon } from './icons.ts';
 import { NOTICE_MESSAGES, localeOf, type Locale, type NoticeMessages } from './messages.ts';
 import { NOTICE_CSS, TONE_NAMES, type Tone } from './notice-styles.ts';
@@ -112,17 +113,6 @@ function time(value: unknown): number | null {
   if (typeof value !== 'string') return null;
   const at = Date.parse(value);
   return Number.isFinite(at) ? at : null;
-}
-
-/** A path on this origin (as the switcher's links), else `null`. */
-function localPath(value: unknown): string | null {
-  return typeof value === 'string' &&
-    /^\/(?![/\\])/.test(value) &&
-    !value.includes('\\') &&
-    // eslint-disable-next-line no-control-regex -- control characters are what it looks for
-    !/[\u0000-\u001f\u007f]/.test(value)
-    ? value
-    : null;
 }
 
 /** An `https://` address with a host (the server allows no other), else `null`. */
@@ -264,31 +254,11 @@ export function reopenBanner(doc: Pick<Document, 'querySelectorAll'> = document)
 /** Loads the notices; `null` on a network or server error (the bar then keeps what it shows). */
 export async function loadNotices(): Promise<Notices | null> {
   try {
-    const response = await fetch(NOTICES_URL, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    });
+    const response = await request(NOTICES_URL);
     if (!response.ok) return null;
     return parseNotices(await response.json());
   } catch {
     return null;
-  }
-}
-
-let sharedSheet: CSSStyleSheet | undefined;
-
-function adoptStyles(root: ShadowRoot) {
-  if ('adoptedStyleSheets' in root && typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype) {
-    if (!sharedSheet) {
-      sharedSheet = new CSSStyleSheet();
-      sharedSheet.replaceSync(NOTICE_CSS);
-    }
-    root.adoptedStyleSheets = [sharedSheet];
-  } else {
-    const style = document.createElement('style');
-    style.textContent = NOTICE_CSS;
-    root.append(style);
   }
 }
 
@@ -318,7 +288,7 @@ export class RoedyNoticeBar extends HTMLElement {
   constructor() {
     super();
     this.#shadow = this.attachShadow({ mode: 'open' });
-    adoptStyles(this.#shadow);
+    adoptStyles(this.#shadow, NOTICE_CSS);
     const doc = this.ownerDocument;
     this.#root = doc.createElement('div');
     this.#root.className = 'root';

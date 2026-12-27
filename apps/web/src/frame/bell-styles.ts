@@ -3,16 +3,11 @@
  * tokens like the app switcher's (`styles.ts`): the page's tokens where it
  * sets them, the tokens' light or dark values (`.dark`) where it does not.
  * The panel looks like the switcher's menu (design variant A, approved on
- * 2026-11-28); below 640 px it is Roedy Webmail's bottom sheet: edge to edge
- * over a scrim of its own, square at the bottom, a hairline and its shadow
- * upward and its colour carried on below it (`--sheet-sh`), the grab handle
- * on top, the list scrolling between the head and the room at the bottom.
+ * 2026-11-28); below 640 px it is the frame's sheet, the list scrolling
+ * between the head and the room at the bottom.
  */
-import { DEFAULT_ACCENT, EASINGS, FONT_SANS, FONT_SERIF, KEYFRAMES, PALETTE } from '@roedy/tokens';
-import { modeVars } from './styles.ts';
+import { frameCss, layerCss, SR, TOGGLE } from './styles.ts';
 
-/** Narrower than this, the panel is a sheet at the bottom (px). */
-export const SHEET_BELOW = 640;
 /** The panel's list scrolls from this height on (px); the sheet's takes the room there is. */
 export const LIST_MAX = 420;
 /**
@@ -21,64 +16,28 @@ export const LIST_MAX = 420;
  */
 const STATE_HEIGHT = 200;
 
-const USED = [
-  '--surface',
-  '--surface2',
-  '--sunken',
-  '--pop',
-  '--fg',
-  '--mfg',
-  '--hov',
-  '--bd',
-  '--danger',
-  '--sh1',
-  '--sh3',
-  '--scrim',
-  '--sheet-sh',
-  '--grab',
-] as const;
+const USED = ['--surface', '--surface2', '--mfg', '--hov', '--danger', '--sh1'] as const;
 
 export const BELL_CSS = `
-:host{display:inline-block;vertical-align:middle;line-height:normal}
-:host([hidden]){display:none}
-.root{${modeVars('light', USED)}--_acc:var(--acc,${PALETTE[DEFAULT_ACCENT][0]});--_accink:var(--accink,${PALETTE[DEFAULT_ACCENT][1]});--_dur:var(--dur,220ms);--_glide:var(--ease-glide,${EASINGS['--ease-glide']});--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
-.root.dark{${modeVars('dark', USED)}color-scheme:dark}
-*,*::before,*::after{box-sizing:border-box}
-button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+${frameCss(USED)}
 button:disabled{cursor:default;opacity:.45}
-.icon{width:1em;height:1em;flex-shrink:0;display:block}
-:focus{outline:none}
-:focus-visible{outline:2px solid var(--_acc);outline-offset:2px}
-.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+${SR}
 
-.toggle{position:relative;width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;color:var(--_mfg);font-size:20px;transition:background-color var(--_dur),color var(--_dur)}
-.toggle[aria-expanded="true"]{background:var(--_accsoft);color:var(--_deep)}
-@media (hover:hover){.toggle:hover{background:var(--_hov);color:var(--_fg)}}
-.toggle:active{background:var(--_hov)}
+${TOGGLE}
 .badge{position:absolute;top:2px;right:1px;min-width:19px;height:19px;padding:0 5px;border-radius:9999px;background:var(--_acc);color:var(--_accink);font-size:11px;font-weight:800;line-height:19px;text-align:center;box-shadow:0 0 0 2.5px var(--_surface);pointer-events:none;animation:snPop 260ms cubic-bezier(.2,1.2,.3,1)}
 .badge[hidden]{display:none}
 
-.pop{position:fixed;inset:auto;margin:0;border:0;padding:16px 10px 10px;width:min(392px,calc(100vw - 24px));max-height:calc(100vh - 24px);flex-direction:column;overflow:hidden;border-radius:28px;background:var(--_pop);color:var(--_fg);box-shadow:0 0 0 1px var(--_bd),var(--_sh3);cursor:default;animation:snPop 260ms cubic-bezier(.2,1.2,.3,1)}
-.pop[hidden]{display:none}
+${layerCss('.badge')}
+.pop{padding:16px 10px 10px;width:min(392px,calc(100vw - 24px));max-height:calc(100vh - 24px);flex-direction:column;overflow:hidden;border-radius:28px}
 .pop:popover-open{display:flex}
 .pop:not([popover]):not([hidden]){display:flex}
-.pop.sheet{left:0;right:0;bottom:0;top:auto;width:auto;max-height:calc(100% - 48px);border-radius:28px 28px 0 0;padding:8px 10px calc(28px + env(safe-area-inset-bottom,0px));box-shadow:var(--_sheet-sh);touch-action:pan-y;animation:glide 500ms var(--_glide)}
-.pop::backdrop,.scrim::backdrop{background:transparent}
-.scrim{display:none;position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;border:0;padding:0;background:var(--_scrim);animation:snFade 400ms ease-out}
-.scrim.sheet:popover-open{display:block}
-.scrim.sheet:not([popover]):not([hidden]){display:block}
-.grip{display:none}
-.sheet .grip{display:grid;place-items:center;flex-shrink:0;align-self:stretch;height:24px;margin:-8px -10px 4px;touch-action:none;cursor:grab}
-.grip::before{content:'';width:36px;height:5px;border-radius:9999px;background:var(--_grab)}
+.pop.sheet{padding:0 10px calc(28px + env(safe-area-inset-bottom,0px))}
+.sheet .grip{margin:0 -10px 4px}
 .sheet .head{padding-right:6px}
 .body{min-height:0;max-height:${LIST_MAX}px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
-.sheet .body{flex:1;max-height:none}
-@keyframes snPop{${KEYFRAMES.snPop}}
-@keyframes snFade{${KEYFRAMES.snFade}}
-@keyframes glide{from{transform:translateY(100%)}to{transform:none}}
-.still .pop,.still .scrim,.still .badge{animation:none}
+.sheet .body{padding:0}
 .still .all{transition:none}
-@media (prefers-reduced-motion:reduce){.pop,.pop.sheet,.scrim,.badge{animation:none}.toggle,.all{transition:none}}
+@media (prefers-reduced-motion:reduce){.toggle,.all{transition:none}}
 
 .head{flex-shrink:0;display:flex;align-items:center;gap:10px;padding:2px 8px 8px 12px}
 .title{margin:0;font-family:var(--_serif);font-size:18px;font-weight:400;line-height:1.3}
