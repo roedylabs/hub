@@ -31,6 +31,10 @@
  * Only the latest read writes the state, a change saved in the meantime wins
  * over an older read, and nothing is written once the page is left. After a
  * change of name, address or avatar the session follows (header, account menu).
+ * The browser's other tabs hear of a name, photo or colour the server has
+ * saved (`session.announce`); this page hears of theirs through its session
+ * (`catchUp`). What could not load comes by itself once the connection is back
+ * (`reload`).
  *
  * Taken over in part from Roedy Mail (`apps/web/src/lib/profile.svelte.ts`):
  * the races of "Resend link" and "Discard change".
@@ -56,7 +60,7 @@ import { loginHref } from '#lib/next.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { CODE_LENGTH, needsReauth, reauthError } from '#lib/reauth.ts';
 import { forgetAccount } from '#lib/state/account.ts';
-import { session } from '#lib/state/session.svelte.ts';
+import { session, type Me } from '#lib/state/session.svelte.ts';
 
 /** Address of the page (`next` of a fresh sign-in). */
 export const PROFILE_PATH = '/hub/account/profile';
@@ -135,14 +139,10 @@ export interface EmailErrors {
   code?: string;
 }
 
-/** A read of `auth/me` and the number of its request (`#readMe`). */
-interface NumberedRead {
-  me: ProfileMe;
-  asked: number;
-}
-
 /** Result of reading `auth/me` again (`#reread`). */
 type Read = { me: ProfileMe } | { error: unknown } | null;
+
+const sameAvatar = (a: AvatarValues, b: AvatarValues): boolean => a.photo === b.photo && a.color === b.color;
 
 /**
  * The photo as a square of `PHOTO_SIDE` px from its middle, as a data URL (WebP, else PNG): the browser decodes and
@@ -176,6 +176,7 @@ export class ProfilePage {
   status = $state<LoadStatus>('loading');
   /** Text of the failed first load. */
   loadError = $state('');
+  /** The failed first load runs again: its card stays until the answer, the button busy. */
   retrying = $state(false);
   /** Authenticator apps and recovery codes; `null` until known. */
   apps = $state<ProfileApp[] | null>(null);
@@ -215,8 +216,17 @@ export class ProfilePage {
   #disposed = false;
   /** Counts the writes of `me` and the starts of `load`: a read applies only if nothing happened since it started. */
   #version = 0;
+  /** Number of the newest load; while it is on its way `#loading`. */
+  #load = 0;
+  #loading = $state(false);
+  /** The connection came back while the newest load was on its way (`reload`). */
+  #returned = false;
+  /** The session's account the page compared its own with last (`catchUp`). */
+  #seen: Me | null = null;
   /** Number of the latest read of `auth/me` applied (`#readMe`): the answer to an older one is outdated. */
   #readApplied = 0;
+  /** Number of the latest read by `load` or `#reread`: until it or a later one applies, the next is due (`reload`). */
+  #due = 0;
   /** Counts the accounts shown (`follow`): an answer for the previous account changes nothing on the page. */
   #account = 0;
   #copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -229,15 +239,19 @@ export class ProfilePage {
 
   /**
    * First load and "Try again": reads `auth/me`, the apps and the devices. Only the most recent read writes; a
-   * change saved while it runs (newer than the read) stays.
+   * change saved while it runs stays.
    */
   async load(): Promise<void> {
     if (this.#disposed) return;
+    const load = ++this.#load;
     const version = ++this.#version;
-    if (!this.me) this.status = 'loading';
+    const asked = (this.#due = session.askSystemMail());
+    const { user } = session;
+    this.#loading = true;
+    if (!this.me && !this.retrying) this.status = 'loading';
     const [read, mfa, sessions] = await Promise.allSettled([
       // Every read with a deadline: one that stalls must not keep the page loading without "Try again".
-      this.#readMe(),
+      this.#readMe(asked),
       api<{ devices: ProfileApp[]; recovery: { unused: number } | null }>('GET', 'auth/totp/devices', undefined, {
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       }),
@@ -245,16 +259,28 @@ export class ProfilePage {
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       }),
     ]);
-    this.retrying = false;
-    if (this.#disposed || version !== this.#version) return;
+    if (this.#disposed || load !== this.#load) return;
+    this.#loading = false;
+    // The connection came back meanwhile: what got no answer before is asked for once more, before it shows as missing.
+    const again = this.#returned && [read, mfa, sessions].some((r) => r.status === 'rejected');
+    this.#returned = false;
+    if (again) return this.load();
     // A side read that failed leaves its values unknown ("Not available"), not those of an earlier read.
     this.apps = mfa.status === 'fulfilled' ? mfa.value.devices : null;
     this.codesLeft = mfa.status === 'fulfilled' ? (mfa.value.recovery?.unused ?? null) : null;
     this.devices = sessions.status === 'fulfilled' ? sessions.value.sessions.length : null;
+    // The account was changed here meanwhile.
+    if (version !== this.#version) {
+      if (read.status === 'fulfilled') this.#askAgain();
+      return;
+    }
     if (read.status === 'fulfilled') {
-      this.#readApplied = read.value.asked;
-      this.#write(read.value.me);
+      this.#readApplied = asked;
+      this.#seen = user;
+      this.#write(read.value);
       this.status = 'ready';
+      // A later read has failed, or is still on its way.
+      if (asked < this.#due) this.#askAgain();
       return;
     }
     const error: unknown = read.reason;
@@ -267,10 +293,68 @@ export class ProfilePage {
   }
 
   /** "Try again" of the failed first load. */
-  retry(): void {
-    if (this.retrying) return;
+  async retry(): Promise<void> {
+    if (this.retrying || this.#disposed) return;
     this.retrying = true;
-    void this.load();
+    await this.load();
+    this.retrying = false;
+  }
+
+  /**
+   * The connection is back (`network.onReturn`): what is missing loads by itself, the page, a value that shows as "Not
+   * available" or another look at the account (`#due`); what is being typed stays. A load on its way is not dropped
+   * for a new one, as often its own answer is what brought the connection back. With all of it there, what another tab
+   * changed may still be missing.
+   */
+  reload(): void {
+    const due = this.#readApplied < this.#due;
+    if (this.#loading) this.#returned = true;
+    else if (this.status === 'failed') void this.retry();
+    else if (due || this.devices === null || (this.mfa && this.apps === null)) void this.load();
+    else {
+      this.#seen = null;
+      void this.catchUp();
+    }
+  }
+
+  /** A change of its own or a load is on its way: what another tab changed waits for it (`catchUp`). */
+  get occupied(): boolean {
+    return this.saving || this.photoBusy || this.#colorSending || this.#loading;
+  }
+
+  /**
+   * The session's account was read again, as in every tab when another one has saved something (`#lib/state/account.ts`).
+   * If its name, photo or colour is not the page's, the page reads its own again: these three alone, the rest comes
+   * with the next load, together with what belongs to it (apps, codes). A failure changes nothing and says nothing; the
+   * page looks once more when the connection is back (`reload`).
+   */
+  async catchUp(): Promise<void> {
+    const { me } = this;
+    const { user } = session;
+    if (!me || this.occupied || user === this.#seen) return;
+    this.#seen = user;
+    if (user?.id !== me.id) return;
+    if (user.name === me.display_name && sameAvatar(user.avatar, me.avatar)) return;
+    const version = this.#version;
+    let read: ProfileMe;
+    try {
+      read = await this.#readMe();
+    } catch {
+      return;
+    }
+    const now = this.me;
+    if (this.#disposed || now?.id !== read.id) return;
+    // The session changed again meanwhile, so this answer may be older than that: the look at the new one decides, which
+    // has begun already or begins here.
+    if (session.user !== user) return this.catchUp();
+    // Changed here meanwhile, so the answer may be older than that: once more, after what is still on its way.
+    if (this.occupied || version !== this.#version) {
+      this.#seen = null;
+      return this.catchUp();
+    }
+    this.#write({ ...now, display_name: read.display_name, avatar: read.avatar });
+    // The session's answer may be older than a photo or colour changed here while it was on its way.
+    if (!sameAvatar(session.avatar, read.avatar)) session.setAvatar(read.avatar);
   }
 
   /**
@@ -352,8 +436,9 @@ export class ProfilePage {
     const account = this.#account;
     try {
       const res = await api<ProfileResponse>('PATCH', 'auth/me', { display_name: name });
-      // Header and account menu follow a saved name also after the page was left.
+      // Header and account menu follow a saved name also after the page was left, and so do the other tabs.
       this.#syncSession();
+      session.announce();
       if (this.#disposed || account !== this.#account) return;
       this.#applyUser(res.user);
       this.nameDraft = null;
@@ -416,6 +501,7 @@ export class ProfilePage {
     this.sending = true;
     const codeApp = this.codeAppId;
     const asked = session.askSystemMail();
+    const applied = this.#readApplied;
     try {
       const body = {
         email,
@@ -433,6 +519,8 @@ export class ProfilePage {
         const name = this.me?.display_name ?? res.user.display_name;
         this.#applyUser({ ...res.user, display_name: name }, { email_change: res.email_change ?? null });
         if (this.#disposed) return;
+        // The account was read meanwhile, perhaps after a newer change made elsewhere.
+        if (this.#readApplied !== applied) this.#askAgain();
         if (sent) ui.toasts.show(m.prof_em_sent(), 'ti-send');
         else ui.toasts.show(m.prof_em_saved(), 'ti-circle-check');
       } else {
@@ -442,6 +530,8 @@ export class ProfilePage {
         this.#syncSession();
       }
     } catch (error) {
+      // Without an answer the link may have been sent all the same.
+      if (isOffline(error)) this.#askAgain();
       if (this.em === em) this.#sendFailed(error, mfa);
     } finally {
       this.sending = false;
@@ -502,11 +592,11 @@ export class ProfilePage {
       });
       session.setSystemMail(true, asked);
       const me = this.me;
-      if (this.#disposed || !me || !this.#unchanged(before)) return;
+      if (this.#disposed || !me || !this.#unchanged(before)) return this.#askAgain();
       this.#write({ ...me, email_change: open });
       ui.toasts.show(first ? m.prof_em_sent() : m.prof_em_resent(), 'ti-send');
     } catch (error) {
-      if (this.#disposed || !this.#unchanged(before)) return;
+      if (this.#disposed || !this.#unchanged(before)) return this.#askAgain();
       if (isApiError(error, 502, 'mail_failed')) {
         this.pendErr =
           error.body.previous_link_valid === true ? m.profile_resend_failed_valid() : m.profile_resend_failed();
@@ -562,9 +652,8 @@ export class ProfilePage {
       }
       this.pendErr = null;
       const now = this.me;
-      if (now && now.id === shown.id && now.email_change?.email === clicked.email) {
-        this.#write({ ...now, email_change: null });
-      }
+      if (now && this.#unchanged(shown)) this.#write({ ...now, email_change: null });
+      else this.#askAgain();
       ui.toasts.show(m.prof_em_dropped());
     } finally {
       this.checking = false;
@@ -600,6 +689,7 @@ export class ProfilePage {
       if (!this.#owns(owner)) return;
       // The server stores nothing if the session's account is another by now (409 `account_mismatch`).
       const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar', { image, id: owner });
+      session.announce();
       if (!this.#avatar(owner, res.avatar)) return;
       ui.toasts.show(m.prof_photo_done(), 'ti-photo');
     } catch (error) {
@@ -619,6 +709,7 @@ export class ProfilePage {
     try {
       // The server removes nothing if the session's account is another by now (409 `account_mismatch`).
       const res = await api<{ avatar: AvatarValues }>('DELETE', 'auth/me/avatar', { id: owner });
+      session.announce();
       if (!this.#avatar(owner, res.avatar)) return;
       this.photoErr = null;
       ui.toasts.show(m.prof_photo_removed(), 'ti-trash');
@@ -634,7 +725,7 @@ export class ProfilePage {
    * entry and moves to the end); one request at a time sends them (`#sendColors`).
    */
   #colorQueue: { owner: string; color: AvatarColor }[] = [];
-  #colorSending = false;
+  #colorSending = $state(false);
   /** The account whose colour request is on its way. */
   #colorInFlight: string | null = null;
   /** The colour the server last confirmed, per account, while choices are on their way: what a refused one goes back to. */
@@ -667,6 +758,7 @@ export class ProfilePage {
       this.#colorInFlight = owner;
       try {
         const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color, id: owner });
+        session.announce();
         this.#colorSaved[owner] = res.avatar.color as AvatarColor | null;
         // A newer choice of the same account is on its way: it decides what shows.
         if (this.#newerColor(owner)) continue;
@@ -797,31 +889,33 @@ export class ProfilePage {
    * Reads `auth/me`, numbered in the order the requests start (`asked`). What it says about the system mail goes to
    * the session, for every page, whatever becomes of the rest here.
    */
-  async #readMe(): Promise<NumberedRead> {
-    const asked = session.askSystemMail();
+  async #readMe(asked = session.askSystemMail()): Promise<ProfileMe> {
     const { system_mail_configured: configured, ...me } = await api<ProfileAnswer>('GET', 'auth/me', undefined, {
       signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });
     session.setSystemMail(configured, asked);
-    return { me, asked };
+    return me;
   }
 
   /**
    * Reads `auth/me` for a change not confirmed yet and applies address, pending change and `mfa_enabled`. `null`: the
-   * page changed in the meantime, the newer state stays and decides; `error`: no answer, nothing changed. Once a later
-   * read applies, `me` is what that one says.
+   * page changed in the meantime, what it shows stays until the next read (`#askAgain`); `error`: no answer, nothing
+   * changed. Once a later read applies, `me` is what that one says.
    */
   async #reread(before: ProfileMe): Promise<Read> {
-    let answer: NumberedRead;
+    const asked = (this.#due = session.askSystemMail());
+    let read: ProfileMe;
     try {
-      answer = await this.#readMe();
+      read = await this.#readMe(asked);
     } catch (error) {
       if (isApiError(error, 401)) this.#syncSession();
       return !this.#disposed && this.#unchanged(before) ? { error } : null;
     }
-    const { me: read, asked } = answer;
     const now = this.me;
-    if (this.#disposed || !now || !this.#unchanged(before)) return null;
+    if (this.#disposed || !now || !this.#unchanged(before)) {
+      this.#askAgain();
+      return null;
+    }
     if (asked < this.#readApplied) return { me: now };
     if (read.id !== before.id) {
       this.#syncSession();
@@ -837,6 +931,14 @@ export class ProfilePage {
     this.#write(merged);
     if (read.email !== before.email) this.#syncSession();
     return { me: merged };
+  }
+
+  /**
+   * A read of the account and a change made here overlapped, or that change got no answer: what the server has now
+   * cannot be told, as another tab may have asked for a different address as well. The account is read once more.
+   */
+  #askAgain(): void {
+    if (this.me && !this.#disposed) void this.#reread(this.me);
   }
 
   /** "Resend link" found no pending change anymore: reload the account, then report it. */

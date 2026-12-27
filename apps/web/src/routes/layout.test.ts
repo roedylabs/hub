@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
-import { createRawSnippet, mount, unmount, type Snippet } from 'svelte';
+import { createRawSnippet, mount, tick, unmount, type Snippet } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
@@ -782,6 +782,34 @@ describe('shell of settings and administration (desktop)', () => {
       'href',
       '/hub/account/security',
     );
+  });
+
+  it('keeps what the sidebar says while the same account is read again, and asks anew for another one', async () => {
+    const account = (id: string, name: string) => ({ body: sessionOf({ id, email: 'alex@example.com', name }) });
+    const codes = (left: number) => ({ body: { mfa_enabled: true, mfa_required: false, recovery_unused: left } });
+    const settings = { body: { version: 1, settings: { lang: 'en', mode: 'light' } } };
+    let answer = () => {};
+    const { view, calls } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET session': [account('01J', 'Alex Example'), account('01J', 'Alex Rivera'), account('01K', 'Jordan Example')],
+      'GET settings': [settings, settings],
+      'GET auth/me': [codes(2), () => new Promise((resolve) => (answer = () => resolve(codes(1))))],
+    });
+    const side = () => within(view.getByRole('navigation', { name: 'Account' }));
+    const asked = () => calls.filter((c) => c.path === 'auth/me').length;
+    const hint = await side().findByRole('link', { name: 'Security Only 2 recovery codes left' });
+    // In every other tab when one has saved something, and here after a change on Profile.
+    await session.refreshUser();
+    session.setAvatar({ photo: null, color: 'sky' });
+    await tick();
+    expect([session.userName, session.avatar.color]).toEqual(['Alex Rivera', 'sky']);
+    expect(side().getByRole('link', { name: 'Security Only 2 recovery codes left' })).toBe(hint);
+    expect(asked()).toBe(1);
+    // Another tab signed in a different account: nothing of the previous one stays.
+    await session.refreshUser();
+    await vi.waitFor(() => expect(asked()).toBe(2));
+    expect(side().getByRole('link', { name: 'Security' })).toBeInTheDocument();
+    answer();
+    expect(await side().findByRole('link', { name: 'Security Only 1 recovery code left' })).toBeInTheDocument();
   });
 
   it('drops the sidebar’s pause hint when the pause ends', async () => {

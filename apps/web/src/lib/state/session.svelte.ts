@@ -48,7 +48,10 @@ export type Me = SessionInfo['user'];
 // Initials: first and last word (`#lib/initials.ts`, which the frame shares).
 export { initialsOf };
 
-/** `BroadcastChannel` between the tabs: sign-in, sign-out and saved settings. A message is only the account's id. */
+/**
+ * `BroadcastChannel` between the tabs: sign-in, sign-out, saved settings and a new name, photo or colour of the account.
+ * A message is only the account's id.
+ */
 export const TAB_CHANNEL = 'roedy.hub.session';
 
 /** Longest wait of the gateway's error page for the configuration (`loadConfig`); then it shows without it. */
@@ -218,7 +221,10 @@ export class Session {
     this.#ended = handler;
   }
 
-  /** Callback when another tab announces this tab's account: it saved settings, or signed in with it again. */
+  /**
+   * Callback when another tab announces this tab's account: it saved settings or the account's name, photo or colour, or
+   * signed in with it again.
+   */
   onAnnounced(handler: () => void): void {
     this.#announced = handler;
   }
@@ -242,7 +248,10 @@ export class Session {
     }
   }
 
-  /** Tells the other tabs of this browser which account is signed in now: after sign-in, sign-out and saved settings. */
+  /**
+   * Tells the other tabs of this browser which account is signed in now: after sign-in, sign-out, saved settings and a
+   * new name, photo or colour.
+   */
   announce(): void {
     if (this.#ending || typeof BroadcastChannel === 'undefined') return;
     const own = this.#channel;

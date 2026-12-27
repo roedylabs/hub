@@ -2,12 +2,14 @@ import de from '../../../apps/web/messages/de.json' with { type: 'json' };
 import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 import { HOME_APPS, ICONS } from '../apps-data.mjs';
 
-// Settings › Profile: every state of the artboard "Profile" – loaded, with a photo, a refused photo, the name being
-// edited, the email form with a wrong password, confirmation pending, without a system mail (the form, the new address
-// kept without a link, a link sent before), the kept address whose first link can go out, without multi-factor, the
-// question before "Delete account", the only administrator, and loading failed. The copy of the data: being prepared
-// (also without a system mail), ready, being deleted, its state still loading, not loaded, and trying again.
-export default ({ mock, button, pending, USER, NO_MAIL }) => {
+// Settings › Profile: every state of the artboard "Profile" – loaded, with a photo, a refused photo (another type, too
+// large), the name being edited, the email form with a wrong password, confirmation pending, without a system mail (the
+// form, the new address kept without a link, a link sent before), the kept address whose first link can go out, without
+// multi-factor, the question before "Delete account", the only administrator, and loading failed (also trying again).
+// Besides them the page of a user, the recovery codes running low, and what of the security did not load. The copy of the
+// data: being prepared (also without a system mail), ready (also where the notice about it leads), being deleted, its
+// state still loading, not loaded, and trying again.
+export default ({ mock, button, pending, SESSION, USER, NO_MAIL }) => {
   const ME = {
     id: '0193a5e2-7c41-7b2e-9f3d-5a8c1e4b6d20',
     email: USER.email,
@@ -42,6 +44,7 @@ export default ({ mock, button, pending, USER, NO_MAIL }) => {
     recovery: { total: 10, unused: 9, created_at: '2026-10-01T09:00:00Z' },
   };
   const SESSIONS = { sessions: [{ current: true }, { current: false }, { current: false }] };
+  const AS_USER = { ...SESSION, user: { ...SESSION.user, role: 'user' }, hub: { ...SESSION.hub, admin: null } };
   /** The copy of the data that is ready; the card names its last day. */
   const COPY = {
     state: 'ready',
@@ -140,6 +143,60 @@ export default ({ mock, button, pending, USER, NO_MAIL }) => {
       },
     },
     {
+      id: 'profile photo too large',
+      path,
+      opts: api(),
+      prepare: async (page) => {
+        await loaded(page);
+        await page
+          .locator('input[type=file]')
+          .setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) });
+        await page.getByText(en.prof_photo_err_size).first().waitFor();
+      },
+    },
+    // The hub's entries without Admin, and no way to the users.
+    {
+      id: 'profile of a user',
+      path,
+      opts: api({ ...ME, role: 'user' }, { 'GET session': { body: AS_USER } }),
+      views: ['desktop', 'narrow', 'mobile', 'small'],
+      prepare: async (page) => {
+        await loaded(page);
+        await page.getByText(en.prof_apps_user, { exact: true }).waitFor();
+      },
+    },
+    {
+      id: 'profile of a user (German)',
+      path,
+      opts: api({ ...ME, role: 'user' }, { ...GERMAN, 'GET session': { body: AS_USER } }),
+      locale: 'de-DE',
+      views: ['desktop', 'mobile', 'small'],
+      prepare: async (page) => {
+        await page.getByText(de.prof_apps_user, { exact: true }).waitFor();
+      },
+    },
+    {
+      id: 'profile recovery codes running low',
+      path,
+      opts: api(
+        { ...ME, recovery_unused: 2 },
+        { 'GET auth/totp/devices': { body: { ...APPS, recovery: { ...APPS.recovery, unused: 2 } } } },
+      ),
+      prepare: async (page) => {
+        await loaded(page);
+        await page.getByText(en.prof_sec_low, { exact: true }).waitFor();
+      },
+    },
+    {
+      id: 'profile security not available',
+      path,
+      opts: api(ME, { 'GET auth/totp/devices': FAILED, 'GET auth/sessions': FAILED }),
+      prepare: async (page) => {
+        await loaded(page);
+        await page.getByText(en.prof_st_unknown, { exact: true }).nth(2).waitFor();
+      },
+    },
+    {
       id: 'profile name being edited',
       path,
       opts: api(),
@@ -220,12 +277,39 @@ export default ({ mock, button, pending, USER, NO_MAIL }) => {
       opts: api(ME, { 'GET auth/me': { status: 500, body: { error: 'internal' } } }),
       prepare: (page) => page.getByText('Couldn’t load your profile').first().waitFor(),
     },
+    {
+      id: 'profile load error, trying again',
+      path,
+      // The frame reads the account first, for the sidebar.
+      opts: api(ME, { 'GET auth/me': [FAILED, FAILED, pending] }),
+      prepare: async (page) => {
+        await button(page, en.prof_retry);
+        await page.getByRole('button', { name: en.prof_retrying }).first().waitFor();
+        await page.getByText('Couldn’t load your profile').first().waitFor();
+      },
+    },
     copy('being prepared', { body: { export: PREPARING } }, en.prof_export_prep),
     copy('being prepared without a system mail', { body: { export: PREPARING } }, en.prof_export_prep_no_mail, {
       me: { ...ME, system_mail_configured: false },
       routes: NO_MAIL,
     }),
     copy('ready', READY, en.prof_export_ready, { views: ['desktop', 'narrow', 'mobile', 'small'] }),
+    {
+      // Where the notice and the mail lead: the card in view, its title in focus, and the address says so no more.
+      id: 'profile export ready, from the notice',
+      path: `${path}?show=data`,
+      opts: api(ME, { 'GET auth/me/export': READY }),
+      views: ['desktop', 'narrow', 'mobile', 'small'],
+      prepare: async (page) => {
+        await page.waitForFunction(() => {
+          const title = document.activeElement;
+          if (title?.id !== 'st-g-data' || location.search) return false;
+          const { top, bottom } = title.getBoundingClientRect();
+          return top >= 0 && bottom <= innerHeight;
+        });
+        await says(page, en.prof_export_ready);
+      },
+    },
     copy('ready (German)', READY, de.prof_export_ready, {
       locale: 'de-DE',
       routes: GERMAN,
