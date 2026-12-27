@@ -18,10 +18,10 @@ The package is published as Svelte source with type declarations
 whatever a test takes from it. Tests in jsdom need `matchMedia` and
 `ResizeObserver` stubs (see `vitest-setup.ts`).
 
-What an app does not get here: the hub's frame (the app switcher and later the
-notification bell and notice bar) comes at run time from the hub
-(`GET /api/v1/frame.js`, `docs/app-contract.md` § 5.5); the design tokens are
-`@roedy/tokens`.
+What an app does not get here: the hub's frame (the app switcher, the
+notification bell, the account menu and the notice bar) comes at run time from
+the hub (`GET /api/v1/frame.js`, `docs/app-contract.md` § 5.5); the design
+tokens are `@roedy/tokens`.
 
 ## Use
 
@@ -34,8 +34,9 @@ connectHub();
 `connectHub()` reads the hub's shared settings (`docs/app-contract.md` ›
 `GET /api/v1/session`, `prefs`): first the copy in
 `localStorage["roedy.hub.prefs"]`, so that nothing flashes, then
-`GET /api/v1/session`, and changes in another tab (`storage` events). From
-then on the package's texts follow the language, `ui.dark` the colour scheme,
+`GET /api/v1/session`, and changes: in another tab (`storage` events) and in
+the frame's account menu of the same page (its event `change`). From then on
+the package's texts follow the language, `ui.dark` the colour scheme,
 `<html>` gets `data-font-size`, `data-density` and `data-animations`
 (`@roedy/tokens`), `ui.motion`, `ui.undoMs`, `ui.confirmDelete`,
 `ui.shortcuts` and `ui.developer` follow the settings, and `formatDate`,

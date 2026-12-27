@@ -1,0 +1,313 @@
+/**
+ * The account behind `<roedy-account-menu>` (`account-menu.ts`): who is signed in, the user's settings that the menu
+ * changes – colour scheme and language –, and the sign-out. Without the menu's DOM.
+ *
+ * Who hears of a change (docs/app-contract.md › Namespaces in the browser): the app in this tab from the menu's event
+ * `change` and the rest of the frame from `setTimeFormat`, the apps in other tabs from the copy of the settings
+ * (`storage` events), and the hub's tabs, like the menus in the others, on the hub's own channel. Those read the
+ * account again, and only read: reading never tells anyone, or two tabs would tell each other without end.
+ */
+import { AVATAR_DEFAULT, PALETTE, type PaletteName } from '@roedy/tokens';
+import { initialsOf } from '#lib/initials.ts';
+import { localPath, request, SESSION_URL, STALE_MS } from './base.ts';
+import { PREFS_KEY, setTimeFormat } from './time.ts';
+
+export const SETTINGS_URL = '/api/v1/settings';
+export const LOGOUT_URL = '/api/v1/auth/logout';
+
+/**
+ * The channel on which the hub's tabs tell each other of a sign-in, a sign-out and saved settings (its `TAB_CHANNEL`).
+ * A message is the id of the account that is signed in now, or `null`.
+ */
+export const TAB_CHANNEL = 'roedy.hub.session';
+
+/** The settings that stay in the copy after a sign-out, for the pages without one (contract § 3.6). */
+const GUEST_KEYS = ['theme', 'language', 'font_size', 'animations'];
+
+/** So often a choice is sent when others keep changing the settings meanwhile, as in the hub (`prefs`). */
+const MAX_CONFLICTS = 3;
+
+export type Theme = 'light' | 'dark';
+export type Language = 'en' | 'de';
+
+/** A choice in the menu, by the settings' names (`PUT /api/v1/settings`). */
+export interface Choice {
+  mode?: Theme;
+  lang?: Language;
+}
+
+export interface Account {
+  id: string;
+  /** The person's name; the address where there is none. */
+  name: string;
+  email: string;
+  initials: string;
+  photo: string | null;
+  /** The avatar's colour; the tokens' own until one is picked, and for one this version does not know. */
+  color: PaletteName;
+  theme: Theme | 'system';
+  language: Language | 'system';
+  /** The hub's pages behind the menu, the administration only for administrators. */
+  links: { account: string; admin: string | null };
+}
+
+export type View = { kind: 'loading' | 'failed' | 'signed-out' } | { kind: 'ready'; account: Account };
+
+type Json = Record<string, unknown>;
+
+const record = (value: unknown): Json => (typeof value === 'object' && value !== null ? (value as Json) : {});
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const one = <T extends string>(value: unknown, ...of: T[]): T | 'system' =>
+  of.find((known) => known === value) ?? 'system';
+
+/** The account of a `GET /api/v1/session` body; `null` for anything else. */
+export function parseAccount(body: unknown): Account | null {
+  const { user, prefs, hub } = record(body);
+  const { id, name, email, avatar } = record(user);
+  if (typeof id !== 'string') return null;
+  const { color, photo } = record(avatar);
+  const { theme, language } = record(prefs);
+  const { account, admin } = record(hub);
+  return {
+    id,
+    name: text(name) || text(email),
+    email: text(email),
+    initials: initialsOf(text(name)),
+    photo: localPath(photo),
+    color: typeof color === 'string' && Object.hasOwn(PALETTE, color) ? (color as PaletteName) : AVATAR_DEFAULT,
+    theme: one(theme, 'light', 'dark'),
+    language: one(language, 'en', 'de'),
+    links: { account: localPath(account) ?? '/hub/account', admin: localPath(admin) },
+  };
+}
+
+/** The account with a choice made. */
+const chosen = (account: Account, { mode, lang }: Choice): Account => ({
+  ...account,
+  theme: mode ?? account.theme,
+  language: lang ?? account.language,
+});
+
+export class AccountState {
+  readonly #changed: () => void;
+  readonly #saved: (prefs: Json) => void;
+  #kind: 'loading' | 'failed' | 'signed-out' = 'loading';
+  /** As the server has it. */
+  #account: Account | null = null;
+  #loadedAt = 0;
+  #loading: Promise<void> | null = null;
+  /** Asked for while it is being read: it is read once more afterwards. */
+  #again = false;
+  /** The last read failed: the next one waits for the connection, or for the page to be shown again. */
+  #missed = false;
+  /** What is chosen and not yet stored: on its way, and what waits behind it. */
+  #sent: Choice = {};
+  #next: Choice = {};
+  #saving: Promise<boolean> | null = null;
+  /** The version of the settings that a change names. */
+  #version: number | null = null;
+  /** How many choices the server has stored, and how many of them everyone was told about. */
+  #stored = 0;
+  #told = 0;
+  #channel: BroadcastChannel | null = null;
+
+  /** `changed` runs when the view is another one, `saved` with all the shared settings once a choice is among them. */
+  constructor(changed: () => void, saved: (prefs: Json) => void) {
+    this.#changed = changed;
+    this.#saved = saved;
+  }
+
+  /** What the menu shows: a choice at once, before the server has it. */
+  get view(): View {
+    if (!this.#account) return { kind: this.#kind };
+    return { kind: 'ready', account: chosen(chosen(this.#account, this.#sent), this.#next) };
+  }
+
+  /** While the menu is in the page: reads the account, and again when another tab names one. Returns the end of it. */
+  connect(): () => void {
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(TAB_CHANNEL) : null;
+    channel?.addEventListener('message', this.#read);
+    this.#channel = channel;
+    const retry = () => {
+      if (this.#missed && !document.hidden) this.#read();
+    };
+    addEventListener('online', retry);
+    document.addEventListener('visibilitychange', retry);
+    this.freshen();
+    return () => {
+      channel?.close();
+      this.#channel = null;
+      removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }
+
+  /** Reads the account again if what is there is no longer new. */
+  freshen(): void {
+    if (Date.now() - this.#loadedAt > STALE_MS && !this.#loading) this.#read();
+  }
+
+  readonly #read = () => void this.load();
+
+  /** Reads the account again. What is there stays until the answer; only a new try after a failure shows itself. */
+  load(): Promise<void> {
+    this.#again = true;
+    if (this.#loading) return this.#loading;
+    if (!this.#account && this.#kind === 'failed') {
+      this.#kind = 'loading';
+      this.#changed();
+    }
+    return (this.#loading = this.#fetch());
+  }
+
+  async #fetch(): Promise<void> {
+    while (this.#again) {
+      this.#again = false;
+      const stored = this.#stored;
+      let status = 0;
+      let body: unknown;
+      try {
+        const response = await request(SESSION_URL);
+        status = response.status;
+        if (response.ok) body = await response.json();
+      } catch {
+        // No answer, or none that can be read.
+      }
+      // From before a choice that the server has by now: what applies is read again.
+      if (stored !== this.#stored) this.#again = true;
+      if (this.#again) continue;
+      const account = parseAccount(body);
+      this.#missed = !account && status !== 401;
+      if (account) {
+        this.#account = account;
+        this.#loadedAt = Date.now();
+      } else if (status === 401) this.#end();
+      else this.#kind = 'failed';
+      this.#changed();
+      if (account && this.#told !== stored) {
+        this.#told = stored;
+        this.#tell(record(record(body).prefs));
+      }
+    }
+    this.#loading = null;
+  }
+
+  /** Nobody is signed in any more. */
+  #end(): void {
+    this.#account = null;
+    this.#kind = 'signed-out';
+    this.#loadedAt = Date.now();
+    this.#next = {};
+  }
+
+  /** A choice of this menu is among the shared settings: the other tabs' copy of them, and this page. */
+  #tell(prefs: Json): void {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // Refused: the other tabs read the settings the next time they load.
+    }
+    setTimeFormat(prefs.time_format === '12h' ? '12h' : '24h');
+    this.#saved(prefs);
+  }
+
+  /**
+   * Stores a choice for the user, and tells everyone. The view shows it at once, and what applied before again if the
+   * server does not take it or is out of reach: then the answer is `false`. One choice after the other: what is chosen
+   * while another is on its way follows it, and all of them are told together.
+   */
+  choose(choice: Choice): Promise<boolean> {
+    this.#next = { ...this.#next, ...choice };
+    this.#changed();
+    return (this.#saving ??= this.#save());
+  }
+
+  async #save(): Promise<boolean> {
+    let all = true;
+    const stored = this.#stored;
+    while (this.#next.mode ?? this.#next.lang) {
+      this.#sent = this.#next;
+      this.#next = {};
+      const taken = await this.#put(this.#sent);
+      if (taken) {
+        this.#stored++;
+        if (this.#account) this.#account = chosen(this.#account, this.#sent);
+      }
+      this.#sent = {};
+      all &&= taken;
+      this.#changed();
+    }
+    this.#saving = null;
+    if (stored !== this.#stored && this.#account) {
+      this.#channel?.postMessage(this.#account.id);
+      this.#read();
+    }
+    return all;
+  }
+
+  /**
+   * Sends a choice; where the settings are newer than their version here, on top of what they are now. The request
+   * outlives a navigation that follows (`keepalive`).
+   */
+  async #put(settings: Choice): Promise<boolean> {
+    try {
+      for (let attempt = 1; attempt <= MAX_CONFLICTS; attempt++) {
+        this.#version ??= await this.#fetchVersion();
+        if (this.#version === null) return false;
+        const body = JSON.stringify({ version: this.#version, settings });
+        const response = await request(SETTINGS_URL, { method: 'PUT', body, keepalive: true });
+        if (response.status === 401) this.#end();
+        if (!response.ok && response.status !== 409) return false;
+        this.#version = versionOf(await response.json());
+        if (response.ok) return true;
+      }
+    } catch {
+      // Out of reach.
+    }
+    return false;
+  }
+
+  async #fetchVersion(): Promise<number | null> {
+    const response = await request(SETTINGS_URL);
+    if (response.status === 401) this.#end();
+    return response.ok ? versionOf(await response.json()) : null;
+  }
+
+  /**
+   * Ends the session at the server, after a choice that is on its way. `false` if it failed: then everything stays as
+   * it is. That it had ended already (401) is as good.
+   */
+  async signOut(): Promise<boolean> {
+    await this.#saving;
+    try {
+      const { ok, status } = await request(LOGOUT_URL, { method: 'POST' });
+      if (!ok && status !== 401) return false;
+    } catch {
+      return false;
+    }
+    // The page goes; if it stays after all, the menu asks who is signed in as soon as it opens.
+    this.#loadedAt = 0;
+    trimPrefs();
+    this.#channel?.postMessage(null);
+    return true;
+  }
+}
+
+const versionOf = (body: unknown): number | null => {
+  const { version } = record(body);
+  return typeof version === 'number' ? version : null;
+};
+
+/**
+ * After a sign-out the copy keeps only what the pages without one use. Most browsers have cleared it by then, as the
+ * server's answer asks them to (`Clear-Site-Data`), but not all, nor over plain HTTP.
+ */
+function trimPrefs(): void {
+  try {
+    const prefs = localStorage.getItem(PREFS_KEY);
+    if (prefs === null) return;
+    localStorage.setItem(PREFS_KEY, JSON.stringify(JSON.parse(prefs), GUEST_KEYS));
+  } catch {
+    // Nothing there to read or to keep.
+  }
+}

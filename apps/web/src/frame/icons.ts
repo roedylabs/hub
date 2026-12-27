@@ -1,5 +1,5 @@
 /**
- * The few Tabler icons of the frame (app switcher, notice bar, bell) as path data
+ * The few Tabler icons of the frame (app switcher, account menu, notice bar, bell) as path data
  * (24 × 24, stroke 2), taken from `@tabler/icons-svelte-runes` (MIT), which
  * the web app already uses: the frame is plain DOM and cannot use the Svelte
  * components. The banner's icons are named as on the server
@@ -56,6 +56,34 @@ export const ICONS = {
     'M20 9l-3.5 3.5',
   ],
   userPlus: ['M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M16 19h6', 'M19 16v6', 'M6 21v-2a4 4 0 0 1 4 -4h4'],
+  user: ['M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2'],
+  shield: ['M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3'],
+  palette: [
+    'M12 21a9 9 0 0 1 0 -18c4.97 0 9 3.582 9 8c0 1.06 -.474 2.078 -1.318 2.828c-.844 .75 -1.989 1.172 -3.182 1.172h-2.5a2 2 0 0 0 -1 3.75a1.3 1.3 0 0 1 -1 2.25',
+    'M7.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+    'M11.5 7.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+    'M15.5 10.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+  ],
+  sun: [
+    'M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0',
+    'M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7',
+  ],
+  moon: ['M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008'],
+  language: [
+    'M9 6.371c0 4.418 -2.239 6.629 -5 6.629',
+    'M4 6.371h7',
+    'M5 9c0 2.144 2.252 3.908 6 4',
+    'M12 20l4 -9l4 9',
+    'M19.1 18h-6.2',
+    'M6.694 3l.793 .582',
+  ],
+  signOut: [
+    'M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2',
+    'M9 12h12l-3 -3',
+    'M18 15l3 -3',
+  ],
+  chevronRight: ['M9 6l6 6l-6 6'],
+  alertCircle: ['M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0', 'M12 8v4', 'M12 16h.01'],
   arrowRight: ['M5 12l14 0', 'M13 18l6 -6', 'M13 6l6 6'],
   arrowUpRight: ['M17 7l-10 10', 'M8 7l9 0l0 9'],
   'ti-speakerphone': [

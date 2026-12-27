@@ -723,6 +723,143 @@ describe('<roedy-app-switcher>', () => {
     }
   });
 
+  it('opens from a button of the app’s own with show(opener), which gets the focus back', async () => {
+    mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
+    const element = await mount();
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    element.show(opener);
+    expect(element.open).toBe(true);
+    expect(label(focused(element))).toBe('Start');
+    key(element, 'Escape');
+    expect(element.open).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    // Without one, and with one that is gone by then, it is the switcher's button.
+    for (const from of [undefined, opener]) {
+      element.show(from);
+      opener.remove();
+      key(element, 'Escape');
+      expect(focused(element)).toBe(toggle(element));
+    }
+  });
+
+  it('leaves one panel of the frame open at a time', async () => {
+    mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
+    const [one, other] = [await mount(), await mount()];
+    one.show();
+    other.show();
+    expect(one.open).toBe(false);
+    expect(other.open).toBe(true);
+    expect(label(focused(other))).toBe('Start');
+  });
+
+  describe('on the phone', () => {
+    /** The width of the window, in jsdom without a layout. */
+    const width = (value: number) =>
+      Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value });
+    beforeEach(() => void width(390));
+    afterEach(() => void Reflect.deleteProperty(document.documentElement, 'clientWidth'));
+
+    const sheet = (element: RoedyAppSwitcher) => shadow(element).querySelector<HTMLElement>('.pop')!;
+    const links = (element: RoedyAppSwitcher) => [...sheet(element).querySelectorAll('a')];
+
+    it('is a sheet: a dialog named by its title, with the entries as links and the focus on it', async () => {
+      mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
+      const element = await mount();
+      expect(toggle(element)).toHaveAttribute('aria-haspopup', 'dialog');
+      expect(toggle(element)).toHaveAttribute('aria-controls', 'panel');
+      toggle(element).click();
+      expect(sheet(element)).toHaveClass('sheet');
+      expect(sheet(element)).toHaveAttribute('role', 'dialog');
+      expect(sheet(element)).toHaveAttribute('aria-labelledby', 'title');
+      expect(shadow(element).querySelector('#title')).toHaveTextContent('Apps');
+      expect(focused(element)).toBe(sheet(element));
+      expect([...sheet(element).children].map((part) => part.className)).toEqual(['grip', 'body']);
+      expect(links(element).map((link) => link.textContent)).toEqual(['Start', 'Account', 'Admin', 'Mail', 'Contacts']);
+      // No menu: Tab goes from link to link, and the arrow keys scroll.
+      expect(sheet(element).querySelector('[role="menu"], [role="menuitem"], [role="none"], a[tabindex]')).toBeNull();
+      expect(links(element).find((link) => link.ariaCurrent)).toHaveTextContent('Mail');
+      key(element, 'ArrowDown');
+      expect(focused(element)).toBe(sheet(element));
+      expect(CSS).toContain('.sheet .hub-entries [aria-current="page"] .tile{transform:none}');
+    });
+
+    it('opens from the app’s bar, and closes with an entry that is followed', async () => {
+      mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('reduced-motion'),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      const element = await mount();
+      const tab = document.createElement('button');
+      document.body.append(tab);
+      // jsdom cannot navigate.
+      element.addEventListener('click', (event) => event.preventDefault());
+      const follow = (name: string, init: MouseEventInit = {}) =>
+        links(element)
+          .find((link) => link.textContent === name)!
+          .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, ...init }));
+      element.show(tab);
+      follow('Contacts', { ctrlKey: true });
+      expect(element.open).toBe(true);
+      for (const name of ['Contacts', 'Mail']) {
+        element.show(tab);
+        follow(name);
+        expect(element.open).toBe(false);
+        expect(document.activeElement).toBe(tab);
+      }
+    });
+
+    it('turns from the menu into the sheet and back with the window', async () => {
+      mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
+      const element = await mount();
+      element.show();
+      width(1024);
+      dispatchEvent(new Event('resize'));
+      expect(element.open).toBe(true);
+      expect(sheet(element)).not.toHaveClass('sheet');
+      expect(sheet(element)).not.toHaveAttribute('role');
+      expect(menuOf(element)).toHaveAttribute('aria-labelledby', 'title');
+      expect(items(element)).toHaveLength(5);
+      expect(toggle(element)).toHaveAttribute('aria-haspopup', 'menu');
+      expect(toggle(element)).toHaveAttribute('aria-controls', 'menu');
+      items(element)[1]!.focus();
+      width(390);
+      dispatchEvent(new Event('resize'));
+      expect(items(element)).toHaveLength(0);
+      expect(focused(element)).toHaveTextContent('Account');
+    });
+
+    it('offers to sign in or to try again there too', async () => {
+      const replies = { apps: { status: 401 } as Reply };
+      mockHub(replies);
+      const element = await mount();
+      element.show();
+      expect(shadow(element).querySelector('.msg')).toHaveTextContent('You’re not signed in');
+      expect(links(element).map((link) => link.textContent)).toEqual(['Sign in', 'Start']);
+      replies.apps = { status: 500 };
+      await element.refresh();
+      shadow(element).querySelector<HTMLButtonElement>('.row')!.click();
+      expect(shadow(element).querySelector('.msg')).toHaveTextContent('Loading apps');
+      expect(focused(element)).toBe(sheet(element));
+      await element.refresh();
+      expect(shadow(element).querySelector('.row')).toHaveTextContent('Try again');
+    });
+
+    it('has no axe violations as a sheet', async () => {
+      mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
+      const main = document.createElement('main');
+      document.body.append(main);
+      const element = document.createElement(TAG);
+      main.append(element);
+      await element.refresh();
+      element.show();
+      expect(await violations(main)).toEqual([]);
+    });
+  });
+
   it('has no axe violations, closed and open', async () => {
     mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
     const main = document.createElement('main');

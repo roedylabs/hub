@@ -29,7 +29,12 @@
  * Space or the arrow keys and focuses its first (↑: last) item; in the menu
  * the arrow keys move (↑/↓ by row, ←/→ one item), Home/End go to the ends,
  * a letter to the next item starting with it, Escape closes it and returns
- * focus to the button, Tab or a click outside closes it.
+ * focus to the button, Tab or a click outside closes it. Narrower than
+ * 640 px it is a bottom sheet over a scrim, as the hub's own: a dialog with
+ * the same entries as plain links, larger for the finger and none tilted,
+ * which an app may open from a button of its own (`show(opener)`). How it
+ * opens, closes and lies at the button is that of every panel of the frame
+ * (`layer.ts`).
  *
  * Attributes: `current` (slug of the current app, default: first segment of
  * the path; of an app with entries the one with the longest address the page
@@ -37,23 +42,20 @@
  * is marked by the path alone), `theme` (`light`, `dark`; default: the system's), `lang`
  * (default: the closest `lang` in the page, then the browser's language),
  * `align` (`end` (default) or `start`: which edge of the button the menu
- * lines up with). Property `open`, methods `close()` and `refresh()`, event
- * `toggle` (does not bubble) when the menu opens or closes.
+ * lines up with). Property `open`, methods `show(opener?)`, `close()` and
+ * `refresh()`, event `toggle` (does not bubble) when the menu opens or
+ * closes. Parts: `button`, `menu`.
  */
 import { LOGOS, type HubEntryKey, type LogoKey } from '#lib/brand.ts';
+import { adoptStyles, localPath, plainClick, request, SESSION_URL, signInPath, STALE_MS } from './base.ts';
 import { icon, type IconName } from './icons.ts';
+import { Layer } from './layer.ts';
 import { MESSAGES, localeOf, type Locale, type Messages } from './messages.ts';
 import { CSS } from './styles.ts';
 
 export const TAG = 'roedy-app-switcher';
 export const APPS_URL = '/api/v1/apps';
-export const SESSION_URL = '/api/v1/session';
-/** Data older than this is fetched again when the menu opens. */
-export const STALE_MS = 30_000;
-/** Distance of the menu from the button and from the edge of the window, and how far it reaches past the button, in px. */
-const GAP = 14;
-const EDGE = 12;
-const OVER = 6;
+export { SESSION_URL, STALE_MS };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** An app of `GET /api/v1/apps` (contract § 6). */
@@ -92,21 +94,6 @@ export type View =
   | { kind: 'failed' }
   | { kind: 'signed-out' }
   | { kind: 'ready'; apps: HubApp[]; links: HubLinks };
-
-/**
- * A path on this origin, else `null`: one leading `/`, no `\` and no control
- * characters – the URL parser drops tabs and line breaks, so `/\n/host`
- * would become `//host`, another origin.
- */
-function localPath(value: unknown): string | null {
-  return typeof value === 'string' &&
-    /^\/(?![/\\])/.test(value) &&
-    !value.includes('\\') &&
-    // eslint-disable-next-line no-control-regex -- control characters are what it looks for
-    !/[\u0000-\u001f\u007f]/.test(value)
-    ? value
-    : null;
-}
 
 /** Name, description, address and icon of an app or an entry; `null` without the needed fields. */
 function parseShown(item: Record<string, unknown> | null): Omit<HubEntry, 'id'> | null {
@@ -214,11 +201,7 @@ export function currentHubEntry(links: HubLinks, path: string): HubEntryKey | nu
 }
 
 async function getJson(url: string): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(url, {
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { Accept: 'application/json' },
-  });
+  const response = await request(url);
   const body: unknown = response.ok ? await response.json() : null;
   return { status: response.status, body };
 }
@@ -236,23 +219,6 @@ export async function loadView(): Promise<View> {
   }
 }
 
-let sharedSheet: CSSStyleSheet | undefined;
-
-/** The style sheet: constructed and shared by all switchers, `<style>` only where the browser cannot adopt one. */
-function adoptStyles(root: ShadowRoot) {
-  if ('adoptedStyleSheets' in root && typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype) {
-    if (!sharedSheet) {
-      sharedSheet = new CSSStyleSheet();
-      sharedSheet.replaceSync(CSS);
-    }
-    root.adoptedStyleSheets = [sharedSheet];
-  } else {
-    const style = document.createElement('style');
-    style.textContent = CSS;
-    root.append(style);
-  }
-}
-
 type Focus = 'first' | 'last' | 'keep';
 
 export class RoedyAppSwitcher extends HTMLElement {
@@ -262,11 +228,11 @@ export class RoedyAppSwitcher extends HTMLElement {
   readonly #root: HTMLDivElement;
   readonly #toggle: HTMLButtonElement;
   readonly #pop: HTMLDivElement;
-  readonly #popover: boolean;
+  readonly #body: HTMLDivElement;
+  readonly #layer: Layer;
   #view: View = { kind: 'loading' };
   #loadedAt = 0;
   #loading: Promise<void> | null = null;
-  #open = false;
   /** After "Try again": focus on the first item once the result is there. */
   #retried = false;
   #scheme: MediaQueryList | null = null;
@@ -274,7 +240,7 @@ export class RoedyAppSwitcher extends HTMLElement {
   constructor() {
     super();
     this.#shadow = this.attachShadow({ mode: 'open' });
-    adoptStyles(this.#shadow);
+    adoptStyles(this.#shadow, CSS);
     const doc = this.ownerDocument;
     this.#root = doc.createElement('div');
     this.#root.className = 'root';
@@ -282,61 +248,72 @@ export class RoedyAppSwitcher extends HTMLElement {
     this.#toggle.type = 'button';
     this.#toggle.className = 'toggle';
     this.#toggle.part.add('button');
-    this.#toggle.setAttribute('aria-haspopup', 'menu');
-    this.#toggle.setAttribute('aria-expanded', 'false');
-    this.#toggle.setAttribute('aria-controls', 'menu');
     this.#toggle.append(icon(doc, 'grid'));
     this.#pop = doc.createElement('div');
     this.#pop.className = 'pop';
+    this.#pop.id = 'panel';
     this.#pop.part.add('menu');
-    // Top layer where the browser has it: never cut off by the app's header.
-    this.#popover = typeof this.#pop.showPopover === 'function';
-    if (this.#popover) this.#pop.popover = 'manual';
-    else this.#pop.hidden = true;
+    this.#body = doc.createElement('div');
+    this.#body.className = 'body';
+    this.#pop.append(this.#body);
     this.#root.append(this.#toggle, this.#pop);
     this.#shadow.append(this.#root);
 
+    this.#layer = new Layer({
+      host: this,
+      root: this.#root,
+      button: this.#toggle,
+      panel: this.#pop,
+      body: this.#body,
+      gap: 14,
+      over: 6,
+      build: () => this.#render('none'),
+      height: () => this.#pop.scrollHeight,
+      turned: () => {
+        this.#role();
+        if (this.open) this.#render('keep');
+      },
+    });
+    this.#role();
     this.#toggle.addEventListener('click', () => {
-      if (this.#open) this.close();
-      else this.#show('first');
+      if (this.open) this.close();
+      else this.show();
     });
     this.#toggle.addEventListener('keydown', (event) => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       event.preventDefault();
       this.#show(event.key === 'ArrowDown' ? 'first' : 'last');
     });
-    this.#pop.addEventListener('keydown', (event) => this.#onMenuKey(event));
-    this.#pop.addEventListener('focusout', (event) => {
-      // Only when focus moves to something outside (Tab); a click on the menu's background moves it nowhere.
-      const to = event.relatedTarget;
-      if (this.#open && to instanceof Node && !this.#shadow.contains(to) && !this.contains(to)) this.close();
+    this.#pop.addEventListener('keydown', (event) => {
+      if (!this.#layer.sheet) this.#onMenuKey(event);
     });
   }
 
   /** Whether the menu is open. */
   get open(): boolean {
-    return this.#open;
+    return this.#layer.open;
   }
 
   connectedCallback() {
     this.#scheme = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
     this.#scheme?.addEventListener('change', this.#applyTheme);
     this.#applyTheme();
+    this.#layer.connect();
     this.#label();
     if (!this.#loadedAt) void this.refresh();
   }
 
   disconnectedCallback() {
     this.#scheme?.removeEventListener('change', this.#applyTheme);
-    this.close();
+    this.#layer.disconnect();
   }
 
   attributeChangedCallback() {
     this.#applyTheme();
     this.#label();
-    if (this.#open) {
+    if (this.open) {
       this.#render('keep');
-      this.#place();
+      this.#layer.place();
     }
   }
 
@@ -347,9 +324,9 @@ export class RoedyAppSwitcher extends HTMLElement {
       if (view.kind !== 'failed' || this.#view.kind !== 'ready') this.#view = view;
       this.#loadedAt = Date.now();
       this.#loading = null;
-      if (this.#open) {
+      if (this.open) {
         this.#render(this.#retried ? 'first' : 'keep');
-        this.#place();
+        this.#layer.place();
       }
       this.#retried = false;
     });
@@ -358,38 +335,35 @@ export class RoedyAppSwitcher extends HTMLElement {
 
   /** Closes the menu; focus stays where it is (Escape returns it to the button itself). */
   close() {
-    if (!this.#open) return;
-    this.#open = false;
-    // Removed from the page, the browser has already hidden it.
-    if (this.#popover) {
-      if (this.#pop.matches(':popover-open')) this.#pop.hidePopover();
-    } else this.#pop.hidden = true;
-    this.#toggle.setAttribute('aria-expanded', 'false');
-    removeEventListener('resize', this.#place);
-    removeEventListener('scroll', this.#place, true);
-    this.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
-    this.dispatchEvent(new Event('toggle'));
+    this.#layer.close();
   }
 
-  #show(focus: Focus) {
-    if (this.#open) return;
-    this.#open = true;
-    this.#render('none');
-    if (this.#popover) this.#pop.showPopover();
-    else this.#pop.hidden = false;
-    this.#toggle.setAttribute('aria-expanded', 'true');
-    this.#place();
-    this.#focus(focus);
-    addEventListener('resize', this.#place, { passive: true });
-    addEventListener('scroll', this.#place, { passive: true, capture: true });
-    this.ownerDocument.addEventListener('pointerdown', this.#onOutside, true);
-    this.dispatchEvent(new Event('toggle'));
+  /**
+   * Opens the menu and moves the focus into it, e.g. from a button of the app's bar on the phone. With `opener`, Escape
+   * returns the focus to it instead of to the switcher's own button.
+   */
+  show(opener?: HTMLElement) {
+    this.#show('first', opener);
+  }
+
+  #show(focus: Focus, opener?: HTMLElement) {
+    if (!this.#layer.show(opener, () => this.#focus(focus))) return;
     if (!this.#loading && Date.now() - this.#loadedAt > STALE_MS) void this.refresh();
   }
 
-  readonly #onOutside = (event: Event) => {
-    if (!event.composedPath().includes(this)) this.close();
-  };
+  /** At the button a menu; as the sheet a dialog, labelled by its title. */
+  #role() {
+    const { sheet } = this.#layer;
+    this.#toggle.setAttribute('aria-haspopup', sheet ? 'dialog' : 'menu');
+    this.#toggle.setAttribute('aria-controls', sheet ? 'panel' : 'menu');
+    for (const [name, value] of [
+      ['role', 'dialog'],
+      ['aria-labelledby', 'title'],
+    ] as const) {
+      if (sheet) this.#pop.setAttribute(name, value);
+      else this.#pop.removeAttribute(name);
+    }
+  }
 
   readonly #applyTheme = () => {
     const theme = this.getAttribute('theme');
@@ -416,8 +390,9 @@ export class RoedyAppSwitcher extends HTMLElement {
     return this.getAttribute('current') ?? this.ownerDocument.location.pathname.split('/')[1] ?? '';
   }
 
+  /** The entries and the apps, or what stands in for them. */
   #items(): HTMLElement[] {
-    return [...this.#pop.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    return [...this.#body.querySelectorAll<HTMLElement>('[data-key]')];
   }
 
   /** Builds the menu for the current view; `keep` puts focus back on the same item if it is still there. */
@@ -425,8 +400,9 @@ export class RoedyAppSwitcher extends HTMLElement {
     const doc = this.ownerDocument;
     const t = this.#messages();
     const view = this.#view;
+    const { sheet } = this.#layer;
     const active = this.#shadow.activeElement;
-    const activeKey = active instanceof HTMLElement && this.#pop.contains(active) ? active.dataset.key : undefined;
+    const activeKey = active instanceof HTMLElement ? active.dataset.key : undefined;
 
     this.#pop.lang = this.#locale();
     const title = doc.createElement('div');
@@ -434,9 +410,11 @@ export class RoedyAppSwitcher extends HTMLElement {
     title.id = 'title';
     title.textContent = t.toggle;
     const menu = doc.createElement('div');
-    menu.setAttribute('role', 'menu');
-    menu.id = 'menu';
-    menu.setAttribute('aria-labelledby', 'title');
+    if (!sheet) {
+      menu.setAttribute('role', 'menu');
+      menu.id = 'menu';
+      menu.setAttribute('aria-labelledby', 'title');
+    }
     const parts: Node[] = [title];
 
     if (view.kind === 'ready') {
@@ -445,7 +423,7 @@ export class RoedyAppSwitcher extends HTMLElement {
       if (view.apps.length > 0) {
         const apps = doc.createElement('div');
         apps.className = 'grid';
-        apps.setAttribute('role', 'none');
+        if (!sheet) apps.setAttribute('role', 'none');
         const current = this.#current();
         const path = doc.location.pathname;
         for (const app of view.apps) {
@@ -468,17 +446,15 @@ export class RoedyAppSwitcher extends HTMLElement {
     } else {
       const message = view.kind === 'loading' ? t.loading : view.kind === 'failed' ? t.failed : t.signedOut;
       parts.push(this.#message(message, view.kind === 'loading'));
-      menu.setAttribute('aria-describedby', 'msg');
+      if (!sheet) menu.setAttribute('aria-describedby', 'msg');
       if (view.kind === 'failed') menu.append(this.#row('retry', t.retry, 'retry', null));
       if (view.kind === 'signed-out') {
-        const here = doc.location;
-        const next = encodeURIComponent(here.pathname + here.search + here.hash);
-        menu.append(this.#row('sign-in', t.signIn, 'signIn', `/login?next=${next}`));
+        menu.append(this.#row('sign-in', t.signIn, 'signIn', signInPath(doc.location)));
       }
       menu.append(this.#row('home', t.hub, 'home', DEFAULT_LINKS.start));
       parts.push(menu);
     }
-    this.#pop.replaceChildren(...parts);
+    this.#body.replaceChildren(...parts);
 
     if (focus === 'keep' && activeKey !== undefined) {
       const same = this.#items().find((item) => item.dataset.key === activeKey);
@@ -504,7 +480,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     const doc = this.ownerDocument;
     const grid = doc.createElement('div');
     grid.className = 'grid hub-entries';
-    grid.setAttribute('role', 'none');
+    if (!this.#layer.sheet) grid.setAttribute('role', 'none');
     const open = currentHubEntry(links, doc.location.pathname);
     grid.append(
       this.#item('home', t.hub, links.start, open === 'home', this.#logoTile('start')),
@@ -524,11 +500,14 @@ export class RoedyAppSwitcher extends HTMLElement {
     const item = doc.createElement('a');
     item.className = 'app';
     item.href = href;
-    item.setAttribute('role', 'menuitem');
-    item.tabIndex = -1;
-    item.dataset.key = key;
-    item.dataset.label = label;
+    this.#asItem(item, key, label);
     if (current) item.setAttribute('aria-current', 'page');
+    // The sheet covers the page: it goes with an entry that is followed, since an app may open its own without a load.
+    item.addEventListener('click', (event) => {
+      if (!this.#layer.sheet || !plainClick(event)) return;
+      if (current) this.#layer.glideOut();
+      else this.#layer.dismiss();
+    });
     tile.setAttribute('aria-hidden', 'true');
     const name = doc.createElement('span');
     name.className = 'name';
@@ -601,18 +580,24 @@ export class RoedyAppSwitcher extends HTMLElement {
       });
     }
     row.className = 'row';
-    row.setAttribute('role', 'menuitem');
-    row.tabIndex = -1;
-    row.dataset.key = key;
-    row.dataset.label = label;
+    this.#asItem(row, key, label);
     row.append(icon(doc, glyph), doc.createTextNode(label));
     return row;
   }
 
+  /** Of the menu an item, reached with the arrow keys; in the sheet it stays the link or the button it is. */
+  #asItem(item: HTMLElement, key: string, label: string) {
+    item.dataset.key = key;
+    item.dataset.label = label;
+    if (this.#layer.sheet) return;
+    item.setAttribute('role', 'menuitem');
+    item.tabIndex = -1;
+  }
+
+  /** The focus goes to an item of the menu, in the sheet to the sheet itself. */
   #focus(which: Focus) {
-    const items = this.#items();
-    const target = which === 'last' ? items.at(-1) : items[0];
-    target?.focus();
+    const items = this.#layer.sheet ? [] : this.#items();
+    ((which === 'last' ? items.at(-1) : items[0]) ?? this.#pop).focus();
   }
 
   #onMenuKey(event: KeyboardEvent) {
@@ -622,12 +607,6 @@ export class RoedyAppSwitcher extends HTMLElement {
     const index = items.findIndex((item) => item === active);
     let next: HTMLElement | undefined;
     switch (event.key) {
-      case 'Escape':
-        event.preventDefault();
-        event.stopPropagation();
-        this.close();
-        this.#toggle.focus();
-        return;
       case 'Tab':
         this.close();
         return;
@@ -661,34 +640,6 @@ export class RoedyAppSwitcher extends HTMLElement {
     event.preventDefault();
     next?.focus();
   }
-
-  /** Places the menu at the button: below it, or above when there is more room there. */
-  readonly #place = () => {
-    if (!this.#open) return;
-    const view = this.ownerDocument.defaultView;
-    if (!view) return;
-    const button = this.#toggle.getBoundingClientRect();
-    const width = this.#pop.offsetWidth;
-    const viewWidth = this.ownerDocument.documentElement.clientWidth || view.innerWidth;
-    const viewHeight = view.innerHeight;
-    const start = this.getAttribute('align') === 'start';
-    const wanted = start ? button.left - OVER : button.right + OVER - width;
-    const left = Math.max(EDGE, Math.min(wanted, viewWidth - width - EDGE));
-    const below = viewHeight - button.bottom - GAP - EDGE;
-    const above = button.top - GAP - EDGE;
-    const up = this.#pop.scrollHeight > below && above > below;
-    const style = this.#pop.style;
-    style.setProperty('left', `${Math.round(left)}px`);
-    style.setProperty('max-height', `${Math.max(0, Math.floor(up ? above : below))}px`);
-    if (up) {
-      style.setProperty('top', 'auto');
-      style.setProperty('bottom', `${Math.round(viewHeight - button.top + GAP)}px`);
-    } else {
-      style.setProperty('top', `${Math.round(button.bottom + GAP)}px`);
-      style.setProperty('bottom', 'auto');
-    }
-    style.setProperty('transform-origin', `${up ? 'bottom' : 'top'} ${start ? 'left' : 'right'}`);
-  };
 }
 
 /**
