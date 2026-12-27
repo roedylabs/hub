@@ -456,8 +456,8 @@ test('a name and a colour changed on Profile in one tab show in the others at on
   const color = (tab: Page, name: string) => tab.getByRole('radio', { name });
   await rename('Robin Admin');
   await expect(home.getByRole('heading', { level: 1, name: 'Hello, Robin' })).toBeVisible();
-  // In the hero, in its tile and on the header's button.
-  await expect(other.getByText('Robin Admin')).toHaveCount(await page.getByText('Robin Admin').count());
+  // In the hero, in its tile and on the header's button, where the saving tab has it only once it read the session again.
+  for (const tab of [page, other]) await expect(tab.getByText('Robin Admin')).toHaveCount(3);
   await color(page, 'Sky').click();
   await expect(color(other, 'Sky')).toBeChecked();
   await expect(draft).toHaveValue('draft@exam');

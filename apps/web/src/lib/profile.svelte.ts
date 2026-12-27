@@ -277,7 +277,10 @@ export class ProfilePage {
     if (read.status === 'fulfilled') {
       this.#readApplied = read.value.asked;
       this.#seen = user;
-      this.#write(read.value.me);
+      const { me } = read.value;
+      // The form for a new address stays while it shows: one asked for elsewhere meanwhile would take its place.
+      const form = this.em && this.me?.email_change === null;
+      this.#write(form ? { ...me, email_change: null } : me);
       this.status = 'ready';
       return;
     }
@@ -301,12 +304,16 @@ export class ProfilePage {
   /**
    * The connection is back (`network.onReturn`): what is missing loads by itself, the page or a value that shows as
    * "Not available"; what is being typed stays. A load on its way is not dropped for a new one, as often its own answer
-   * is what brought the connection back.
+   * is what brought the connection back. With all of it there, what another tab changed may still be missing.
    */
   reload(): void {
     if (this.#loading) this.#returned = true;
     else if (this.status === 'failed') void this.retry();
     else if (this.devices === null || (this.mfa && this.apps === null)) void this.load();
+    else {
+      this.#seen = null;
+      void this.catchUp();
+    }
   }
 
   /** A change of its own or a load is on its way: what another tab changed waits for it (`catchUp`). */
@@ -317,7 +324,8 @@ export class ProfilePage {
   /**
    * The session's account was read again, as in every tab when another one has saved something (`#lib/state/account.ts`).
    * If its name, photo or colour is not the page's, the page reads its own again: these three alone, as a change of
-   * address would take the place of a form that is open. A failure changes nothing and says nothing.
+   * address would take the place of a form that is open. A failure changes nothing and says nothing; the page looks once
+   * more when the connection is back (`reload`).
    */
   async catchUp(): Promise<void> {
     const { me } = this;

@@ -703,7 +703,8 @@ describe('Profile page', () => {
 
   it('asks for what is not available once the connection is back, and leaves what is typed and the focus', async () => {
     const view = show(ME, {
-      'GET auth/me': [{ body: ME }],
+      // A new address was asked for in another tab meanwhile: its state would take the place of the form.
+      'GET auth/me': [{ body: { ...ME, email_change: OPEN } }],
       'GET auth/totp/devices': [{ status: 500, body: {} }, { body: { devices: APPS, recovery: { unused: 9 } } }],
       'GET auth/sessions': [{ status: 500, body: {} }, { body: { sessions: [{}] } }],
       'GET apps': [{ status: 500, body: {} }, { body: { apps: [homeApp()] } }],
