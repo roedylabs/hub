@@ -664,6 +664,11 @@ describe('<roedy-account-menu>', () => {
       await settle();
       expect(hub.calls).toHaveLength(length);
       expect([...Channel.open]).toEqual([tab]);
+      // Back in it soon after, as when an app builds its header anew, it asks what it has missed.
+      hub.user = { id: '01J', name: 'Robin Example' };
+      document.body.append(element);
+      await settle();
+      expect(one(element, '.name')).toHaveTextContent('Robin Example');
     });
   });
 

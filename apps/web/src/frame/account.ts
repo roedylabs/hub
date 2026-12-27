@@ -137,6 +137,8 @@ export class AccountState {
     return () => {
       channel?.close();
       this.#channel = null;
+      // Out of the page it hears of nothing: back in it, it reads the account again.
+      this.#loadedAt = 0;
       removeEventListener('online', retry);
       document.removeEventListener('visibilitychange', retry);
     };
