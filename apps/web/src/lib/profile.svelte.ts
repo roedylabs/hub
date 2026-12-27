@@ -277,10 +277,7 @@ export class ProfilePage {
     if (read.status === 'fulfilled') {
       this.#readApplied = read.value.asked;
       this.#seen = user;
-      const { me } = read.value;
-      // The form for a new address stays while it shows: one asked for elsewhere meanwhile would take its place.
-      const form = this.em && this.me?.email_change === null;
-      this.#write(form ? { ...me, email_change: null } : me);
+      this.#write(read.value.me);
       this.status = 'ready';
       return;
     }
@@ -323,9 +320,9 @@ export class ProfilePage {
 
   /**
    * The session's account was read again, as in every tab when another one has saved something (`#lib/state/account.ts`).
-   * If its name, photo or colour is not the page's, the page reads its own again: these three alone, as a change of
-   * address would take the place of a form that is open. A failure changes nothing and says nothing; the page looks once
-   * more when the connection is back (`reload`).
+   * If its name, photo or colour is not the page's, the page reads its own again: these three alone, the rest comes
+   * with the next load, together with what belongs to it (apps, codes). A failure changes nothing and says nothing; the
+   * page looks once more when the connection is back (`reload`).
    */
   async catchUp(): Promise<void> {
     const { me } = this;

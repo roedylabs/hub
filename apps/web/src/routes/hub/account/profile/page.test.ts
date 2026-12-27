@@ -133,6 +133,16 @@ async function sendNewAddress(view: View) {
   await fireEvent.click(send);
 }
 
+/** Closes the form for a new address with the keyboard: a change asked for before shows, its text in focus. */
+async function cancelNewAddress(view: View) {
+  const cancel = within(emailTile(view)).getByRole('button', { name: 'Cancel' });
+  cancel.focus();
+  await fireEvent.click(cancel);
+  await vi.waitFor(() => expect(view.getByText(/new@example\.com/)).toHaveFocus());
+  expect(within(emailTile(view)).getByText('Confirmation pending')).toBeInTheDocument();
+  expect(emailButtons(view)).toEqual(['Discard change', 'Resend link']);
+}
+
 describe('Profile page', () => {
   it('shows the account, its details, the access, the security summary and "Delete account"', async () => {
     const view = show();
@@ -574,6 +584,21 @@ describe('Profile page', () => {
     await vi.waitFor(() => expect(view.getByRole('button', { name: 'Change email address' })).toHaveFocus());
   });
 
+  it('keeps a form opened again while the address before was being sent, whose state "Cancel" shows', async () => {
+    const { reply, answer } = held();
+    const view = show({ ...ME, mfa_enabled: false }, { 'PATCH auth/me': [reply] });
+    await loaded(view);
+    await sendNewAddress(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+    await input(view, 'New email address', 'two@exam');
+    answer({ status: 'email_sent', user: USER, email_change: OPEN });
+    await vi.waitFor(() => expect(ui.toast?.text).toMatch(/link sent/));
+    await tick();
+    expect(view.getByLabelText('New email address')).toHaveValue('two@exam');
+    await cancelNewAddress(view);
+  });
+
   it('gives the focus back to "Change email address" when the new address applies already', async () => {
     const now = { ...ME, mfa_enabled: false, email: 'new@example.com' };
     const view = show(
@@ -703,7 +728,7 @@ describe('Profile page', () => {
 
   it('asks for what is not available once the connection is back, and leaves what is typed and the focus', async () => {
     const view = show(ME, {
-      // A new address was asked for in another tab meanwhile: its state would take the place of the form.
+      // A new address was asked for in another tab meanwhile.
       'GET auth/me': [{ body: { ...ME, email_change: OPEN } }],
       'GET auth/totp/devices': [{ status: 500, body: {} }, { body: { devices: APPS, recovery: { unused: 9 } } }],
       'GET auth/sessions': [{ status: 500, body: {} }, { body: { sessions: [{}] } }],
@@ -728,8 +753,10 @@ describe('Profile page', () => {
     expect(field).toHaveFocus();
     // The apps too, which had not come either.
     expect(await view.findByText('Mail')).toBeInTheDocument();
-    // With everything there only the copy of the data is asked about.
     const asked = view.calls.length;
+    // The address asked for elsewhere shows once the form for another one is closed.
+    await cancelNewAddress(view);
+    // With everything there only the copy of the data is asked about.
     outage();
     await wait(0);
     expect(view.calls.slice(asked).map((c) => c.path)).toEqual(['auth/me/export']);
@@ -741,10 +768,7 @@ describe('Profile page', () => {
       { display_name: 'Alex Rivera', avatar: { photo: null, color: 'sky' } },
       { display_name: 'Alex Rivera', avatar: { photo, color: 'sky' } },
     ];
-    const view = show(ME, {
-      // Changed there as well, but nothing the page takes over: the form would go.
-      'GET auth/me': now.map((change) => ({ body: { ...ME, ...change, email_change: OPEN } })),
-    });
+    const view = show(ME, { 'GET auth/me': now.map((change) => ({ body: { ...ME, ...change } })) });
     await loaded(view);
     await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
     await input(view, 'New email address', 'two@exam');

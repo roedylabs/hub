@@ -253,24 +253,6 @@ describe('loading', () => {
       }
     });
 
-    it('leaves the form for a new address open when one was asked for elsewhere meanwhile', async () => {
-      const failed = { status: 500, body: {} };
-      const { p } = await loaded({
-        'GET auth/sessions': [failed, { body: { sessions: [{}] } }, failed],
-        'GET auth/totp/devices': Array.from({ length: 3 }, () => ({ body: { devices: [], recovery: null } })),
-        'GET auth/me': [{ body: { ...PENDING, display_name: 'Alex Rivera' } }, { body: PENDING }],
-      });
-      p.openEmail();
-      p.setEm('email', 'two@exam');
-      p.reload();
-      await vi.waitFor(() => expect(p.devices).toBe(1));
-      expect([p.me?.display_name, p.me?.email_change, p.em?.email]).toEqual(['Alex Rivera', null, 'two@exam']);
-      // Without the form its state shows.
-      p.closeEmail();
-      await p.load();
-      expect(p.me?.email_change).toEqual(OPEN);
-    });
-
     it('leaves a load on its way alone, and loads once more only if something in it failed', async () => {
       for (const [status, loads] of [
         [200, 1],

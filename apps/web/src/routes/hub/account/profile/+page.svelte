@@ -145,11 +145,13 @@
 
   /** A system mail is set up: confirmation links can go out. */
   const canMail = $derived(session.systemMail);
+  /** The new address that still has to be confirmed. While the form for another one is open, that shows instead. */
+  const pending = $derived(p.em ? null : me?.email_change);
   /** The new address is kept without a link, as there was no system mail to send one. */
-  const held = $derived(me?.email_change?.expires_at === null);
+  const held = $derived(pending?.expires_at === null);
   /** Under the address: what it is for, or where its change stands. */
   const emailDesc = $derived.by(() => {
-    const addr = me?.email_change?.email;
+    const addr = pending?.email;
     if (addr === undefined) return m.prof_email_desc();
     if (held) return canMail ? m.prof_em_held_text({ addr }) : m.prof_em_held_no_mail({ addr });
     return canMail ? m.prof_em_pend_text({ addr }) : m.prof_em_pend_no_mail({ addr });
@@ -164,11 +166,12 @@
         ? m.prof_em_note_pw()
         : m.prof_em_note_pw_no_mail(),
   );
-  // The button with the focus goes when the form is sent, the change is discarded or no link can go out anymore
-  // (`SettingsPage` only looks after cards that it builds anew). Then "Change email address" takes the focus or, while
-  // a change is open, the text that says where it stands – not "Discard change": a second Enter would drop the change.
+  // The button with the focus goes when the form is sent or closed, the change is discarded or no link can go out
+  // anymore (`SettingsPage` only looks after cards that it builds anew). Then "Change email address" takes the focus
+  // or, while a change is open, the text that says where it stands – not "Discard change": a second Enter would drop
+  // the change.
   $effect.pre(() => {
-    void [me?.email_change, canMail];
+    void [me, pending, canMail];
     const text = document.getElementById('st-d-email');
     if (!text?.closest('.row')?.contains(document.activeElement)) return;
     void tick().then(() => {
@@ -594,16 +597,14 @@
       label={me?.email ?? ''}
       size={15.5}
       desc={emailDesc}
-      chips={me?.email_change
-        ? [{ label: held ? m.prof_em_held() : m.prof_em_pend(), tone: 'acc', icon: 'ti-clock' }]
-        : []}
+      chips={pending ? [{ label: held ? m.prof_em_held() : m.prof_em_pend(), tone: 'acc', icon: 'ti-clock' }] : []}
       tile={{ icon: 'ti-mail' }}
-      editorOpen={!!p.em || !!me?.email_change}
-      controls={p.em || me?.email_change ? undefined : emailEdit}
+      editorOpen={!!p.em || !!pending}
+      controls={p.em || pending ? undefined : emailEdit}
       {isMobile}
     >
       {#snippet editor()}
-        {#if me?.email_change}
+        {#if pending}
           {#if p.pendErr}<span class="msg" role="alert"><Icon name="ti-x" /><span>{p.pendErr}</span></span>{/if}
           <div class="btns">
             <SettingsButton
