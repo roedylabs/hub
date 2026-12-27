@@ -335,6 +335,9 @@ export class ProfilePage {
     }
     const now = this.me;
     if (this.#disposed || now?.id !== read.id) return;
+    // The session changed again meanwhile, so this answer may be older than that: the look at the new one decides, which
+    // has begun already or begins here.
+    if (session.user !== user) return this.catchUp();
     // Changed here meanwhile, so the answer may be older than that: once more, after what is still on its way.
     if (this.occupied || version !== this.#version) {
       this.#seen = null;

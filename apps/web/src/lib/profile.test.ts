@@ -998,6 +998,7 @@ describe('other tabs of the browser', () => {
   /** The session as it is read again: `over` is what changed in the other tab. */
   const announced = (over: Partial<NonNullable<typeof session.user>>) => (session.user = { ...session.user!, ...over });
   const SKY = { photo: null, color: 'sky' };
+  const ROSE = { photo: null, color: 'rose' };
   const reads = (calls: Call[]) => calls.filter((c) => c.path === 'auth/me' && c.method === 'GET').length;
 
   it('hear of every name, photo and colour the server saved, and of none it refused', async () => {
@@ -1098,6 +1099,50 @@ describe('other tabs of the browser', () => {
     await catching;
     expect(p.me).toMatchObject({ display_name: 'Alex Rivera', avatar: SKY });
     expect(reads(calls)).toBe(3);
+  });
+
+  it('show with the last of two changes, whichever answer comes first', async () => {
+    for (const lastFirst of [false, true]) {
+      const [one, two] = [held(), held()];
+      const { p, calls } = await loaded({ 'GET auth/me': [one.reply, two.reply] });
+      announced({ avatar: SKY });
+      const first = p.catchUp();
+      announced({ avatar: ROSE });
+      const last = p.catchUp();
+      const arrives = async (answer: typeof one, avatar: typeof SKY, look: Promise<void>) => {
+        answer.release({ body: { ...ME, avatar } });
+        await look;
+      };
+      if (lastFirst) await arrives(two, ROSE, last);
+      await arrives(one, SKY, first);
+      if (!lastFirst) await arrives(two, ROSE, last);
+      // As the page does each time the session has changed.
+      await p.catchUp();
+      expect([p.me?.avatar, session.avatar, reads(calls)]).toEqual([ROSE, ROSE, 3]);
+    }
+  });
+
+  it('change nothing here once they have changed it back, however late the answer from before comes', async () => {
+    const late = held();
+    const { p, calls } = await loaded({ 'GET auth/me': [late.reply] });
+    announced({ avatar: SKY });
+    const catching = p.catchUp();
+    announced({ avatar: ME.avatar });
+    await p.catchUp();
+    late.release({ body: { ...ME, avatar: SKY } });
+    await catching;
+    expect([p.me, session.avatar, reads(calls)]).toEqual([ME, ME.avatar, 2]);
+  });
+
+  it('are read again when the session has their next change before the page has looked at it', async () => {
+    const late = held();
+    const { p, calls } = await loaded({ 'GET auth/me': [late.reply, { body: { ...ME, avatar: ROSE } }] });
+    announced({ avatar: SKY });
+    const catching = p.catchUp();
+    announced({ avatar: ROSE });
+    late.release({ body: { ...ME, avatar: SKY } });
+    await catching;
+    expect([p.me?.avatar, session.avatar, reads(calls)]).toEqual([ROSE, ROSE, 3]);
   });
 
   it('leave the header with the colour chosen here when the session’s answer was older', async () => {

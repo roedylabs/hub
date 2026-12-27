@@ -480,10 +480,12 @@
     const open = settingsArea && settingsMissing ? pageOf(path) : null;
     return open && SETTINGS_PAGES.includes(open.id) ? open : null;
   });
+  /** The account by its id: read again, also with a new name or avatar, it is the same one for the effects below. */
+  const accountId = $derived(session.user?.id);
   // Another account (or none): nothing of the previous one stays. Before the loading below, so that on the first
   // page the reset doesn't discard what that loads.
   $effect(() => {
-    void session.user?.id;
+    void accountId;
     untrack(() => settingsFrame.reset());
   });
   /** Now, for the lists' pause: fresh on every page and when a pause ends (as on the notifications page). */
@@ -491,7 +493,7 @@
   // Multi-factor for the lists, fresh on every page of the settings and for another account.
   $effect(() => {
     void path;
-    void session.user?.id;
+    void accountId;
     if (!settingsArea) return;
     untrack(() => {
       frameNow = Date.now();
