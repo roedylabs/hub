@@ -10,7 +10,6 @@ import { parseList } from '../frame/notifications.ts';
 import { Aside } from '#lib/load.svelte.ts';
 import {
   ANSWER_MS,
-  CHANNELS,
   NotificationSettings,
   type NotificationSource,
   type NotificationTopic,
@@ -30,8 +29,12 @@ export interface Counts {
   bell: number;
   email: number;
   push: number;
-  /** Every channel that can be switched off is off. */
+  /** Topics that can be turned off: all but security, which is always on at the bell and by email. */
+  others: number;
+  /** There are others, and none of them is on. */
   min: boolean;
+  /** "Recommended settings" has some of them on. An app can also leave its topics off until the user turns them on. */
+  restorable: boolean;
 }
 
 export function topicsOf(sources: NotificationSource[]): NotificationTopic[] {
@@ -41,15 +44,16 @@ export function topicsOf(sources: NotificationSource[]): NotificationTopic[] {
 /** How many kinds of notice reach the user, and where; with the bell off none counts there. */
 export function countsOf(sources: NotificationSource[], bell: boolean): Counts {
   const topics = topicsOf(sources);
-  // Topics with a channel they don't lock (security locks the bell and email, not push).
-  const free = topics.filter((t) => CHANNELS.some((c) => !t.locked.includes(c)));
+  const others = topics.filter((t) => !t.locked.length);
   return {
     total: topics.length,
     on: topics.filter((t) => t.channels.length > 0).length,
     bell: bell ? topics.filter((t) => t.channels.includes('app')).length : 0,
     email: topics.filter((t) => t.channels.includes('email')).length,
     push: topics.filter((t) => t.channels.includes('push')).length,
-    min: free.length > 0 && free.every((t) => t.channels.every((c) => t.locked.includes(c))),
+    others: others.length,
+    min: others.length > 0 && others.every((t) => !t.channels.length),
+    restorable: others.some((t) => t.defaults.length > 0),
   };
 }
 

@@ -1,11 +1,11 @@
 /**
  * axe-core over Settings › Notifications in every state – an administrator's
  * and a user's page, paused and choosing for how long, quiet hours, the bell
- * off, push on and blocked, only security left, no system mail, notices there
- * and not loaded, loading failed –, on the desktop and the phone, in the light
- * and the dark theme; and the contrast of its pale text. All other colour
- * contrast and the toasts (the layout's) are left to the browser audit
- * (`scripts/a11y/scenarios/notifications.mjs`).
+ * off, push on and blocked, only security left or nothing else there, no
+ * system mail, notices there and not loaded, loading failed –, on the desktop
+ * and the phone, in the light and the dark theme; and the contrast of its pale
+ * text. All other colour contrast and the toasts (the layout's) are left to
+ * the browser audit (`scripts/a11y/scenarios/notifications.mjs`).
  */
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -85,6 +85,7 @@ const STATES: State[] = [
   { name: 'push on', shows: 'On for this browser', push: 'on' },
   { name: 'push blocked', shows: 'Blocked', push: 'blocked' },
   { name: 'only security', shows: 'Only security notices', sources: quiet() },
+  { name: 'nothing but security', shows: 'Security notices are on', sources: sourcesOf().slice(0, 1) },
   { name: 'no system mail', shows: /^System email isn’t set up:/, noMail: true },
   {
     name: 'no system mail and the bell off',

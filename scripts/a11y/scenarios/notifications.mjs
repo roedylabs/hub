@@ -7,11 +7,11 @@ import { ICONS } from '../apps-data.mjs';
 // Account › Notifications: an administrator's page (its tables on their own, too, and in German with quiet hours), a
 // user's, paused, choosing for how long, quiet hours with quiet weekends, the test email sent and refused, emails one by
 // one, a change that was not saved, the bell off and turned on again, push on this device on, blocked and missing, only
-// security left, an app turned off, no system mail, the bell off without one, both with push on another device, no
-// notices and none loaded, and topics that did not load, also trying again ("No connection" over the page:
-// `account-offline.mjs`; settings that did not load: `settings-missing.mjs`). What a scenario is about is in view, as axe
-// judges only the colours that show. It fails when something is cut off, a word goes on in the next line or a check box
-// does not stand under its column's name.
+// security left, also where the apps recommend no more, an account without apps, an app turned off, no system mail, the
+// bell off without one, both with push on another device, no notices and none loaded, and topics that did not load, also
+// trying again ("No connection" over the page: `account-offline.mjs`; settings that did not load:
+// `settings-missing.mjs`). What a scenario is about is in view, as axe judges only the colours that show. It fails when
+// something is cut off, a word goes on in the next line or a check box does not stand under its column's name.
 export default ({ mock, pending, SESSION, NO_MAIL }) => {
   const PHONES = ['mobile', 'small'];
   const FAILS = { status: 500, body: { error: 'internal' } };
@@ -63,11 +63,14 @@ export default ({ mock, pending, SESSION, NO_MAIL }) => {
     },
   ];
   /** Everything off that can be, of every source or of one app. */
-  const off = (slug) =>
-    sourcesOf().map((s) => ({
+  const off = (slug, sources = sourcesOf()) =>
+    sources.map((s) => ({
       ...s,
       topics: s.topics.map((t) => (t.locked.length || (slug && s.app?.slug !== slug) ? t : { ...t, channels: [] })),
     }));
+  /** What an app leaves off until the user turns it on. */
+  const offByDefault = (sources) =>
+    sources.map((s) => ({ ...s, topics: s.topics.map((t) => (t.channels.length ? t : { ...t, defaults: [] })) }));
 
   const notice = (id, hoursAgo, title, body, more) => ({
     id,
@@ -204,6 +207,12 @@ export default ({ mock, pending, SESSION, NO_MAIL }) => {
     await found.waitFor();
     await found.scrollIntoViewIfNeeded();
   };
+  /** The banner says this and has no button, as there is nothing it could do. */
+  const saysOnly = (text) => async (page) => {
+    await shows('banner', text)(page);
+    if (await card(page, 'banner').getByRole('button').count())
+      throw new Error('notifications.mjs: a button in the banner that changes nothing');
+  };
   /** A card's table: the names of its columns and its first check boxes, in view. */
   const table = (key) => async (page) => {
     await card(page, key).locator('.mxhead').waitFor();
@@ -335,6 +344,20 @@ export default ({ mock, pending, SESSION, NO_MAIL }) => {
     at('push blocked', { push: 'denied', act: shows('ch', en.nt_push_denied) }),
     at('push missing', { push: 'none', act: shows('ch', en.nt_push_none) }),
     at('only security', { sources: off(), act: shows('banner', en.nt_min_title) }),
+    at('only security, as recommended', {
+      sources: offByDefault(off(undefined, sourcesOf(enServer, false))),
+      routes: { 'GET session': { body: AS_USER } },
+      act: saysOnly(en.nt_min_text),
+    }),
+    at('without apps', {
+      sources: sourcesOf(enServer, false).slice(0, 1),
+      routes: {
+        'GET session': { body: AS_USER },
+        'GET notifications': { body: { ...NOTICES, notifications: NOTICES.notifications.slice(-1), unread: 0 } },
+      },
+      views: ['desktop', 'narrow', ...PHONES],
+      act: saysOnly(en.nt_ok_security),
+    }),
     at('app off', { sources: off(CALENDAR.slug), act: shows('app-calendar', en.nt_app_off) }),
     at('without a system mail', { routes: NO_MAIL, act: shows('ch', en.nt_mail_desc_no_mail) }),
     at('bell off without a system mail', {

@@ -1757,6 +1757,7 @@
   "nt_ok_title": "You’re in the loop",
   "nt_ok_some": "{n} of {t} kinds of notice are on",
   "nt_ok_all": "All {t} kinds of notice are on",
+  "nt_ok_security": "Security notices are on",
   "nt_f_bell": "{n} at the bell",
   "nt_f_mail": "{n} by email",
   "nt_f_push": "{n} by push",

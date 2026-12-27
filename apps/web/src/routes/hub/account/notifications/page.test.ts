@@ -5,7 +5,7 @@ import { tick } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { network, ui } from '@roedy/ui';
-import type { NotificationSource } from '#lib/notification-settings.svelte.ts';
+import type { Channel, NotificationSource } from '#lib/notification-settings.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { push, type PushSubscriptionEntry } from '#lib/push.svelte.ts';
 import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
@@ -89,6 +89,8 @@ const puts = (view: View, path = 'notifications/settings') =>
   view.calls.filter((c) => c.method === 'PUT' && c.path === path).map((c) => c.body);
 /** What the banner says first. */
 const verdict = (view: View) => view.getByRole('status').textContent.trim();
+/** The banner's button; without one no room is kept for it. */
+const step = (view: View) => view.getByRole('status').closest('section')!.querySelector('.acts')?.textContent.trim();
 
 /** Clicks what has the focus, as the keyboard does. */
 async function press(element: HTMLElement) {
@@ -141,8 +143,8 @@ describe('Settings › Notifications', () => {
     expect(view.getByText('All 3 kinds of notice are on')).toBeInTheDocument();
     expect(view.getByText('3 at the bell')).toBeInTheDocument();
     expect(view.getByText('2 by email')).toBeInTheDocument();
-    // Nothing to change: no room is kept for a button.
-    expect(view.getByRole('status').closest('section')?.querySelector('.acts')).toBeNull();
+    // Nothing to change.
+    expect(step(view)).toBeUndefined();
     expect(view.getByText('alex@example.com')).toBeInTheDocument();
     expect(toggle(view, 'Notification bell')).toHaveAttribute('aria-checked', 'true');
     expect(radio(view, 'Daily at 07:00')).toHaveAttribute('aria-checked', 'true');
@@ -411,22 +413,55 @@ describe('the bell off', () => {
   });
 });
 
-it('offers the recommended settings when only security is left; the focus goes to what the banner says then', async () => {
-  const [first, second] = [later(), later()];
-  const view = await open({ sources: quiet(), api: { 'PUT notifications/settings': [first.reply, second.reply] } });
-  expect(verdict(view)).toBe('Only security notices');
-  await press(button(view, 'Recommended settings'));
-  expect(verdict(view)).toBe('You’re in the loop');
-  expect(view.getByRole('status')).toHaveFocus();
-  const half = quiet();
-  half[1]!.topics[0]!.channels = ['app'];
-  first.answer({ body: { sources: half } });
-  await vi.waitFor(() => expect(puts(view)).toHaveLength(2));
-  await arrived();
-  // "Restored" once the server saved every one.
-  expect(ui.toast).toBeNull();
-  second.answer({ body: { sources: sourcesOf() } });
-  await vi.waitFor(() => expect(ui.toast?.text).toBe('Recommended settings restored'));
+describe('only security', () => {
+  it('offers the recommended settings when nothing else is on; the focus goes to what the banner says then', async () => {
+    const [first, second] = [later(), later()];
+    const view = await open({ sources: quiet(), api: { 'PUT notifications/settings': [first.reply, second.reply] } });
+    expect(verdict(view)).toBe('Only security notices');
+    await press(button(view, 'Recommended settings'));
+    expect(verdict(view)).toBe('You’re in the loop');
+    expect(view.getByRole('status')).toHaveFocus();
+    const half = quiet();
+    half[1]!.topics[0]!.channels = ['app'];
+    first.answer({ body: { sources: half } });
+    await vi.waitFor(() => expect(puts(view)).toHaveLength(2));
+    await arrived();
+    // "Restored" once the server saved every one.
+    expect(ui.toast).toBeNull();
+    second.answer({ body: { sources: sourcesOf() } });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Recommended settings restored'));
+  });
+
+  it('still says so when security comes by push, too', async () => {
+    const sources = quiet();
+    sources[0]!.topics[0]!.channels = ['app', 'email', 'push'];
+    const view = await open({ sources });
+    expect(verdict(view)).toBe('Only security notices');
+    expect(step(view)).toBe('Recommended settings');
+  });
+
+  it('offers nothing where the apps leave their topics off until the user turns them on', async () => {
+    const sources = quiet();
+    for (const topic of sources[1]!.topics) topic.defaults = [];
+    const view = await open({ sources });
+    expect(verdict(view)).toBe('Only security notices');
+    expect(view.getByText('Everything else is turned off')).toBeInTheDocument();
+    expect(step(view)).toBeUndefined();
+  });
+
+  it.each<[string, Channel[], string[]]>([
+    ['', ['app', 'email'], ['1 at the bell', '1 by email']],
+    [', also by push', ['app', 'email', 'push'], ['1 at the bell', '1 by email', '1 by push']],
+  ])('is not "only" where there is nothing else, as without apps%s', async (_, channels, facts) => {
+    const [hub] = sourcesOf();
+    hub!.topics[0]!.channels = channels;
+    const view = show({ sources: [hub!] });
+    await view.findByRole('heading', { level: 2, name: 'Account' });
+    expect(verdict(view)).toBe('You’re in the loop');
+    expect(view.getByText('Security notices are on')).toBeInTheDocument();
+    for (const fact of facts) expect(view.getByText(fact)).toBeInTheDocument();
+    expect(step(view)).toBeUndefined();
+  });
 });
 
 describe('do not disturb', () => {

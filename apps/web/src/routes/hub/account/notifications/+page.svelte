@@ -422,9 +422,11 @@
             ? m.nt_off_title()
             : m.nt_min_title()}
       text={tone === 'ok'
-        ? counts.on === counts.total
-          ? m.nt_ok_all({ t: counts.total })
-          : m.nt_ok_some({ n: counts.on, t: counts.total })
+        ? !counts.others
+          ? m.nt_ok_security()
+          : counts.on === counts.total
+            ? m.nt_ok_all({ t: counts.total })
+            : m.nt_ok_some({ n: counts.on, t: counts.total })
         : tone === 'pause'
           ? m.nt_paused_text()
           : tone === 'off'
@@ -472,7 +474,7 @@
           ]
         : []}
       status
-      actions={tone === 'ok' ? undefined : bannerFix}
+      actions={tone === 'ok' || (tone === 'min' && !counts.restorable) ? undefined : bannerFix}
       {isMobile}
     />
   </SettingsCard>

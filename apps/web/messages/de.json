@@ -1757,6 +1757,7 @@
   "nt_ok_title": "Sie sind auf dem Laufenden",
   "nt_ok_some": "{n} von {t} Arten von Hinweisen sind an",
   "nt_ok_all": "Alle {t} Arten von Hinweisen sind an",
+  "nt_ok_security": "Sicherheitshinweise sind an",
   "nt_f_bell": "{n} an der Glocke",
   "nt_f_mail": "{n} per E-Mail",
   "nt_f_push": "{n} per Push",

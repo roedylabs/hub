@@ -61,11 +61,37 @@ function quiet(): NotificationSource[] {
 
 describe('banner', () => {
   it('counts the kinds of notice and where they arrive', () => {
-    expect(countsOf(sourcesOf(), true)).toEqual({ total: 3, on: 3, bell: 3, email: 2, push: 0, min: false });
+    const rest = { others: 2, restorable: true };
+    expect(countsOf(sourcesOf(), true)).toEqual({ total: 3, on: 3, bell: 3, email: 2, push: 0, min: false, ...rest });
     // With the bell off none counts there.
     expect(countsOf(sourcesOf(), false).bell).toBe(0);
-    expect(countsOf(quiet(), true)).toEqual({ total: 3, on: 1, bell: 1, email: 1, push: 0, min: true });
+    expect(countsOf(quiet(), true)).toEqual({ total: 3, on: 1, bell: 1, email: 1, push: 0, min: true, ...rest });
+  });
+
+  it('knows that only security is left, whether it comes by push or not', () => {
+    const sources = quiet();
+    sources[0]!.topics[0]!.channels = ['app', 'email', 'push'];
+    expect(countsOf(sources, true)).toMatchObject({ on: 1, push: 1, min: true });
+    sources[1]!.topics[0]!.channels = ['push'];
+    expect(countsOf(sources, true)).toMatchObject({ on: 2, push: 2, min: false });
+  });
+
+  it('knows that nothing is turned off where security is all there is', () => {
+    const [hub] = sourcesOf();
+    expect(countsOf([hub!], true)).toMatchObject({ total: 1, on: 1, others: 0, min: false });
+    hub!.topics[0]!.channels = ['app', 'email', 'push'];
+    expect(countsOf([hub!], true)).toMatchObject({ total: 1, on: 1, others: 0, min: false });
+    // Nor before the topics have loaded.
     expect(countsOf([], true).min).toBe(false);
+  });
+
+  it('knows whether "Recommended settings" would turn anything on', () => {
+    const sources = quiet();
+    const [invitations, reminders] = sources[1]!.topics;
+    invitations!.defaults = [];
+    expect(countsOf(sources, true)).toMatchObject({ min: true, restorable: true });
+    reminders!.defaults = [];
+    expect(countsOf(sources, true)).toMatchObject({ min: true, restorable: false });
   });
 
   it('says paused before the bell off before only security', () => {
