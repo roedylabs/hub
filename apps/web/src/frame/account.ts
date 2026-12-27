@@ -106,6 +106,8 @@ export class AccountState {
   /** What is chosen and not yet stored: on its way, and what waits behind it. */
   #sent: Choice = {};
   #next: Choice = {};
+  /** The settings whose last choice is lost, of those that are stored one after the other. */
+  readonly #lost = new Set<string>();
   #saving: Promise<boolean> | null = null;
   /** The version of the settings that a change names. */
   #version: number | null = null;
@@ -198,6 +200,7 @@ export class AccountState {
         if (account.id !== this.#who) {
           this.#sent = {};
           this.#next = {};
+          this.#lost.clear();
         }
         this.#account = account;
         this.#loadedAt = Date.now();
@@ -247,8 +250,8 @@ export class AccountState {
   }
 
   async #save(): Promise<boolean> {
-    const lost = new Set<string>();
     const stored = this.#stored;
+    this.#lost.clear();
     while (this.#next.mode ?? this.#next.lang) {
       this.#sent = this.#next;
       this.#next = {};
@@ -258,8 +261,8 @@ export class AccountState {
         if (this.#account) this.#account = chosen(this.#account, this.#sent);
       }
       for (const setting of Object.keys(this.#sent)) {
-        if (taken) lost.delete(setting);
-        else lost.add(setting);
+        if (taken) this.#lost.delete(setting);
+        else this.#lost.add(setting);
       }
       this.#sent = {};
       this.#changed();
@@ -269,7 +272,7 @@ export class AccountState {
       this.#announce(this.#account.id);
       this.#read();
     }
-    return !lost.size;
+    return !this.#lost.size;
   }
 
   /**
@@ -328,8 +331,8 @@ export class AccountState {
 
   /**
    * Ends the session at the server, after a choice that is on its way, whether that is stored or not: nobody stays
-   * signed in for a colour scheme. `false` if it failed: then everything stays as it is. That it had ended already (401)
-   * is as good.
+   * signed in for a colour scheme. `false` if it failed or its answer was lost: then everything here stays as it is.
+   * That it had ended already (401) is as good.
    */
   async signOut(): Promise<boolean> {
     await this.#saving;

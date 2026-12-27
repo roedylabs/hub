@@ -575,6 +575,37 @@ describe('<roedy-account-menu>', () => {
       expect(said(element)).toBe('');
     });
 
+    it('that is lost is for nobody else to hear of', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      const late = [Promise.withResolvers<Answer>(), Promise.withResolvers<Answer>()] as const;
+      /** One choice is refused, and the next is on its way, when someone else signs in. */
+      const signIn = async (id: string, { promise }: (typeof late)[number]) => {
+        hub.next[`PUT ${SETTINGS_URL}`] = [{ status: 500 }, promise, { status: 500 }];
+        for (const name of ['Dark', GERMAN]) radio(element, name).click();
+        await settle();
+        hub.user = { ...hub.user, id };
+        new Channel(HUB_CHANNEL).postMessage(id);
+        await settle();
+        expect(marked(element)).toEqual(['Light', 'EN English']);
+      };
+      const stored = { status: 200, body: { version: 8, settings: {} } };
+      await signIn('02K', late[0]);
+      late[0].resolve(stored);
+      await settle();
+      expect(said(element)).toBe('');
+      // Unless it is their own, which waited behind it.
+      await signIn('03L', late[1]);
+      radio(element, 'Dark').click();
+      late[1].resolve(stored);
+      await settle();
+      expect(said(element)).toBe(t.notSaved);
+      // What comes after that starts afresh.
+      radio(element, GERMAN).click();
+      await settle();
+      expect(said(element)).toBe('');
+    });
+
     it('does not fall back to an answer from before it', async () => {
       const hub = mockHub();
       const element = await mount();
@@ -890,7 +921,7 @@ describe('<roedy-account-menu>', () => {
       expect(document.activeElement).toBe(question);
     });
 
-    it('stays signed in and says so when it fails', async () => {
+    it('stays as it is and says so when it fails', async () => {
       const hub = mockHub();
       const element = await mount();
       element.show();
@@ -914,11 +945,16 @@ describe('<roedy-account-menu>', () => {
       expect(Channel.posted).toEqual([]);
     });
 
-    it('is done when the session had ended already', async () => {
+    it('is done when the session had ended already, as after an answer that was lost', async () => {
       const hub = mockHub();
       const element = await mount();
       hub.user = null;
+      hub.next[`POST ${LOGOUT_URL}`] = [new TypeError('Failed to fetch')];
+      await expect(element.signOut()).resolves.toBe(false);
+      expect(said(element)).toBe(t.notSignedOut);
+      expect(left).not.toHaveBeenCalled();
       await expect(element.signOut()).resolves.toBe(true);
+      expect(said(element)).toBe('');
       expect(left).toHaveBeenCalledWith('/login');
     });
 
