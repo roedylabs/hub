@@ -21,14 +21,14 @@
  * a choice there may load the app anew: Space or Enter chooses.
  *
  * What is marked applies: the scheme the page shows while the user leaves it to the system, and no language while
- * they leave it to the browser. A choice shows at once and goes back if the hub does not store it, and the menu says
- * so, as it does when the sign-out fails.
+ * they leave it to the browser. A choice shows at once and goes back if the hub does not store it, and a message at the
+ * lower edge of the window says so, as it does when the sign-out fails.
  *
  * Attributes: `theme` (`light`, `dark`; default: the system's), `lang` (default: the closest `lang` in the page, then
  * the browser's language), `align` (`end` (default) or `start`: which edge of the avatar the menu lines up with).
  * Property `open`, methods `show(opener?)`, `close()`, `refresh()` and `signOut()`. Events: `toggle` (does not bubble)
  * when the menu opens or closes, `change` (bubbles, `detail.prefs`: the shared settings) once the hub has stored a
- * choice, `signout` (bubbles, cancelable) before the menu signs out. Parts: `button`, `menu`.
+ * choice, `signout` (bubbles, cancelable) before the menu signs out. Parts: `button`, `menu`, `toast` (the message).
  */
 import { AccountState, type Account, type Choice } from './account.ts';
 import { ACCOUNT_CSS } from './account-styles.ts';
@@ -39,8 +39,8 @@ import { ACCOUNT_MESSAGES, localeOf, type Locale } from './messages.ts';
 
 export const TAG = 'roedy-account-menu';
 
-/** What did not work, by its text in `ACCOUNT_MESSAGES`. */
-type Failure = 'notSaved' | 'notSignedOut';
+/** How long the message shows that something did not work, as in the hub (`ERROR_TOAST_MS` of `@roedy/ui`). */
+export const TOAST_MS = 4600;
 
 export class RoedyAccountMenu extends HTMLElement {
   static readonly observedAttributes = ['theme', 'lang', 'align'];
@@ -75,17 +75,15 @@ export class RoedyAccountMenu extends HTMLElement {
   readonly #design = row('div', 'palette', this.#themes.group);
   readonly #languages = new Segments({ de: 'DE', en: 'EN' }, (lang) => void this.#choose({ lang }), false);
   readonly #language = row('div', 'language', this.#languages.group);
-  readonly #note = el('p', 'note');
   readonly #out = row('button', 'signOut');
   // In its place without an account: what there is to say, and what to do about it.
   readonly #message = el('p', 'msg');
   readonly #retry = row('button', 'retry');
   readonly #signIn = row('a', 'signIn');
+  readonly #toast = new Toast();
 
   /** The view that the menu is made of now. */
   #shown = '';
-  /** Said until the menu closes or something else is tried. */
-  #failure: Failure | null = null;
   /** The photo that does not load: the initials take its place. */
   #broken: string | null = null;
   #scheme: MediaQueryList | null = null;
@@ -102,14 +100,13 @@ export class RoedyAccountMenu extends HTMLElement {
     this.#me.setAttribute('aria-controls', 'panel');
     this.#me.append(this.#face, this.#who, online);
     this.#card.append(this.#picture, this.#name, this.#email, this.#manage);
-    this.#note.setAttribute('role', 'alert');
     this.#message.setAttribute('role', 'status');
     this.#out.row.classList.add('out');
-    this.#rows.append(this.#admin.row, this.#design.row, this.#language.row, this.#note, this.#out.row);
+    this.#rows.append(this.#admin.row, this.#design.row, this.#language.row, this.#out.row);
     this.#pop.id = 'panel';
     this.#pop.part.add('menu');
     this.#pop.append(this.#body);
-    this.#root.append(this.#me, this.#pop);
+    this.#root.append(this.#me, this.#pop, this.#toast.element);
     this.#shadow.append(this.#root);
 
     this.#layer = new Layer({
@@ -125,7 +122,6 @@ export class RoedyAccountMenu extends HTMLElement {
       build: () => this.#render(),
       height: () => this.#pop.scrollHeight,
       turned: () => this.#role(),
-      closed: () => this.#say(null),
     });
     this.#role();
     this.#me.addEventListener('click', () => {
@@ -159,6 +155,7 @@ export class RoedyAccountMenu extends HTMLElement {
     this.#leave?.();
     this.#leave = null;
     this.#layer.disconnect();
+    this.#toast.hide();
   }
 
   attributeChangedCallback() {
@@ -187,21 +184,22 @@ export class RoedyAccountMenu extends HTMLElement {
    */
   show(opener?: HTMLElement) {
     const opened = this.#layer.show(opener, () => (opener || this.#layer.sheet ? this.#pop : this.#me).focus());
-    if (opened) this.#state.freshen();
+    if (!opened) return;
+    this.#toast.raise();
+    this.#state.freshen();
   }
 
   /**
    * Signs out and leads to the sign-in, without asking the app (`signout`), which calls this itself once it is ready.
-   * `false` if that failed: the person is still signed in, and the menu says so, opening for it if need be.
+   * `false` if that failed: the person is still signed in, and a message says so.
    */
   async signOut(): Promise<boolean> {
-    this.#say(null);
+    this.#toast.hide();
     if (await this.#state.signOut()) {
       location.replace('/login');
       return true;
     }
     this.#say('notSignedOut');
-    if (!this.open) this.show();
     return false;
   }
 
@@ -214,13 +212,18 @@ export class RoedyAccountMenu extends HTMLElement {
   }
 
   async #choose(choice: Choice) {
-    this.#say(null);
-    if (!(await this.#state.choose(choice))) this.#say('notSaved');
+    this.#toast.hide();
+    const stored = await this.#state.choose(choice);
+    // Where the session has ended meanwhile, the menu itself says so.
+    if (!stored && this.#state.view.kind === 'ready') this.#say('notSaved');
   }
 
-  #say(failure: Failure | null) {
-    this.#failure = failure;
-    this.#render();
+  /** Says what did not work, unless the menu is out of the page by now. */
+  #say(failure: 'notSaved' | 'notSignedOut') {
+    if (!this.isConnected) return;
+    const locale = this.#locale();
+    this.#layer.still();
+    this.#toast.show(ACCOUNT_MESSAGES[locale][failure], locale);
   }
 
   /** At the avatar a group, as the sheet a dialog. */
@@ -258,7 +261,6 @@ export class RoedyAccountMenu extends HTMLElement {
     this.#pop.setAttribute('aria-label', name);
     if (account) this.#fill(account);
     else {
-      this.#failure = null;
       // Nobody in particular; while it is not known yet who it is, nothing that would only flash up.
       this.#face.replaceChildren(...(view.kind === 'loading' ? [] : [icon(document, 'user')]));
       this.#message.textContent = view.kind === 'loading' ? t.loading : view.kind === 'failed' ? t.failed : t.signedOut;
@@ -302,10 +304,6 @@ export class RoedyAccountMenu extends HTMLElement {
     this.#languages.name(t.language, { de: `DE ${t.german}`, en: `EN ${t.english}` });
     this.#languages.mark(account.language);
     this.#out.label.textContent = t.signOut;
-    const note = this.#failure ? t[this.#failure] : '';
-    // Only what is new, which an alert reads out.
-    if (this.#note.textContent !== note)
-      this.#note.replaceChildren(...(note ? [icon(document, 'alertCircle'), note] : []));
   }
 
   /** The person's photo, or their initials without one that loads. */
@@ -397,6 +395,60 @@ class Segments<T extends string> {
       option.setAttribute('aria-checked', String(option === marked));
       option.tabIndex = option === (marked ?? this.#options[0]?.[1]) ? 0 : -1;
     }
+  }
+}
+
+/**
+ * A message that something did not work, at the lower edge of the window for a few seconds: the hub's own (`Toast` of
+ * `@roedy/ui`, which the frame does not load). It lies above the menu, and shows without it as well.
+ */
+class Toast {
+  readonly element = el('div', 'toast');
+  readonly #text = el('span', 'text');
+  /** In the top layer, as the menu is where the browser has one; else it comes after the menu in the page. */
+  readonly #popover = typeof this.element.showPopover === 'function';
+  /** Runs while the message shows. */
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    const { element } = this;
+    const tile = el('span', 'tile');
+    tile.append(icon(document, 'ti-alert-triangle'));
+    element.append(tile, this.#text);
+    element.setAttribute('role', 'alert');
+    element.part.add('toast');
+    if (this.#popover) element.popover = 'manual';
+    else element.hidden = true;
+    // A press on it leaves the focus in the menu, and with it Escape.
+    element.addEventListener('mousedown', (event) => event.preventDefault());
+  }
+
+  /** Shows `text`, in the place of what is there. */
+  show(text: string, lang: string) {
+    this.hide();
+    const { element } = this;
+    this.#timer = setTimeout(() => this.hide(), TOAST_MS);
+    this.#text.textContent = text;
+    element.lang = lang;
+    element.style.removeProperty('animation');
+    if (this.#popover) element.showPopover();
+    else element.hidden = false;
+  }
+
+  hide() {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (!this.#popover) this.element.hidden = true;
+    // Removed from the page, the browser has already hidden it.
+    else if (this.element.matches(':popover-open')) this.element.hidePopover();
+  }
+
+  /** Puts it above what has opened since, without popping in once more. */
+  raise() {
+    if (this.#timer === undefined || !this.#popover) return;
+    this.element.style.setProperty('animation', 'none');
+    this.element.hidePopover();
+    this.element.showPopover();
   }
 }
 

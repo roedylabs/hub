@@ -685,7 +685,6 @@ test('on the phone the app switcher and the account menu of the example app are 
   await expect(apps).toBeHidden();
   await expect(opener).toBeFocused();
 
-  // A tap beside the sheet closes it.
   const avatar = page.getByRole('button', { name: admin.name });
   await avatar.click();
   const account = page.getByRole('dialog', { name: admin.name });
@@ -693,6 +692,22 @@ test('on the phone the app switcher and the account menu of the example app are 
   await atTheEdge(account);
   await expect(account.getByRole('radio', { name: 'Dark' })).toBeChecked();
   await expectAccessible(page, 'account menu as a sheet');
+
+  // A choice that does not reach the hub: the sheet goes back to what applied, and the message lies above it.
+  await page.route('**/api/v1/settings', (route) => route.abort());
+  await account.getByRole('radio', { name: 'Light' }).click();
+  const message = page.getByRole('alert');
+  await expect(message).toHaveText('Change not saved. Please try again.');
+  await expect(account.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  const onTop = await message.evaluate((toast) => {
+    const { left, top, width, height } = toast.getBoundingClientRect();
+    return toast.contains((toast.getRootNode() as ShadowRoot).elementFromPoint(left + width / 2, top + height / 2));
+  });
+  expect(onTop).toBe(true);
+  await expectAccessible(page, 'account menu after a choice that was not stored');
+  await page.unroute('**/api/v1/settings');
+
+  // A tap beside the sheet closes it.
   await page.mouse.click(195, 60);
   await expect(account).toBeHidden();
   await expect(avatar).toBeFocused();

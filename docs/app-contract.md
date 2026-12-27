@@ -613,15 +613,15 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
   | `change` | The hub has stored a colour scheme or language chosen in this menu; bubbles. `detail.prefs` holds all the shared settings as `prefs` in `GET /api/v1/session`. |
   | `signout` | The user chose "Sign out", before anything happens; bubbles and can be cancelled. |
 
-- **Parts:** `button` and `menu`.
+- **Parts:** `button`, `menu` and `toast` (the message, see below).
 - **Colour scheme and language** are shared settings
   ([§ 6.1](#61-shared-settings)): a choice counts for every app and device. The
   menu shows it at once and stores it; if the hub does not take it or is out of
-  reach, the menu goes back to what applied and says so. While the user leaves
-  the scheme to the system, the one it shows is marked. The app applies a choice
-  from `change`, as it applies `prefs` at its start; `connectHub()` of
-  `@roedy/ui` does so by itself. Other parts of the frame and form fields send a
-  `change` as well, without `detail.prefs`:
+  reach, the menu goes back to what applied, and a message says so. While the
+  user leaves the scheme to the system, the one it shows is marked. The app
+  applies a choice from `change`, as it applies `prefs` at its start;
+  `connectHub()` of `@roedy/ui` does so by itself. Other parts of the frame and
+  form fields send a `change` as well, without `detail.prefs`:
 
   ```js
   addEventListener('change', (event) => {
@@ -634,7 +634,7 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
   hub by themselves.
 - **Signing out** goes as in [§ 5.3](#53-signing-out), once a choice still on
   its way is stored; then the menu leads to `/login`. If it fails, the user is
-  still signed in, and the menu says so. An app with something unsaved holds it
+  still signed in, and a message says so. An app with something unsaved holds it
   back, which closes the menu, and goes on when it is ready:
 
   ```js
@@ -645,6 +645,10 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
   });
   ```
 
+- **The message** that something did not work shows for 4.6 s at the bottom of
+  the window, as in the hub, above the menu and whether that is open or not. An
+  app with a bar down there on the phone lifts it above that:
+  `roedy-account-menu::part(toast) { bottom: 96px }`.
 - **Behaviour:** a group named after the user behind a button with
   `aria-expanded` (not a menu in the ARIA sense, since it holds radio groups).
   Opened at the avatar, the focus stays there and Tab goes on into the menu; the

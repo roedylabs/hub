@@ -1,12 +1,12 @@
 import { render } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PALETTE } from '@roedy/tokens';
-import { AccountMenu, connectSettings, DEFAULT_PREFS, type HubPrefs } from '@roedy/ui';
+import { AccountMenu, connectSettings, DEFAULT_PREFS, ERROR_TOAST_MS, Toast, type HubPrefs } from '@roedy/ui';
 import { violations } from '@roedy/ui/testing';
 import { trimSharedPrefs } from '#lib/shared-prefs.ts';
 import { TAB_CHANNEL as HUB_CHANNEL } from '#lib/state/session.svelte.ts';
 import { LOGOUT_URL, parseAccount, SETTINGS_URL, TAB_CHANNEL } from './account.ts';
-import { RoedyAccountMenu, TAG } from './account-menu.ts';
+import { RoedyAccountMenu, TAG, TOAST_MS } from './account-menu.ts';
 import { ACCOUNT_CSS } from './account-styles.ts';
 import { SESSION_URL, STALE_MS } from './base.ts';
 import { RoedyAccountMenu as FromFrame } from './frame.ts';
@@ -156,7 +156,9 @@ const control = (element: RoedyAccountMenu, name: string) =>
   [...shadow(element).querySelectorAll<HTMLElement>('.pop a:not([hidden]), .pop button')].find(
     (el) => el.textContent.trim() === name,
   );
-const note = (element: RoedyAccountMenu) => one(element, '[role="alert"]').textContent;
+const toast = (element: RoedyAccountMenu) => one(element, '[part="toast"]');
+/** The message that something did not work, while it shows. */
+const said = (element: RoedyAccountMenu) => (toast(element).hidden ? '' : toast(element).textContent);
 const focused = (element: RoedyAccountMenu) => shadow(element).activeElement as HTMLElement | null;
 const key = (element: RoedyAccountMenu, name: string, init: KeyboardEventInit = {}) => {
   const event = new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true, cancelable: true, ...init });
@@ -227,7 +229,7 @@ describe('<roedy-account-menu>', () => {
     expect(marked(element)).toEqual(['Light', 'EN English']);
     // Each language in its own words.
     expect(radio(element, GERMAN).lang).toBe('de');
-    expect(note(element)).toBe('');
+    expect(said(element)).toBe('');
   });
 
   it('says the same words as the hub’s own menu, in both languages', async () => {
@@ -423,7 +425,7 @@ describe('<roedy-account-menu>', () => {
       expect(timeFormat()).toBe('12h');
       expect(TAB_CHANNEL).toBe(HUB_CHANNEL);
       expect(Channel.posted).toEqual([[HUB_CHANNEL, '01J']]);
-      expect(note(element)).toBe('');
+      expect(said(element)).toBe('');
 
       // The version of the settings is known by now.
       radio(element, GERMAN).click();
@@ -464,7 +466,7 @@ describe('<roedy-account-menu>', () => {
       ]);
       expect(hub.settings).toMatchObject({ mode: 'light', lang: 'de' });
       expect(marked(element)).toEqual(['Light', GERMAN]);
-      expect(note(element)).toBe('');
+      expect(said(element)).toBe('');
     });
 
     it('goes back and says so when the hub does not take it, or is out of reach', async () => {
@@ -484,10 +486,10 @@ describe('<roedy-account-menu>', () => {
         hub.next[put] = [...answers];
         radio(element, 'Dark').click();
         expect(marked(element), name).toEqual(['Dark', 'EN English']);
-        expect(note(element), name).toBe('');
+        expect(said(element), name).toBe('');
         await settle();
         expect(marked(element), name).toEqual(['Light', 'EN English']);
-        expect(note(element), name).toBe(t.notSaved);
+        expect(said(element), name).toBe(t.notSaved);
       }
       expect(hub.asked(put)).toHaveLength(6);
       expect(hub.settings.mode).toBe('light');
@@ -495,31 +497,12 @@ describe('<roedy-account-menu>', () => {
       expect(copy()).toBeNull();
       expect(Channel.posted).toEqual([]);
 
-      // Said until the next try, or until the menu closes.
+      // Said until the next try at most.
       radio(element, 'Dark').click();
-      expect(note(element)).toBe('');
+      expect(said(element)).toBe('');
       await settle();
       expect(changed).toHaveBeenCalledOnce();
-      hub.next[put] = [{ status: 500 }];
-      radio(element, 'Light').click();
-      await settle();
-      expect(note(element)).toBe(t.notSaved);
-      element.close();
-      element.show();
-      expect(note(element)).toBe('');
-    });
-
-    it('is said to have failed the next time the menu opens if it was closed by then', async () => {
-      const hub = mockHub();
-      const element = await mount();
-      element.show();
-      hub.next[`GET ${SETTINGS_URL}`] = [{ status: 503 }];
-      radio(element, 'Dark').click();
-      element.close();
-      await settle();
-      element.show();
-      expect(note(element)).toBe(t.notSaved);
-      expect(marked(element)).toEqual(['Light', 'EN English']);
+      expect(said(element)).toBe('');
     });
 
     it('waits for the one before it, and both are told at once', async () => {
@@ -573,7 +556,7 @@ describe('<roedy-account-menu>', () => {
       await settle();
       expect(hub.settings.mode).toBe('dark');
       expect(marked(element)).toEqual(['Dark', 'EN English']);
-      expect(note(element)).toBe('');
+      expect(said(element)).toBe('');
       expect(changed).not.toHaveBeenCalled();
       dispatchEvent(new Event('online'));
       await settle();
@@ -736,7 +719,7 @@ describe('<roedy-account-menu>', () => {
       expect(document.activeElement).toBe(question);
     });
 
-    it('stays signed in and says so when it fails, opening the menu for it', async () => {
+    it('stays signed in and says so when it fails', async () => {
       const hub = mockHub();
       const element = await mount();
       element.show();
@@ -745,14 +728,17 @@ describe('<roedy-account-menu>', () => {
         hub.next[post] = [failure];
         control(element, 'Sign out')!.click();
         await settle();
-        expect(note(element)).toBe(t.notSignedOut);
+        expect(said(element)).toBe(t.notSignedOut);
         expect(element.open).toBe(true);
       }
+      // The menu does not have to be open for it.
       element.close();
       hub.next[post] = [{ status: 502 }];
-      await expect(element.signOut()).resolves.toBe(false);
-      expect(element.open).toBe(true);
-      expect(note(element)).toBe(t.notSignedOut);
+      const signedOut = element.signOut();
+      expect(said(element)).toBe('');
+      await expect(signedOut).resolves.toBe(false);
+      expect(element.open).toBe(false);
+      expect(said(element)).toBe(t.notSignedOut);
       expect(left).not.toHaveBeenCalled();
       expect(Channel.posted).toEqual([]);
     });
@@ -779,6 +765,111 @@ describe('<roedy-account-menu>', () => {
       await settle();
       expect(hub.asked(`POST ${LOGOUT_URL}`)).toHaveLength(1);
       expect(left).toHaveBeenCalledWith('/login');
+    });
+  });
+
+  describe('the message that something did not work', () => {
+    /** An open menu with a choice on its way. Returns how the hub refuses it. */
+    async function choosing() {
+      const hub = mockHub();
+      const element = await mount();
+      element.show();
+      const { promise, resolve } = Promise.withResolvers<Answer>();
+      hub.next[`PUT ${SETTINGS_URL}`] = [promise];
+      radio(element, 'Dark').click();
+      await settle();
+      return { element, refuse: () => resolve({ status: 500 }) };
+    }
+
+    it('is that of the hub, which the frame does not load', async () => {
+      const { element, refuse } = await choosing();
+      refuse();
+      await settle();
+      const { container } = render(Toast, {
+        toast: { id: 1, text: t.notSaved, undo: false, error: true },
+        isMobile: false,
+      });
+      const parts = (message: Element) => [
+        message.getAttribute('role'),
+        message.textContent.trim(),
+        ...[...message.querySelectorAll('path')].map((path) => path.getAttribute('d')),
+      ];
+      expect(parts(toast(element))).toEqual(parts(container.querySelector('.toast')!));
+      expect(TOAST_MS).toBe(ERROR_TOAST_MS);
+    });
+
+    it('shows for a few seconds, whether the menu is open or not', async () => {
+      const { element, refuse } = await choosing();
+      element.close();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      refuse();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(said(element)).toBe(t.notSaved);
+      expect(toast(element)).toHaveAttribute('lang', 'en');
+      element.show();
+      expect(marked(element)).toEqual(['Light', 'EN English']);
+      vi.advanceTimersByTime(TOAST_MS - 1);
+      expect(said(element)).toBe(t.notSaved);
+      vi.advanceTimersByTime(1);
+      expect(said(element)).toBe('');
+      expect(element.open).toBe(true);
+    });
+
+    it('leaves the menu open and the focus in it when pressed', async () => {
+      const { element, refuse } = await choosing();
+      refuse();
+      await settle();
+      const press = (type: string) =>
+        toast(element).dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, cancelable: true }));
+      press('pointerdown');
+      expect(element.open).toBe(true);
+      // Prevented: the browser moves no focus.
+      expect(press('mousedown')).toBe(false);
+    });
+
+    describe('in the top layer', () => {
+      /** The popovers that show, one above the other: jsdom has none. */
+      let layers: HTMLElement[] = [];
+      const browser = {
+        showPopover(this: HTMLElement) {
+          if (!this.isConnected) throw new DOMException('Not in the page', 'InvalidStateError');
+          layers.push(this);
+        },
+        hidePopover(this: HTMLElement) {
+          layers = layers.filter((layer) => layer !== this);
+        },
+        matches(this: HTMLElement, selector: string) {
+          return selector === ':popover-open' ? layers.includes(this) : Element.prototype.matches.call(this, selector);
+        },
+      };
+      beforeEach(() => void Object.assign(HTMLElement.prototype, browser));
+      afterEach(() => {
+        for (const name of Object.keys(browser)) Reflect.deleteProperty(HTMLElement.prototype, name);
+        layers = [];
+      });
+      const names = () => layers.map((layer) => layer.classList[0]);
+
+      it('lies above the menu, also when that opens after it', async () => {
+        const { element, refuse } = await choosing();
+        expect(names()).toEqual(['scrim', 'pop']);
+        refuse();
+        await settle();
+        expect(names()).toEqual(['scrim', 'pop', 'toast']);
+        element.close();
+        expect(names()).toEqual(['toast']);
+        element.show();
+        expect(names()).toEqual(['scrim', 'pop', 'toast']);
+        element.remove();
+        expect(names()).toEqual([]);
+      });
+
+      it('says nothing once the menu is out of the page', async () => {
+        const { element, refuse } = await choosing();
+        element.remove();
+        refuse();
+        await settle();
+        expect(names()).toEqual([]);
+      });
     });
   });
 
@@ -847,10 +938,8 @@ describe('<roedy-account-menu>', () => {
       await settle();
       expect(one(element, '.msg')).toHaveTextContent(t.signedOut);
       expect(hub.asked(`PUT ${SETTINGS_URL}`)).toEqual([]);
-      // Whoever signs in next hears nothing of it.
-      mockHub();
-      await element.refresh();
-      expect(note(element)).toBe('');
+      // The menu says it all: a message besides would lie over "Sign in" on the phone.
+      expect(said(element)).toBe('');
     });
   });
 
@@ -955,7 +1044,7 @@ describe('<roedy-account-menu>', () => {
     hub.next[`PUT ${SETTINGS_URL}`] = [{ status: 500 }];
     radio(element, 'Dark').click();
     await settle();
-    expect(note(element)).toBe(t.notSaved);
+    expect(said(element)).toBe(t.notSaved);
     expect(await violations(main)).toEqual([]);
     hub.user = null;
     await element.refresh();

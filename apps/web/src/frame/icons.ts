@@ -83,7 +83,6 @@ export const ICONS = {
     'M18 15l3 -3',
   ],
   chevronRight: ['M9 6l6 6l-6 6'],
-  alertCircle: ['M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0', 'M12 8v4', 'M12 16h.01'],
   arrowRight: ['M5 12l14 0', 'M13 18l6 -6', 'M13 6l6 6'],
   arrowUpRight: ['M17 7l-10 10', 'M8 7l9 0l0 9'],
   'ti-speakerphone': [

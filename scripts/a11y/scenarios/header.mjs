@@ -149,7 +149,7 @@ export default ({ mock, SESSION }) => {
       await menu.getByRole('button', { name: name ?? texts.shell_account, exact: true }).click();
       await menu.getByText(texts[text], { exact: true }).waitFor();
     };
-  /** A choice that the hub does not take: the menu says so. */
+  /** A choice that the hub does not take: a message below says so. */
   const notSaved = async (page, lang) => {
     const { texts } = bell[lang];
     await account('shell_admin', SESSION.user.name)(page, lang);
