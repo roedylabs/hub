@@ -121,8 +121,8 @@ export function effectiveZone(prefs: Pick<HubPrefs, 'time_zone' | 'time_zone_aut
 
 /**
  * The shared settings as the hub hands them to the apps (`prefs` of `GET /api/v1/session` and
- * `localStorage["roedy.hub.prefs"]`): formats resolved. Colour is not among them: every app has its own fixed colour
- * (`APP_COLORS` of `@roedy/tokens`).
+ * `localStorage["roedy.hub.prefs"]`): formats resolved. Colour is not among them: every app has a fixed one of its own
+ * and sets it itself (`Accent` of `@roedy/tokens`).
  */
 export interface HubPrefs extends Formats {
   theme: ModeName;

@@ -121,6 +121,7 @@ const pkg = {
     '@sveltejs/vite-plugin-svelte',
     '@testing-library/svelte',
     '@types/node',
+    'axe-core',
     'jsdom',
     'svelte-check',
     'typescript',

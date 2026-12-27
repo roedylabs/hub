@@ -11,7 +11,7 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/PasswordCheck.svelte`).
 -->
 <script lang="ts">
-  import { ACCENTS } from '@roedy/tokens';
+  import { PALETTE } from '@roedy/tokens';
   import { untrack } from 'svelte';
   import { Icon } from '@roedy/ui';
   import { m } from '#lib/paraglide/messages.js';
@@ -57,9 +57,10 @@
     { id: 'match', label: m.setup_pw_match(), ok: !!confirm && confirm === password, bad: false },
   ]);
   const roomy = $derived(tile >= 42);
+  const [sage, sageInk] = PALETTE.sage;
 </script>
 
-<div class="check" class:compact style:--sage={ACCENTS.sage.base} style:--sage-ink={ACCENTS.sage.ink}>
+<div class="check" class:compact style:--sage={sage} style:--sage-ink={sageInk}>
   <div class="meter" style:padding={compact ? '12px 16px' : roomy ? '14px 18px' : '10px 14px'}>
     <span
       class="tile s{score}"

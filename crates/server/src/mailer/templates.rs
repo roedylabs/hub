@@ -72,9 +72,9 @@ const DARK: Colors = Colors {
     soft: "#2a241f",
 };
 
-/// The hub's own colour, apricot (`PALETTE.apricot` in `packages/tokens`),
-/// the same in every mail: the plate behind the logo and the buttons, whose
-/// labels are in its ink.
+/// The hub's own colour, apricot (`COLORS.hub` in
+/// `apps/web/src/lib/brand.ts`), the same in every mail: the plate behind the
+/// logo and the buttons, whose labels are in its ink.
 const COLOR: &str = "#f5a06e";
 const INK: &str = "#3a1b06";
 

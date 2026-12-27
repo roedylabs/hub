@@ -14,9 +14,9 @@ npm install @roedy/ui @roedy/tokens
 
 The package is published as Svelte source with type declarations
 (`svelte-package`): the app's Svelte compiles the components. It needs
-`svelte` 5 as a peer dependency; `@roedy/ui/testing` needs `axe-core` for
-`violations()`. Tests in jsdom need `matchMedia` and `ResizeObserver` stubs
-(see `vitest-setup.ts`).
+`svelte` 5 as a peer dependency; `@roedy/ui/testing` needs `axe-core`,
+whatever a test takes from it. Tests in jsdom need `matchMedia` and
+`ResizeObserver` stubs (see `vitest-setup.ts`).
 
 What an app does not get here: the hub's frame (the app switcher and later the
 notification bell and notice bar) comes at run time from the hub
@@ -41,11 +41,12 @@ then on the package's texts follow the language, `ui.dark` the colour scheme,
 `ui.shortcuts` and `ui.developer` follow the settings, and `formatDate`,
 `formatShortDate`, `formatTime`, `formatNumber` and `firstDayOfWeek` use the
 user's formats and time zone (with "automatic" the device's). `hubPrefs()`
-returns the values, e.g. the region. The accent is not a setting: an app passes
-its own colour (`APP_COLORS` of `@roedy/tokens`) to `themeOf()`. The app
-still decides what the settings mean for its own features: it skips `ask()`
-while `ui.confirmDelete` is off, ignores its shortcuts while `ui.shortcuts`
-is off and shows its developer page only with `ui.developer`.
+returns the values, e.g. the region. The accent is not a setting: an app sets
+its own colour in its style sheet or passes it to `themeOf()` (`@roedy/tokens` ›
+An app's colour). The app still decides what the settings mean for its own
+features: it skips `ask()` while `ui.confirmDelete` is off, ignores its
+shortcuts while `ui.shortcuts` is off and shows its developer page only with
+`ui.developer`.
 
 The hub's own web app connects its state instead:
 `connectSettings({ lang: () => prefs.lang, mode: () => prefs.values.mode, … })`.
@@ -69,9 +70,9 @@ fonts and motion, in light and dark.
 | Actions | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `closeOnOutside` (closes an open popup with a click outside it or once the focus moves on, but not under a dialog with `aria-modal` laid over the page), `dialogDrag` and the swipe gestures (`swipe.ts`: `dragSheet`, `closeSheet`, `stopClosing`, `swipeToast`; plain DOM without Svelte also as `@roedy/ui/swipe`) |
 | Shell state | `ui` (layout, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more; `pollVisible`), `devLog` (developer log) |
 | Shared settings | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`) |
-| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `theme` (`themeOf`, `applyTheme`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
+| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
 | Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()` |
-| Testing (`@roedy/ui/testing`) | `pointer`/`swipe` gestures in jsdom, WCAG contrast, axe-core (`violations()`, needs `axe-core`) |
+| Testing (`@roedy/ui/testing`, needs `axe-core`) | `pointer`/`swipe` gestures in jsdom, WCAG contrast, whether an app's colour carries its texts (`accentProblems()`), axe-core (`violations()`) |
 
 `Icon` takes the name of a registered icon (`ti-…`, `icons.ts`: names in data –
 the apps' manifests, the audit log – mean the same icon everywhere) or

@@ -1,6 +1,4 @@
 import {
-  ACCENT_SHARES,
-  ACCENTS,
   DEFAULT_ACCENT,
   DEFAULT_DENSITY,
   DEFAULT_MODE,
@@ -18,7 +16,6 @@ import {
   RADII,
   SIZES,
   derivedAccentVars,
-  type AccentName,
   type CssVars,
   type ModeName,
 } from './tokens.ts';
@@ -29,10 +26,14 @@ const HEADER = `/*
  *
  * Controlled by attributes on <html>:
  *   data-mode       light | dark | system   (no attribute: ${DEFAULT_MODE})
- *   data-accent     ${Object.keys(ACCENTS).join(' | ')}   (none: ${DEFAULT_ACCENT})
  *   data-density    ${Object.keys(DENSITY).join(' | ')}   (none: ${DEFAULT_DENSITY})
  *   data-font-size  ${Object.keys(FONT_PX).join(' | ')}   (none: browser default)
  *   data-animations off   (also prefers-reduced-motion: reduce)
+ *
+ * The app sets its own colour on :root, in its style sheet or by script:
+ *   --acc, --accink   the fill and what stands on it   (none: ${DEFAULT_ACCENT})
+ *   --accsoft-light, --accsoft-dark, --deep-light, --deep-dark, --toastacc-dark
+ *                     its shares in the tones below, where it needs others
  */`;
 
 /** Root and all elements including pseudo-elements (animations off). */
@@ -48,30 +49,26 @@ const declarations = (vars: CssVars, indent = '  ') =>
 
 const rule = (selector: string, body: string) => `${selector} {\n${body}\n}`;
 
+/**
+ * The tones derived from the accent, each share read from a variable that an app may set for its colour
+ * (`accentVars()`): the 52 % of the light `--deep` as `var(--deep-light, 52%)`.
+ */
+const accentTones = (mode: ModeName): CssVars =>
+  Object.fromEntries(
+    Object.entries(derivedAccentVars(mode)).map(([name, value]) => [
+      name,
+      value.replace(/\d+%/, (share) => `var(${name}-${mode}, ${share})`),
+    ]),
+  );
+
 const modeBody = (mode: ModeName) =>
-  [declarations(MODES[mode]), declarations(derivedAccentVars(mode)), `  color-scheme: ${mode};`].join('\n');
+  [declarations(MODES[mode]), declarations(accentTones(mode)), `  color-scheme: ${mode};`].join('\n');
 
 const OTHER_MODE: ModeName = DEFAULT_MODE === 'dark' ? 'light' : 'dark';
 
-/**
- * The text colours of an accent with shares of its own (`ACCENT_SHARES`), over the modes' rules and built as they
- * are: the default mode's without an attribute, the other one's chosen and by the system.
- */
-function ownText(accent: AccentName): string[] {
-  const body = (mode: ModeName) => {
-    const { '--deep': deep, '--toastacc': toastacc } = derivedAccentVars(mode, accent);
-    return declarations({ '--deep': deep!, '--toastacc': toastacc! });
-  };
-  const selector = `[data-accent='${accent}']`;
-  return [
-    rule(`:root${selector}`, body(DEFAULT_MODE)),
-    rule(`:root[data-mode='${OTHER_MODE}']${selector}`, body(OTHER_MODE)),
-    `@media (prefers-color-scheme: ${OTHER_MODE}) {\n${nested(rule(`:root[data-mode='system']${selector}`, body(OTHER_MODE)))}\n}`,
-  ];
-}
-
 /** Renders the content of `tokens.css`. */
 export function renderTokensCss(): string {
+  const [acc, accink] = PALETTE[DEFAULT_ACCENT];
   const blocks = [
     HEADER,
     rule(
@@ -97,13 +94,8 @@ export function renderTokensCss(): string {
     rule(`:root,\n:root[data-mode='${DEFAULT_MODE}']`, modeBody(DEFAULT_MODE)),
     rule(`:root[data-mode='${OTHER_MODE}']`, modeBody(OTHER_MODE)),
     `@media (prefers-color-scheme: ${OTHER_MODE}) {\n${nested(rule(`:root[data-mode='system']`, modeBody(OTHER_MODE)))}\n}`,
-    ...Object.entries(ACCENTS).map(([name, accent]) =>
-      rule(
-        name === DEFAULT_ACCENT ? `:root,\n:root[data-accent='${name}']` : `:root[data-accent='${name}']`,
-        declarations({ '--acc': accent.base, '--accink': accent.ink }),
-      ),
-    ),
-    ...(Object.keys(ACCENT_SHARES) as AccentName[]).flatMap(ownText),
+    // Weighs nothing, so that an app's `:root` wins wherever its style sheet stands.
+    rule(':where(:root)', declarations({ '--acc': acc, '--accink': accink })),
     ...Object.entries(DENSITY)
       .filter(([name]) => name !== DEFAULT_DENSITY)
       .map(([name, px]) => rule(`:root[data-density='${name}']`, declarations({ '--rowh': `${px}px` }))),

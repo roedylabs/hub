@@ -11,7 +11,7 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepToken.svelte`).
 -->
 <script lang="ts">
-  import { ACCENT_TEXT, ACCENTS } from '@roedy/tokens';
+  import { ACCENT_TEXT, PALETTE } from '@roedy/tokens';
   import { onDestroy } from 'svelte';
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import CodeField from '#lib/components/auth/CodeField.svelte';
@@ -64,8 +64,9 @@
    * Sage's light `--deep` (the tokens' mix over Sage, whatever the accent) for "Setup-Token" and "Copied" on the
    * light card (5.19 : 1 on `--surface2`).
    */
+  const [SAGE, SAGE_INK] = PALETTE.sage;
   const { share, toward } = ACCENT_TEXT.light['--deep'];
-  const SAGE_DEEP = `color-mix(in oklab, ${ACCENTS.sage.base} ${share}%, ${toward})`;
+  const SAGE_DEEP = `color-mix(in oklab, ${SAGE} ${share}%, ${toward})`;
 
   const copied = new Copied<'cmd'>();
   onDestroy(() => copied.stop());
@@ -157,7 +158,7 @@
   {#snippet fields(look: Look, level: number)}
     {@const x = (look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!}
     {@const narrow = look.mobile}
-    <div class="tok" style:--sage={ACCENTS.sage.base} style:--sage-ink={ACCENTS.sage.ink}>
+    <div class="tok" style:--sage={SAGE} style:--sage-ink={SAGE_INK}>
       <div
         class="term"
         class:light={!ui.dark}

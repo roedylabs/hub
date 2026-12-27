@@ -1,7 +1,8 @@
 /**
- * Roedy design tokens: colours, accents, fonts, sizes, radii, layers and
- * motion as TypeScript constants and CSS custom properties. `tokens.css` is
- * generated from them (`pnpm --filter @roedy/tokens build`).
+ * Roedy design tokens: what every app shares – colours, fonts, sizes, radii,
+ * layers and motion – as TypeScript constants and CSS custom properties. The
+ * colour of an app is not among them, the app sets its own (`Accent`).
+ * `tokens.css` is generated from them (`pnpm --filter @roedy/tokens build`).
  */
 
 export type ModeName = 'light' | 'dark';
@@ -105,7 +106,9 @@ export const MODES = {
 
 /**
  * The palette by name, the same in light and dark: `--<name>` is the fill,
- * `--<name>-ink` the text on it (tiles of the settings' cards, avatar colours, the plates of the logos).
+ * `--<name>-ink` the text on it. The colours a person picks from for their
+ * initials, which look the same in every app, and those of the settings'
+ * tiles. An app's own colour is not named here (`Accent`).
  */
 export const PALETTE = {
   apricot: ['#f5a06e', '#3a1b06'],
@@ -114,47 +117,31 @@ export const PALETTE = {
   sky: ['#82bbec', '#0b2a47'],
   rose: ['#f097ad', '#4a0f20'],
   honey: ['#f2c46b', '#3d2a00'],
-  teal: ['#64c9c6', '#032e2e'],
-  orchid: ['#da98d9', '#3d103e'],
 } as const;
 export type PaletteName = keyof typeof PALETTE;
 
-const accent = <Name extends PaletteName>(name: Name) => ({ base: PALETTE[name][0], ink: PALETTE[name][1] });
+/**
+ * Shares in percent of an app's colour in the tones derived from it, per mode, where it needs others than all the rest
+ * (`ACCSOFT_SHARE`, `ACCENT_TEXT`): a very light colour, say, less of itself in the light `--deep`. The light
+ * `--toastacc` is the colour itself, a share for it changes nothing.
+ */
+export type AccentShares = {
+  readonly [M in ModeName]?: { readonly [T in '--accsoft' | '--deep' | '--toastacc']?: number };
+};
 
 /**
- * Accent colours, each a colour of the palette: `base` becomes `--acc`, `ink` becomes `--accink`; the tones a mode
- * derives from the accent (`derivedAccentVars()`) follow it.
+ * An app's colour, the same for everyone and in light and dark: `base` becomes `--acc`, `ink` – what stands on it –
+ * `--accink`. Every app keeps its own in its code, the hub like any other; this package holds none. Whether it carries
+ * its texts says `accentProblems()` of `@roedy/ui/testing`.
  */
-export const ACCENTS = {
-  apricot: accent('apricot'),
-  sage: accent('sage'),
-  lavender: accent('lavender'),
-  sky: accent('sky'),
-  rose: accent('rose'),
-  honey: accent('honey'),
-  teal: accent('teal'),
-  orchid: accent('orchid'),
-} as const;
-export type AccentName = keyof typeof ACCENTS;
+export interface Accent {
+  readonly base: `#${string}`;
+  readonly ink: `#${string}`;
+  readonly shares?: AccentShares | undefined;
+}
 
-/**
- * The colour of each app, fixed and the same for everyone: its accent (`data-accent`) and the plate of its logo. No
- * colour is used twice. `hub` is Roedy Hub itself, the product: the pages before the sign-in and the error pages;
- * `start`, `account` and `admin` are its entries.
- */
-export const APP_COLORS = {
-  hub: 'apricot',
-  start: 'honey',
-  account: 'orchid',
-  admin: 'lavender',
-  mail: 'teal',
-  calendar: 'sage',
-  contacts: 'sky',
-} as const satisfies Record<string, AccentName>;
-export type AppColorName = keyof typeof APP_COLORS;
-
-/** The accent where nothing names another: the hub's apricot. */
-export const DEFAULT_ACCENT: AccentName = 'apricot';
+/** The colour of the palette that `--acc` has until an app sets its own. */
+export const DEFAULT_ACCENT: PaletteName = 'apricot';
 
 /** Mode without a stored setting. */
 export const DEFAULT_MODE: ModeName = 'dark';
@@ -309,23 +296,11 @@ export const ACCENT_TEXT = {
   light: { '--deep': { share: 52, toward: '#2b1405' }, '--toastacc': null },
 } as const satisfies Record<ModeName, Record<'--deep' | '--toastacc', AccentMix>>;
 
-/**
- * The shares in percent of an accent that takes others than `ACCENT_TEXT` says. Honey is the lightest of them: with
- * those its light `--deep` would have 4.36:1 on the canvas (`--cnv`) and its dark `--toastacc` 4.44:1 under the
- * pointer, with these they have 4.84:1 and 4.68:1.
- */
-export const ACCENT_SHARES: Readonly<
-  Partial<Record<AccentName, Record<ModeName, Partial<Record<'--deep' | '--toastacc', number>>>>>
-> = {
-  honey: { dark: { '--toastacc': 43 }, light: { '--deep': 48 } },
-};
-
-/** The text colours of an accent in a mode: `ACCENT_TEXT`, with the accent's own shares where it has some. */
-export function accentText(accent: AccentName, mode: ModeName): Record<'--deep' | '--toastacc', AccentMix> {
-  const own = ACCENT_SHARES[accent]?.[mode];
-  const mix = (name: '--deep' | '--toastacc'): AccentMix => {
-    const text: AccentMix = ACCENT_TEXT[mode][name];
-    return text && { ...text, share: own?.[name] ?? text.share };
+/** The text colours of an accent in a mode: `ACCENT_TEXT`, with the app's own `shares` where it has some. */
+export function accentText(mode: ModeName, shares?: AccentShares): Record<'--deep' | '--toastacc', AccentMix> {
+  const mix = (tone: '--deep' | '--toastacc'): AccentMix => {
+    const text: AccentMix = ACCENT_TEXT[mode][tone];
+    return text && { ...text, share: shares?.[mode]?.[tone] ?? text.share };
   };
   return { '--deep': mix('--deep'), '--toastacc': mix('--toastacc') };
 }
@@ -342,15 +317,37 @@ const mixCss = (mix: AccentMix) =>
 /**
  * Colours derived from accent and mode. They refer to
  * `var(--acc)` so that in CSS they follow the active accent: `--accsoft` mixes
- * with `--surface`, `--deep` and `--toastacc` follow `ACCENT_TEXT` – with
- * `accent` those of an accent that has shares of its own (`accentText()`).
+ * with `--surface`, `--deep` and `--toastacc` follow `ACCENT_TEXT`; each with
+ * the app's own `shares` where it has some. The shares are plain numbers here;
+ * `tokens.css` reads them from variables (`accentVars()`).
  */
-export function derivedAccentVars(mode: ModeName, accent: AccentName = DEFAULT_ACCENT): CssVars {
-  const text = accentText(accent, mode);
+export function derivedAccentVars(mode: ModeName, shares?: AccentShares): CssVars {
+  const text = accentText(mode, shares);
   return {
-    '--accsoft': `color-mix(in oklab, var(--acc) ${ACCSOFT_SHARE[mode]}%, var(--surface))`,
+    '--accsoft': `color-mix(in oklab, var(--acc) ${shares?.[mode]?.['--accsoft'] ?? ACCSOFT_SHARE[mode]}%, var(--surface))`,
     '--deep': mixCss(text['--deep']),
     '--toastacc': mixCss(text['--toastacc']),
+  };
+}
+
+/**
+ * What an app's colour sets on `<html>` (`applyAccent()` of `@roedy/ui`): `--acc`, `--accink` and, for the shares it
+ * has of its own, the variables `tokens.css` reads them from. `null` takes a variable away, so that the style sheets'
+ * applies again: that of a share it does not have, and without a colour every one of them.
+ */
+export function accentVars(accent: Accent | null): Record<string, string | null> {
+  const share = (mode: ModeName, tone: '--accsoft' | '--deep' | '--toastacc') => {
+    const own = accent?.shares?.[mode]?.[tone];
+    return own === undefined ? null : `${own}%`;
+  };
+  return {
+    '--acc': accent?.base ?? null,
+    '--accink': accent?.ink ?? null,
+    '--accsoft-light': share('light', '--accsoft'),
+    '--accsoft-dark': share('dark', '--accsoft'),
+    '--deep-light': share('light', '--deep'),
+    '--deep-dark': share('dark', '--deep'),
+    '--toastacc-dark': share('dark', '--toastacc'),
   };
 }
 

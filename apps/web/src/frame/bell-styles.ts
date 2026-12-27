@@ -8,7 +8,7 @@
  * upward and its colour carried on below it (`--sheet-sh`), the grab handle
  * on top, the list scrolling between the head and the room at the bottom.
  */
-import { ACCENTS, DEFAULT_ACCENT, EASINGS, FONT_SANS, FONT_SERIF, KEYFRAMES } from '@roedy/tokens';
+import { DEFAULT_ACCENT, EASINGS, FONT_SANS, FONT_SERIF, KEYFRAMES, PALETTE } from '@roedy/tokens';
 import { modeVars } from './styles.ts';
 
 /** Narrower than this, the panel is a sheet at the bottom (px). */
@@ -41,7 +41,7 @@ const USED = [
 export const BELL_CSS = `
 :host{display:inline-block;vertical-align:middle;line-height:normal}
 :host([hidden]){display:none}
-.root{${modeVars('light', USED)}--_acc:var(--acc,${ACCENTS[DEFAULT_ACCENT].base});--_accink:var(--accink,${ACCENTS[DEFAULT_ACCENT].ink});--_dur:var(--dur,220ms);--_glide:var(--ease-glide,${EASINGS['--ease-glide']});--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
+.root{${modeVars('light', USED)}--_acc:var(--acc,${PALETTE[DEFAULT_ACCENT][0]});--_accink:var(--accink,${PALETTE[DEFAULT_ACCENT][1]});--_dur:var(--dur,220ms);--_glide:var(--ease-glide,${EASINGS['--ease-glide']});--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
 .root.dark{${modeVars('dark', USED)}color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
 button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}

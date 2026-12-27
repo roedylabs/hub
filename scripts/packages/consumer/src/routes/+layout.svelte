@@ -10,3 +10,11 @@
 </script>
 
 {@render children()}
+
+<style>
+  /* The app's own colour, which wins over the tokens' default wherever this style sheet stands. */
+  :global(:root) {
+    --acc: #8fb8de;
+    --accink: #0d2438;
+  }
+</style>

@@ -7,7 +7,7 @@
  * `ANN_TONES`): accent, soft, dark and warning, each with its text, the
  * fainter text of the description and the link's background.
  */
-import { ACCENTS, DEFAULT_ACCENT, FONT_SANS, KEYFRAMES, MOBILE_BP } from '@roedy/tokens';
+import { DEFAULT_ACCENT, FONT_SANS, KEYFRAMES, MOBILE_BP, PALETTE } from '@roedy/tokens';
 import { modeVars } from './styles.ts';
 
 const USED = ['--surface', '--fg', '--ink', '--inkfg', '--danger'] as const;
@@ -46,7 +46,7 @@ const tint = (share: string) => `color-mix(in oklab,var(--n-ink) ${share},transp
 export const NOTICE_CSS = `
 :host{display:block;line-height:normal}
 :host([hidden]){display:none}
-.root{${modeVars('light', USED)}--_acc:var(--acc,${ACCENTS[DEFAULT_ACCENT].base});--_accink:var(--accink,${ACCENTS[DEFAULT_ACCENT].ink});--_dur:var(--dur,220ms);--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
+.root{${modeVars('light', USED)}--_acc:var(--acc,${PALETTE[DEFAULT_ACCENT][0]});--_accink:var(--accink,${PALETTE[DEFAULT_ACCENT][1]});--_dur:var(--dur,220ms);--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
 .root.dark{${modeVars('dark', USED)}color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
 button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
