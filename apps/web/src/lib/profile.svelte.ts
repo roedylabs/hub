@@ -243,7 +243,7 @@ export class ProfilePage {
 
   /**
    * First load and "Try again": reads `auth/me`, the apps and the devices. Only the most recent read writes; a
-   * change saved while it runs (newer than the read) stays.
+   * change saved while it runs stays.
    */
   async load(): Promise<void> {
     if (this.#disposed) return;
@@ -272,8 +272,11 @@ export class ProfilePage {
     this.apps = mfa.status === 'fulfilled' ? mfa.value.devices : null;
     this.codesLeft = mfa.status === 'fulfilled' ? (mfa.value.recovery?.unused ?? null) : null;
     this.devices = sessions.status === 'fulfilled' ? sessions.value.sessions.length : null;
-    // The account was changed here meanwhile.
-    if (version !== this.#version) return;
+    // The account was changed here meanwhile. The answer may be older than that or newer: it is asked once more.
+    if (version !== this.#version) {
+      if (this.me && read.status === 'fulfilled') void this.#reread(this.me);
+      return;
+    }
     if (read.status === 'fulfilled') {
       this.#readApplied = read.value.asked;
       this.#seen = user;
@@ -514,6 +517,8 @@ export class ProfilePage {
         const name = this.me?.display_name ?? res.user.display_name;
         this.#applyUser({ ...res.user, display_name: name }, { email_change: res.email_change ?? null });
         if (this.#disposed) return;
+        // A read applied meanwhile may have had a newer change, asked for elsewhere: the account is asked once more.
+        if (this.me && this.#readApplied > asked) void this.#reread(this.me);
         if (sent) ui.toasts.show(m.prof_em_sent(), 'ti-send');
         else ui.toasts.show(m.prof_em_saved(), 'ti-circle-check');
       } else {

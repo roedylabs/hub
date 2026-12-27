@@ -520,6 +520,41 @@ describe('email address', () => {
     expect([p.me?.email, p.em, ui.toast]).toEqual(['new@example.com', null, null]);
   });
 
+  it('asks the account once more if it was read while the link was being sent', async () => {
+    const two = { ...OPEN, email: 'two@example.com' };
+    // The change that read found, which of the two answers came first, and the change the account has in the end.
+    for (const [found, first, change] of [
+      [two, 'read', two],
+      [two, 'link', two],
+      [null, 'read', OPEN],
+    ] as const) {
+      const [link, read, again] = [held(), held(), held()];
+      const { p, calls } = await filled({
+        'PATCH auth/me': [link.reply],
+        'GET auth/me': [read.reply, again.reply],
+      });
+      const sending = p.sendLink();
+      const loading = p.load();
+      const answers = {
+        link: () => {
+          link.release({ body: { status: 'email_sent', user: USER, email_change: OPEN } });
+          return sending;
+        },
+        read: () => {
+          read.release({ body: { ...MFA_ME, email_change: found } });
+          return loading;
+        },
+      };
+      await answers[first]();
+      await answers[first === 'read' ? 'link' : 'read']();
+      // Shows at once: mostly that read is the older one, as the server sends two mails first.
+      expect(p.me?.email_change).toEqual(OPEN);
+      expect(sent(calls)).toEqual(['GET auth/me', 'PATCH auth/me', 'GET auth/me', 'GET auth/me']);
+      again.release({ body: { ...MFA_ME, email_change: change } });
+      await vi.waitFor(() => expect(p.me?.email_change).toEqual(change));
+    }
+  });
+
   it('a late answer keeps a form opened again with its inputs', async () => {
     const late = held();
     const { p } = await filled({ 'PATCH auth/me': [late.reply] });
@@ -700,6 +735,23 @@ describe('change not confirmed yet', () => {
     late.release({ status: 502, body: { error: 'mail_failed', previous_link_valid: true } });
     await resending;
     expect([p.me?.email_change, p.pendErr, ui.toast]).toEqual([newer, null, null]);
+  });
+
+  it('asks the account once more if it was read while "Resend link" was on its way', async () => {
+    const replaced = { ...PENDING, email_change: { ...OPEN, email: 'two@example.com' } };
+    const [link, read] = [held(), held()];
+    const { p } = await loaded(
+      { 'POST auth/me/email/resend': [link.reply], 'GET auth/me': [read.reply, { body: replaced }] },
+      PENDING,
+    );
+    const resending = p.resend();
+    const loading = p.load();
+    link.release({ body: { ...OPEN, expires_at: '2026-10-28T12:00:00Z' } });
+    await resending;
+    // Replaced elsewhere after that, but older than the answer as far as the page can tell.
+    read.release({ body: replaced });
+    await loading;
+    await vi.waitFor(() => expect(p.me).toEqual(replaced));
   });
 
   it('a "Resend link" answer after the page was left shows nothing', async () => {
