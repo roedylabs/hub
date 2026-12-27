@@ -109,6 +109,9 @@ export class AccountState {
   /** How many choices the server has stored, and how many of them everyone was told about. */
   #stored = 0;
   #told = 0;
+  /** How many sessions were ended here. An answer to a request from before then no longer counts. */
+  #ended = 0;
+  /** Open while the menu is in the page. */
   #channel: BroadcastChannel | null = null;
 
   /** `changed` runs when the view is another one, `saved` with all the shared settings once a choice is among them. */
@@ -125,7 +128,7 @@ export class AccountState {
 
   /** While the menu is in the page: reads the account, and again when another tab names one. Returns the end of it. */
   connect(): () => void {
-    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(TAB_CHANNEL) : null;
+    const channel = openChannel();
     channel?.addEventListener('message', this.#read);
     this.#channel = channel;
     const retry = () => {
@@ -166,6 +169,7 @@ export class AccountState {
     while (this.#again) {
       this.#again = false;
       const stored = this.#stored;
+      const ended = this.#ended;
       let status = 0;
       let body: unknown;
       try {
@@ -178,6 +182,8 @@ export class AccountState {
       // From before a choice that the server has by now: what applies is read again.
       if (stored !== this.#stored) this.#again = true;
       if (this.#again) continue;
+      // From before the sign-out: there is nothing left to show or to tell.
+      if (ended !== this.#ended) break;
       const account = parseAccount(body);
       this.#missed = !account && status !== 401;
       if (account) {
@@ -241,10 +247,22 @@ export class AccountState {
     }
     this.#saving = null;
     if (stored !== this.#stored && this.#account) {
-      this.#channel?.postMessage(this.#account.id);
+      this.#announce(this.#account.id);
       this.#read();
     }
     return all;
+  }
+
+  /**
+   * Names the account that is signed in now, or nobody, to the hub's tabs and the menus in the others. An app may have
+   * taken the menu out of the page by then, while a choice was on its way or to ask before the sign-out: then a channel
+   * is opened for this message alone.
+   */
+  #announce(id: string | null): void {
+    const own = this.#channel;
+    const channel = own ?? openChannel();
+    channel?.postMessage(id);
+    if (!own) channel?.close();
   }
 
   /**
@@ -289,11 +307,15 @@ export class AccountState {
     }
     // The page goes; if it stays after all, the menu asks who is signed in as soon as it opens.
     this.#loadedAt = 0;
+    this.#ended++;
     trimPrefs();
-    this.#channel?.postMessage(null);
+    this.#announce(null);
     return true;
   }
 }
+
+/** The hub's channel, where the browser has channels. */
+const openChannel = () => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(TAB_CHANNEL) : null);
 
 const versionOf = (body: unknown): number | null => {
   const { version } = record(body);

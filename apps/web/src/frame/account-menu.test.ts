@@ -604,6 +604,14 @@ describe('<roedy-account-menu>', () => {
   });
 
   describe('between tabs', () => {
+    /** Another tab, and the messages that it hears. */
+    const listen = () => {
+      const tab = new Channel(HUB_CHANNEL);
+      const heard: unknown[] = [];
+      tab.addEventListener('message', (event) => heard.push((event as MessageEvent).data));
+      return { tab, heard };
+    };
+
     it('follows a choice in another tab by reading alone, and then there is quiet', async () => {
       const hub = mockHub();
       const [here, there] = [await mount(), await mount()];
@@ -652,6 +660,43 @@ describe('<roedy-account-menu>', () => {
       document.body.append(element);
       await settle();
       expect(one(element, '.name')).toHaveTextContent('Robin Example');
+    });
+
+    it('tells of a choice that is stored once the menu is out of the page', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      const { tab, heard } = listen();
+      const slow = Promise.withResolvers<Answer>();
+      hub.next[`PUT ${SETTINGS_URL}`] = [slow.promise];
+      radio(element, 'Dark').click();
+      await settle();
+      element.remove();
+      hub.change({ mode: 'dark' });
+      slow.resolve({ status: 200, body: { version: hub.version, settings: hub.settings } });
+      await settle();
+      expect(heard).toEqual(['01J']);
+      expect(copy()).toEqual(hub.prefs());
+      expect([...Channel.open]).toEqual([tab]);
+    });
+
+    it('tells of a sign-out for which the app has taken the menu out of the page', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      const { tab, heard } = listen();
+      // Its question takes the place of the header.
+      element.addEventListener('signout', (event) => {
+        event.preventDefault();
+        element.remove();
+      });
+      element.show();
+      control(element, 'Sign out')!.click();
+      await settle();
+      expect(hub.asked(`POST ${LOGOUT_URL}`)).toEqual([]);
+      await expect(element.signOut()).resolves.toBe(true);
+      await settle();
+      expect(heard).toEqual([null]);
+      expect(left).toHaveBeenCalledWith('/login');
+      expect([...Channel.open]).toEqual([tab]);
     });
   });
 
@@ -765,6 +810,34 @@ describe('<roedy-account-menu>', () => {
       await settle();
       expect(hub.asked(`POST ${LOGOUT_URL}`)).toHaveLength(1);
       expect(left).toHaveBeenCalledWith('/login');
+    });
+
+    it('leaves nothing to an answer from before it', async () => {
+      const hub = mockHub();
+      localStorage.setItem(PREFS_KEY, JSON.stringify(hub.prefs()));
+      const element = await mount();
+      const changed = vi.fn();
+      element.addEventListener('change', changed);
+      element.show();
+      // What applies after a choice is read again, and that takes longer than the sign-out.
+      const { user } = hub;
+      const slow = Promise.withResolvers<Answer>();
+      hub.next[`GET ${SESSION_URL}`] = [slow.promise];
+      radio(element, 'Dark').click();
+      control(element, 'Sign out')!.click();
+      await settle();
+      expect(left).toHaveBeenCalledWith('/login');
+      const kept = copy();
+      expect(kept).not.toHaveProperty('time_format');
+      slow.resolve({ status: 200, body: { user, prefs: hub.prefs(), hub: {} } });
+      await settle();
+      expect(copy()).toEqual(kept);
+      expect(changed).not.toHaveBeenCalled();
+      // Nor is it news of who is signed in, should the page stay after all.
+      element.close();
+      element.show();
+      await settle();
+      expect(one(element, '.msg')).toHaveTextContent(t.signedOut);
     });
   });
 
