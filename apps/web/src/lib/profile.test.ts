@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
@@ -41,7 +41,10 @@ beforeEach(() => {
   nav.goto.mockClear();
 });
 
-afterEach(resetSignedIn);
+afterEach(() => {
+  resetSignedIn();
+  network.forget();
+});
 
 /** A loaded page: `GET auth/me` answers `me` first, then the reads in `routes`. */
 async function loaded(routes: Routes = {}, me: Account = ME, apps: ProfileApp[] = []) {
@@ -63,6 +66,9 @@ function held() {
   const reply = () => new Promise<Reply>((resolve) => (release = resolve));
   return { reply, release: (r: Reply) => release(r) };
 }
+
+/** An answer that gets lost: the request may have arrived all the same. */
+const lost = () => Promise.reject(new TypeError('Failed to fetch'));
 
 /** The page's requests, without the side reads of the first load and the session reload of the header. */
 const sent = (calls: Call[]) =>
@@ -520,38 +526,136 @@ describe('email address', () => {
     expect([p.me?.email, p.em, ui.toast]).toEqual(['new@example.com', null, null]);
   });
 
-  it('asks the account once more if it was read while the link was being sent', async () => {
+  describe('with the account read while the link is being sent', () => {
+    // Asked for elsewhere after this one.
     const two = { ...OPEN, email: 'two@example.com' };
-    // The change that read found, which of the two answers came first, and the change the account has in the end.
-    for (const [found, first, change] of [
-      [two, 'read', two],
-      [two, 'link', two],
-      [null, 'read', OPEN],
-    ] as const) {
-      const [link, read, again] = [held(), held(), held()];
-      const { p, calls } = await filled({
-        'PATCH auth/me': [link.reply],
-        'GET auth/me': [read.reply, again.reply],
+    const account = (email_change: ProfileMe['email_change']) => ({ body: { ...MFA_ME, email_change } });
+    const linked = (email_change: ProfileMe['email_change']) => ({
+      body: { status: 'email_sent', user: USER, email_change },
+    });
+
+    /** Both on their way at once: the link and a load that `began` before or after it; `answer` ends them. */
+    async function overlapping(began: 'link' | 'read', more: Routes) {
+      const [link, read] = [held(), held()];
+      const page = await filled({
+        'GET auth/totp/devices': Array.from({ length: 3 }, () => ({
+          body: { devices: APPS, recovery: { unused: 7 } },
+        })),
+        'GET auth/sessions': Array.from({ length: 3 }, () => ({ body: { sessions: [{}, {}] } })),
+        'PATCH auth/me': [link.reply, ...(more['PATCH auth/me'] ?? [])],
+        'GET auth/me': [read.reply, ...(more['GET auth/me'] ?? [])],
       });
-      const sending = p.sendLink();
-      const loading = p.load();
-      const answers = {
-        link: () => {
-          link.release({ body: { status: 'email_sent', user: USER, email_change: OPEN } });
-          return sending;
-        },
-        read: () => {
-          read.release({ body: { ...MFA_ME, email_change: found } });
-          return loading;
-        },
+      const loading = began === 'read' ? page.p.load() : null;
+      const sending = page.p.sendLink();
+      const reading = loading ?? page.p.load();
+      const answer = {
+        link: () => (link.release(linked(OPEN)), sending),
+        read: (found: ProfileMe['email_change']) => (read.release(account(found)), reading),
       };
-      await answers[first]();
-      await answers[first === 'read' ? 'link' : 'read']();
-      // Shows at once: mostly that read is the older one, as the server sends two mails first.
-      expect(p.me?.email_change).toEqual(OPEN);
-      expect(sent(calls)).toEqual(['GET auth/me', 'PATCH auth/me', 'GET auth/me', 'GET auth/me']);
-      again.release({ body: { ...MFA_ME, email_change: change } });
-      await vi.waitFor(() => expect(p.me?.email_change).toEqual(change));
+      return {
+        ...page,
+        answer,
+        reads: () => page.calls.filter((c) => `${c.method} ${c.path}` === 'GET auth/me').length,
+      };
+    }
+
+    it('asks for it once more, whichever began and was answered first', async () => {
+      for (const [began, first, found, change] of [
+        ['link', 'read', two, two],
+        ['link', 'link', two, two],
+        ['read', 'read', two, two],
+        ['read', 'link', two, two],
+        ['link', 'read', null, OPEN],
+        ['read', 'read', null, OPEN],
+      ] as const) {
+        const again = held();
+        const { p, answer, reads } = await overlapping(began, { 'GET auth/me': [again.reply] });
+        if (first === 'read') await answer.read(found);
+        await answer.link();
+        if (first === 'link') await answer.read(found);
+        // Shows at once: mostly that read is the older one, as the server sends two mails first.
+        expect([p.me?.email_change, reads()]).toEqual([OPEN, 3]);
+        again.release(account(change));
+        await vi.waitFor(() => expect(p.me?.email_change).toEqual(change));
+      }
+    });
+
+    it('asks once the connection is back if that failed, and only then', async () => {
+      for (const first of ['read', 'link'] as const) {
+        const { p, answer, reads } = await overlapping('link', { 'GET auth/me': [{ status: 500 }, account(two)] });
+        if (first === 'read') await answer.read(two);
+        await answer.link();
+        if (first === 'link') await answer.read(two);
+        await vi.waitFor(() => expect(reads()).toBe(3));
+        expect([p.me?.email_change, p.devices]).toEqual([OPEN, 2]);
+        p.reload();
+        await vi.waitFor(() => expect(p.me?.email_change).toEqual(two));
+        p.reload();
+        await p.catchUp();
+        expect(reads()).toBe(4);
+      }
+    });
+
+    it('asks again if another link was sent before that answer', async () => {
+      const again = held();
+      const { p, answer, reads } = await overlapping('link', {
+        'PATCH auth/me': [linked({ ...OPEN, email: 'one@example.com' })],
+        'GET auth/me': [again.reply, account(two)],
+      });
+      await answer.read(null);
+      await answer.link();
+      p.openEmail();
+      for (const field of ['email', 'email2'] as const) p.setEm(field, 'one@example.com');
+      p.setEm('pw', 'Secret-123');
+      p.setEm('code', '123 456');
+      await p.sendLink();
+      expect([p.me?.email_change?.email, reads()]).toEqual(['one@example.com', 3]);
+      again.release(account(two));
+      await vi.waitFor(() => expect(p.me?.email_change).toEqual(two));
+    });
+  });
+
+  it('shows a link that was sent although the answer got lost, once the connection is back', async () => {
+    const { p } = await filled({
+      'PATCH auth/me': [lost],
+      'GET auth/me': [lost, { body: { ...MFA_ME, email_change: OPEN } }],
+      'GET auth/totp/devices': Array.from({ length: 2 }, () => ({ body: { devices: APPS, recovery: { unused: 7 } } })),
+      'GET auth/sessions': Array.from({ length: 2 }, () => ({ body: { sessions: [{}, {}] } })),
+    });
+    await p.sendLink();
+    expect([p.me?.email_change, p.em?.pw]).toEqual([null, 'Secret-123']);
+    p.reload();
+    await vi.waitFor(() => expect(p.me?.email_change).toEqual(OPEN));
+    expect(p.em?.pw).toBe('Secret-123');
+  });
+
+  it('shows it as well if a load from before that ends only then', async () => {
+    const devices = { body: { sessions: [{}, {}] } };
+    // The connection is back while that load is on its way, or only when the next look has failed as well.
+    for (const failing of [[lost], [lost, lost]]) {
+      const late = held();
+      const { p, calls } = await filled({
+        'PATCH auth/me': [lost],
+        'GET auth/me': [{ body: MFA_ME }, ...failing, { body: { ...MFA_ME, email_change: OPEN } }],
+        'GET auth/totp/devices': Array.from({ length: 3 }, () => ({
+          body: { devices: APPS, recovery: { unused: 7 } },
+        })),
+        'GET auth/sessions': [devices, late.reply, devices],
+      });
+      const loading = p.load();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Known to be lost, or `network` would wait for the load first.
+      network.record(location.origin, false);
+      await p.sendLink();
+      if (failing.length === 1) p.reload();
+      late.release(devices);
+      await loading;
+      expect(p.me?.email_change).toBeNull();
+      if (failing.length === 2) {
+        await vi.waitFor(() => expect(calls.filter((c) => c.path === 'auth/me' && c.method === 'GET')).toHaveLength(4));
+        p.reload();
+      }
+      await vi.waitFor(() => expect(p.me?.email_change).toEqual(OPEN));
     }
   });
 
@@ -738,20 +842,25 @@ describe('change not confirmed yet', () => {
   });
 
   it('asks the account once more if it was read while "Resend link" was on its way', async () => {
+    // Replaced elsewhere meanwhile, and then the link of that address was sent again: a day from then on.
     const replaced = { ...PENDING, email_change: { ...OPEN, email: 'two@example.com' } };
-    const [link, read] = [held(), held()];
-    const { p } = await loaded(
-      { 'POST auth/me/email/resend': [link.reply], 'GET auth/me': [read.reply, { body: replaced }] },
-      PENDING,
-    );
-    const resending = p.resend();
-    const loading = p.load();
-    link.release({ body: { ...OPEN, expires_at: '2026-10-28T12:00:00Z' } });
-    await resending;
-    // Replaced elsewhere after that, but older than the answer as far as the page can tell.
-    read.release({ body: replaced });
-    await loading;
-    await vi.waitFor(() => expect(p.me).toEqual(replaced));
+    const now = { ...PENDING, email_change: { email: 'two@example.com', expires_at: '2026-10-28T12:00:00Z' } };
+    for (const first of ['read', 'link'] as const) {
+      const [link, read] = [held(), held()];
+      const { p } = await loaded(
+        { 'POST auth/me/email/resend': [link.reply], 'GET auth/me': [read.reply, { body: now }] },
+        PENDING,
+      );
+      const resending = p.resend();
+      const loading = p.load();
+      const answer = {
+        link: () => (link.release({ body: now.email_change }), resending),
+        read: () => (read.release({ body: replaced }), loading),
+      };
+      await answer[first]();
+      await answer[first === 'read' ? 'link' : 'read']();
+      await vi.waitFor(() => expect(p.me).toEqual(now));
+    }
   });
 
   it('a "Resend link" answer after the page was left shows nothing', async () => {
@@ -774,6 +883,40 @@ describe('change not confirmed yet', () => {
     await discarding;
     expect(sent(calls)).toEqual(['GET auth/me', 'GET auth/me', 'DELETE auth/me/email']);
     expect([p.me?.email_change, p.checking, ui.toast?.text]).toEqual([null, false, 'Change discarded']);
+  });
+
+  it('asks the account once more if it was read while "Discard change" was on its way', async () => {
+    // Replaced elsewhere just before that, so what the server discarded is the new one.
+    const replaced = { ...PENDING, email_change: { ...OPEN, email: 'two@example.com' } };
+    const discard = held();
+    const { p, calls } = await loaded(
+      { 'DELETE auth/me/email': [discard.reply], 'GET auth/me': [{ body: PENDING }, { body: replaced }, { body: ME }] },
+      PENDING,
+    );
+    const discarding = p.discardChange();
+    await vi.waitFor(() => expect(sent(calls)).toContain('DELETE auth/me/email'));
+    await p.load();
+    expect(p.me).toEqual(replaced);
+    discard.release({ status: 204 });
+    await discarding;
+    await vi.waitFor(() => expect(p.me).toEqual(ME));
+  });
+
+  it('drops a change discarded although the answer got lost, once the connection is back', async () => {
+    const { p } = await loaded(
+      {
+        'GET auth/me': [{ body: PENDING }, lost, { body: ME }],
+        'DELETE auth/me/email': [lost],
+        'GET auth/totp/devices': Array.from({ length: 3 }, () => ({ body: { devices: [], recovery: null } })),
+        'GET auth/sessions': Array.from({ length: 3 }, () => ({ body: { sessions: [{}, {}] } })),
+      },
+      PENDING,
+    );
+    await p.discardChange();
+    // Only the account is missing then: the rest of that load got through.
+    await vi.waitFor(() => expect([p.occupied, p.devices, p.me]).toEqual([false, 2, PENDING]));
+    p.reload();
+    await vi.waitFor(() => expect(p.me).toEqual(ME));
   });
 
   it('"Discard change" counts 404 as done', async () => {

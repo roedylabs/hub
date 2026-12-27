@@ -139,12 +139,6 @@ export interface EmailErrors {
   code?: string;
 }
 
-/** A read of `auth/me` and the number of its request (`#readMe`). */
-interface NumberedRead {
-  me: ProfileMe;
-  asked: number;
-}
-
 /** Result of reading `auth/me` again (`#reread`). */
 type Read = { me: ProfileMe } | { error: unknown } | null;
 
@@ -231,6 +225,8 @@ export class ProfilePage {
   #seen: Me | null = null;
   /** Number of the latest read of `auth/me` applied (`#readMe`): the answer to an older one is outdated. */
   #readApplied = 0;
+  /** Number of the latest read by `load` or `#reread`: until it or a later one applies, the next is due (`reload`). */
+  #due = 0;
   /** Counts the accounts shown (`follow`): an answer for the previous account changes nothing on the page. */
   #account = 0;
   #copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -249,12 +245,13 @@ export class ProfilePage {
     if (this.#disposed) return;
     const load = ++this.#load;
     const version = ++this.#version;
+    const asked = (this.#due = session.askSystemMail());
     const { user } = session;
     this.#loading = true;
     if (!this.me && !this.retrying) this.status = 'loading';
     const [read, mfa, sessions] = await Promise.allSettled([
       // Every read with a deadline: one that stalls must not keep the page loading without "Try again".
-      this.#readMe(),
+      this.#readMe(asked),
       api<{ devices: ProfileApp[]; recovery: { unused: number } | null }>('GET', 'auth/totp/devices', undefined, {
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       }),
@@ -272,16 +269,18 @@ export class ProfilePage {
     this.apps = mfa.status === 'fulfilled' ? mfa.value.devices : null;
     this.codesLeft = mfa.status === 'fulfilled' ? (mfa.value.recovery?.unused ?? null) : null;
     this.devices = sessions.status === 'fulfilled' ? sessions.value.sessions.length : null;
-    // The account was changed here meanwhile. The answer may be older than that or newer: it is asked once more.
+    // The account was changed here meanwhile.
     if (version !== this.#version) {
-      if (this.me && read.status === 'fulfilled') void this.#reread(this.me);
+      if (read.status === 'fulfilled') this.#askAgain();
       return;
     }
     if (read.status === 'fulfilled') {
-      this.#readApplied = read.value.asked;
+      this.#readApplied = asked;
       this.#seen = user;
-      this.#write(read.value.me);
+      this.#write(read.value);
       this.status = 'ready';
+      // A later read has failed, or is still on its way.
+      if (asked < this.#due) this.#askAgain();
       return;
     }
     const error: unknown = read.reason;
@@ -302,14 +301,16 @@ export class ProfilePage {
   }
 
   /**
-   * The connection is back (`network.onReturn`): what is missing loads by itself, the page or a value that shows as
-   * "Not available"; what is being typed stays. A load on its way is not dropped for a new one, as often its own answer
-   * is what brought the connection back. With all of it there, what another tab changed may still be missing.
+   * The connection is back (`network.onReturn`): what is missing loads by itself, the page, a value that shows as "Not
+   * available" or another look at the account (`#due`); what is being typed stays. A load on its way is not dropped
+   * for a new one, as often its own answer is what brought the connection back. With all of it there, what another tab
+   * changed may still be missing.
    */
   reload(): void {
+    const due = this.#readApplied < this.#due;
     if (this.#loading) this.#returned = true;
     else if (this.status === 'failed') void this.retry();
-    else if (this.devices === null || (this.mfa && this.apps === null)) void this.load();
+    else if (due || this.devices === null || (this.mfa && this.apps === null)) void this.load();
     else {
       this.#seen = null;
       void this.catchUp();
@@ -337,7 +338,7 @@ export class ProfilePage {
     const version = this.#version;
     let read: ProfileMe;
     try {
-      read = (await this.#readMe()).me;
+      read = await this.#readMe();
     } catch {
       return;
     }
@@ -500,6 +501,7 @@ export class ProfilePage {
     this.sending = true;
     const codeApp = this.codeAppId;
     const asked = session.askSystemMail();
+    const applied = this.#readApplied;
     try {
       const body = {
         email,
@@ -517,8 +519,8 @@ export class ProfilePage {
         const name = this.me?.display_name ?? res.user.display_name;
         this.#applyUser({ ...res.user, display_name: name }, { email_change: res.email_change ?? null });
         if (this.#disposed) return;
-        // A read applied meanwhile may have had a newer change, asked for elsewhere: the account is asked once more.
-        if (this.me && this.#readApplied > asked) void this.#reread(this.me);
+        // The account was read meanwhile, perhaps after a newer change made elsewhere.
+        if (this.#readApplied !== applied) this.#askAgain();
         if (sent) ui.toasts.show(m.prof_em_sent(), 'ti-send');
         else ui.toasts.show(m.prof_em_saved(), 'ti-circle-check');
       } else {
@@ -528,6 +530,8 @@ export class ProfilePage {
         this.#syncSession();
       }
     } catch (error) {
+      // Without an answer the link may have been sent all the same.
+      if (isOffline(error)) this.#askAgain();
       if (this.em === em) this.#sendFailed(error, mfa);
     } finally {
       this.sending = false;
@@ -588,11 +592,11 @@ export class ProfilePage {
       });
       session.setSystemMail(true, asked);
       const me = this.me;
-      if (this.#disposed || !me || !this.#unchanged(before)) return;
+      if (this.#disposed || !me || !this.#unchanged(before)) return this.#askAgain();
       this.#write({ ...me, email_change: open });
       ui.toasts.show(first ? m.prof_em_sent() : m.prof_em_resent(), 'ti-send');
     } catch (error) {
-      if (this.#disposed || !this.#unchanged(before)) return;
+      if (this.#disposed || !this.#unchanged(before)) return this.#askAgain();
       if (isApiError(error, 502, 'mail_failed')) {
         this.pendErr =
           error.body.previous_link_valid === true ? m.profile_resend_failed_valid() : m.profile_resend_failed();
@@ -648,9 +652,8 @@ export class ProfilePage {
       }
       this.pendErr = null;
       const now = this.me;
-      if (now && now.id === shown.id && now.email_change?.email === clicked.email) {
-        this.#write({ ...now, email_change: null });
-      }
+      if (now && this.#unchanged(shown)) this.#write({ ...now, email_change: null });
+      else this.#askAgain();
       ui.toasts.show(m.prof_em_dropped());
     } finally {
       this.checking = false;
@@ -886,31 +889,33 @@ export class ProfilePage {
    * Reads `auth/me`, numbered in the order the requests start (`asked`). What it says about the system mail goes to
    * the session, for every page, whatever becomes of the rest here.
    */
-  async #readMe(): Promise<NumberedRead> {
-    const asked = session.askSystemMail();
+  async #readMe(asked = session.askSystemMail()): Promise<ProfileMe> {
     const { system_mail_configured: configured, ...me } = await api<ProfileAnswer>('GET', 'auth/me', undefined, {
       signal: AbortSignal.timeout(READ_TIMEOUT_MS),
     });
     session.setSystemMail(configured, asked);
-    return { me, asked };
+    return me;
   }
 
   /**
    * Reads `auth/me` for a change not confirmed yet and applies address, pending change and `mfa_enabled`. `null`: the
-   * page changed in the meantime, the newer state stays and decides; `error`: no answer, nothing changed. Once a later
-   * read applies, `me` is what that one says.
+   * page changed in the meantime, what it shows stays until the next read (`#askAgain`); `error`: no answer, nothing
+   * changed. Once a later read applies, `me` is what that one says.
    */
   async #reread(before: ProfileMe): Promise<Read> {
-    let answer: NumberedRead;
+    const asked = (this.#due = session.askSystemMail());
+    let read: ProfileMe;
     try {
-      answer = await this.#readMe();
+      read = await this.#readMe(asked);
     } catch (error) {
       if (isApiError(error, 401)) this.#syncSession();
       return !this.#disposed && this.#unchanged(before) ? { error } : null;
     }
-    const { me: read, asked } = answer;
     const now = this.me;
-    if (this.#disposed || !now || !this.#unchanged(before)) return null;
+    if (this.#disposed || !now || !this.#unchanged(before)) {
+      this.#askAgain();
+      return null;
+    }
     if (asked < this.#readApplied) return { me: now };
     if (read.id !== before.id) {
       this.#syncSession();
@@ -926,6 +931,14 @@ export class ProfilePage {
     this.#write(merged);
     if (read.email !== before.email) this.#syncSession();
     return { me: merged };
+  }
+
+  /**
+   * A read of the account and a change made here overlapped, or that change got no answer: what the server has now
+   * cannot be told, as another tab may have asked for a different address as well. The account is read once more.
+   */
+  #askAgain(): void {
+    if (this.me && !this.#disposed) void this.#reread(this.me);
   }
 
   /** "Resend link" found no pending change anymore: reload the account, then report it. */
