@@ -610,7 +610,7 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
   | Event | When |
   |---|---|
   | `toggle` | The menu opened or closed; does not bubble. |
-  | `change` | The hub has stored a colour scheme or language chosen in this menu; bubbles. `detail.prefs` holds all the shared settings as `prefs` in `GET /api/v1/session`. |
+  | `change` | The hub has stored a colour scheme or language chosen in this menu; bubbles. `detail.prefs` holds all the shared settings as `prefs` in `GET /api/v1/session`. If the app has taken the menu out of the page by then, `document` gets the event as well. |
   | `signout` | The user chose "Sign out", before anything happens; bubbles and can be cancelled. |
 
 - **Parts:** `button`, `menu` and `toast` (the message, see below).

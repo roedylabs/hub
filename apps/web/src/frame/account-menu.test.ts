@@ -1,5 +1,5 @@
 import { render } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PALETTE } from '@roedy/tokens';
 import { AccountMenu, connectSettings, DEFAULT_PREFS, ERROR_TOAST_MS, Toast, type HubPrefs } from '@roedy/ui';
 import { violations } from '@roedy/ui/testing';
@@ -568,6 +568,30 @@ describe('<roedy-account-menu>', () => {
       expect(changed).toHaveBeenCalledOnce();
     });
 
+    it('is told to the page also when the menu is no longer in it', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      const [page, own] = [vi.fn<(event: Event) => void>(), vi.fn()];
+      document.addEventListener('change', page);
+      onTestFinished(() => document.removeEventListener('change', page));
+      element.addEventListener('change', own);
+      radio(element, 'Dark').click();
+      await settle();
+      expect(page).toHaveBeenCalledOnce();
+      const slow = Promise.withResolvers<Answer>();
+      hub.next[`PUT ${SETTINGS_URL}`] = [slow.promise];
+      radio(element, 'Light').click();
+      await settle();
+      element.remove();
+      hub.change({ mode: 'light' });
+      slow.resolve({ status: 200, body: { version: hub.version, settings: hub.settings } });
+      await settle();
+      expect(page).toHaveBeenCalledTimes(2);
+      expect(told(page.mock.lastCall?.[0])).toEqual(hub.prefs());
+      // Whoever listens at the menu itself still hears of it there.
+      expect(own).toHaveBeenCalledTimes(2);
+    });
+
     it('works without storage and without channels', async () => {
       vi.stubGlobal('BroadcastChannel', undefined);
       vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -677,6 +701,36 @@ describe('<roedy-account-menu>', () => {
       expect(heard).toEqual(['01J']);
       expect(copy()).toEqual(hub.prefs());
       expect([...Channel.open]).toEqual([tab]);
+    });
+
+    it('is asked again by a menu that comes back into the page, whatever it was told outside of it', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      const slow = Promise.withResolvers<Answer>();
+      hub.next[`PUT ${SETTINGS_URL}`] = [slow.promise];
+      radio(element, 'Dark').click();
+      await settle();
+      element.remove();
+      hub.change({ mode: 'dark' });
+      slow.resolve({ status: 200, body: { version: hub.version, settings: hub.settings } });
+      await settle();
+      // Meanwhile another tab chooses, and nobody here hears of it.
+      hub.change({ mode: 'light', lang: 'de' });
+      document.body.append(element);
+      await settle();
+      expect(marked(element)).toEqual(['Light', GERMAN]);
+
+      // Nor does an answer count that was asked for before and is still on its way.
+      const before = { status: 200, body: { user: hub.user, prefs: hub.prefs(), hub: {} } };
+      const late = Promise.withResolvers<Answer>();
+      hub.next[`GET ${SESSION_URL}`] = [late.promise];
+      void element.refresh();
+      element.remove();
+      hub.change({ mode: 'dark' });
+      document.body.append(element);
+      late.resolve(before);
+      await settle();
+      expect(marked(element)).toEqual(['Dark', GERMAN]);
     });
 
     it('tells of a sign-out for which the app has taken the menu out of the page', async () => {

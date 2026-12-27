@@ -50,7 +50,12 @@ export class RoedyAccountMenu extends HTMLElement {
   readonly #layer: Layer;
   readonly #state = new AccountState(
     () => this.#render(),
-    (prefs) => this.dispatchEvent(new CustomEvent('change', { bubbles: true, composed: true, detail: { prefs } })),
+    (prefs) => {
+      // If the app has taken the menu out of the page by then, the event does not bubble there: `document` gets it too.
+      for (const target of this.isConnected ? [this] : [this, this.ownerDocument]) {
+        target.dispatchEvent(new CustomEvent('change', { bubbles: true, composed: true, detail: { prefs } }));
+      }
+    },
   );
 
   // The avatar: the picture, and the name for screen readers.

@@ -136,12 +136,11 @@ export class AccountState {
     };
     addEventListener('online', retry);
     document.addEventListener('visibilitychange', retry);
-    this.freshen();
+    // Also when it is back in the page: outside, it heard of no other tab, and an answer from then may be out of date.
+    this.#read();
     return () => {
       channel?.close();
       this.#channel = null;
-      // Out of the page it hears of nothing: back in it, it reads the account again.
-      this.#loadedAt = 0;
       removeEventListener('online', retry);
       document.removeEventListener('visibilitychange', retry);
     };
