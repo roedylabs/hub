@@ -7,7 +7,9 @@ import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { violations } from '@roedy/ui/testing';
 import type { ProfileAnswer } from '#lib/profile.svelte.ts';
+import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
+import { homeEntriesApp } from '#lib/test/apps.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
@@ -47,6 +49,7 @@ const APPS = [
 
 afterEach(() => {
   resetSignedIn();
+  myApps.reset();
   delete document.documentElement.dataset.mode;
 });
 
@@ -84,6 +87,23 @@ const input = (view: View, label: string, value: string) =>
 
 const STATES: Case[] = [
   ['ready', () => ready()],
+  [
+    'a user with apps',
+    async () => {
+      const view = await ready({ ...ME, role: 'user' }, { 'GET apps': [{ body: { apps: [homeEntriesApp()] } }] });
+      await view.findByText('Calendar');
+      return view;
+    },
+  ],
+  ['with a photo', () => ready({ ...ME, avatar: { photo: '/api/v1/users/01JUSER/avatar?v=1', color: null } })],
+  [
+    'security not available',
+    () =>
+      ready(ME, {
+        'GET auth/totp/devices': [{ status: 500, body: {} }],
+        'GET auth/sessions': [{ status: 500, body: {} }],
+      }),
+  ],
   [
     'load failed',
     async () => {

@@ -2,18 +2,21 @@
 // the copy of the data, in `#lib/data-export.test.ts`.
 import { fireEvent, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { network, ui } from '@roedy/ui';
 import type { DataCopy } from '#lib/data-export.svelte.ts';
 import { downloadBlob } from '#lib/download.ts';
-import type { ProfileApp, ProfileAnswer } from '#lib/profile.svelte.ts';
+import { PHOTO_MAX, type ProfileApp, type ProfileAnswer } from '#lib/profile.svelte.ts';
+import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
+import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
+import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import Page from './+page.svelte';
 
-const nav = vi.hoisted(() => ({ goto: vi.fn(() => Promise.resolve()) }));
+const nav = vi.hoisted(() => ({ goto: vi.fn<(...to: unknown[]) => Promise<void>>(() => Promise.resolve()) }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 // The stand-in is imported lazily: the page loads `$app/state` before it.
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
@@ -60,6 +63,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   resetSignedIn();
+  myApps.reset();
   nav.goto.mockClear();
   vi.mocked(downloadBlob).mockClear();
   vi.restoreAllMocks();
@@ -90,6 +94,34 @@ const emailButtons = (view: View) =>
   within(emailTile(view))
     .getAllByRole('button')
     .map((b) => b.textContent?.trim());
+/** The text of a tile's link in the security summary, from its label on. */
+const stat = (view: View, label: string) =>
+  view.getByRole('link', { name: new RegExp(`^${label}: `) }).getAttribute('aria-label');
+/** The connection goes and comes back. */
+function outage() {
+  network.simulate(true);
+  network.simulate(false);
+}
+/** Something in front of the page that takes the focus, as "No connection" does; `close` gives it back to nothing. */
+function inFront() {
+  const box = document.createElement('div');
+  box.setAttribute('aria-modal', 'true');
+  const button = document.createElement('button');
+  box.append(button);
+  document.body.append(box);
+  onTestFinished(() => box.remove());
+  button.focus();
+  return { button, close: () => box.remove() };
+}
+/** An answer that only arrives with `answer()`. */
+function held() {
+  let send: (reply: { status?: number; body: unknown }) => void = () => {};
+  return {
+    reply: () => new Promise<{ status?: number; body: unknown }>((resolve) => (send = resolve)),
+    answer: (body: unknown, status = 200) => send({ status, body }),
+  };
+}
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Sends a new address (an account without multi-factor) with the keyboard: the form's button has the focus. */
 async function sendNewAddress(view: View) {
   await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
@@ -99,6 +131,16 @@ async function sendNewAddress(view: View) {
   const send = view.getByRole('button', { name: /^(Change address|Send confirmation link)$/ });
   send.focus();
   await fireEvent.click(send);
+}
+
+/** Closes the form for a new address with the keyboard: a change asked for before shows, its text in focus. */
+async function cancelNewAddress(view: View) {
+  const cancel = within(emailTile(view)).getByRole('button', { name: 'Cancel' });
+  cancel.focus();
+  await fireEvent.click(cancel);
+  await vi.waitFor(() => expect(view.getByText(/new@example\.com/)).toHaveFocus());
+  expect(within(emailTile(view)).getByText('Confirmation pending')).toBeInTheDocument();
+  expect(emailButtons(view)).toEqual(['Discard change', 'Resend link']);
 }
 
 describe('Profile page', () => {
@@ -149,21 +191,111 @@ describe('Profile page', () => {
   });
 
   it('warns without multi-factor and marks the stat that needs attention', async () => {
-    const view = show({ ...ME, role: 'user', mfa_enabled: false });
+    const view = show({ ...ME, mfa_enabled: false });
     await loaded(view);
     expect(view.getByRole('status')).toHaveTextContent('Protect your account with a second step');
-    expect(
-      view.getByRole('link', { name: 'Multi-factor: Off – needs attention – open in Security' }),
-    ).toBeInTheDocument();
-    expect(view.queryByRole('link', { name: 'Manage users' })).toBeNull();
+    expect(stat(view, 'Multi-factor')).toBe('Multi-factor: Off – needs attention – open in Security');
   });
 
-  it('shows the failure card and loads again with "Try again"', async () => {
-    const view = show(null, { 'GET auth/me': [{ body: ME }] });
+  it('warns of fewer than three recovery codes, not of three', async () => {
+    for (const [unused, title, label] of [
+      [3, 'Your account is well protected', '3 of 10 left'],
+      [2, 'Your recovery codes are running low', '2 of 10 left – needs attention'],
+      [0, 'Your recovery codes are running low', '0 of 10 left – needs attention'],
+    ] as const) {
+      const view = show(ME, { 'GET auth/totp/devices': [{ body: { devices: APPS, recovery: { unused } } }] });
+      await loaded(view);
+      expect(view.getByRole('status')).toHaveTextContent(title);
+      expect(stat(view, 'Recovery codes')).toBe(`Recovery codes: ${label} – open in Security`);
+      view.unmount();
+      resetSignedIn();
+    }
+  });
+
+  it('says which values of the security summary are not available, and warns of none of them', async () => {
+    const failed = { status: 500, body: {} };
+    const view = show(ME, { 'GET auth/totp/devices': [failed], 'GET auth/sessions': [failed] });
+    await loaded(view);
+    expect(['Password', 'Multi-factor', 'Recovery codes', 'Devices'].map((label) => stat(view, label))).toEqual([
+      'Password: 6 days old – open in Security',
+      'Multi-factor: Not available – open in Security',
+      'Recovery codes: Not available – open in Security',
+      'Devices: Not available – open in Security',
+    ]);
+  });
+
+  it('shows what a user is and may do, without a way to the users', async () => {
+    const view = show({ ...ME, role: 'user' });
+    await loaded(view);
+    expect(view.getByText('Uses the apps an administrator has shared')).toBeInTheDocument();
+    // In the hero and in the row.
+    expect(view.getAllByText('User')).toHaveLength(2);
+    expect(view.queryByText('Administrator')).toBeNull();
+    expect(view.queryByRole('link', { name: 'Manage users' })).toBeNull();
+    // No empty group for a button that is not there.
+    expect(view.getByText('Role').closest('.row')?.querySelector('.ctl')).toBeNull();
+  });
+
+  describe('"Your apps"', () => {
+    const pills = (view: View) => within(view.getByRole('list', { name: 'Your apps' })).getAllByRole('listitem');
+    const names = (view: View) => pills(view).map((li) => li.textContent?.trim());
+
+    it('has the hub’s entries of the role at once, then the apps in their order', async () => {
+      for (const [role, hub, text] of [
+        ['admin', ['Start', 'Account', 'Admin'], 'As an administrator, you can open every app.'],
+        [
+          'user',
+          ['Start', 'Account'],
+          'Everyone has Start and Account. An administrator decides which other apps you can open.',
+        ],
+      ] as const) {
+        const { reply, answer } = held();
+        const view = show({ ...ME, role }, { 'GET apps': [reply] });
+        await loaded(view);
+        expect(names(view)).toEqual(hub);
+        expect(view.getByText(text)).toBeInTheDocument();
+        answer({ apps: [homeEntriesApp(), homeApp({ slug: 'notes', name: 'Notes' })] });
+        await vi.waitFor(() => expect(names(view)).toEqual([...hub, 'Mail', 'Calendar', 'Contacts', 'Notes']));
+        // The hub's logos, then each app's own icon; the picture says nothing the name does not.
+        const marks = pills(view).map((li) => li.querySelector('[aria-hidden="true"]'));
+        expect(marks.map((mark) => mark?.querySelector('img')?.getAttribute('src') ?? null)).toEqual([
+          ...hub.map(() => null),
+          ...['mail', 'calendar', 'contacts'].map(
+            (id) => `/api/v1/apps/webmail/entries/${id}/icon.svg?v=0123456789abcdef`,
+          ),
+          '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
+        ]);
+        view.unmount();
+        myApps.reset();
+        resetSignedIn();
+      }
+    });
+
+    it('keeps the hub’s entries when the apps do not load', async () => {
+      const view = show(ME, { 'GET apps': [{ status: 500, body: {} }] });
+      await loaded(view);
+      await wait(0);
+      expect(names(view)).toEqual(['Start', 'Account', 'Admin']);
+    });
+  });
+
+  it('shows the failure card and loads again with "Try again", the card there until the answer', async () => {
+    const { reply, answer } = held();
+    const view = show(null, { 'GET auth/me': [reply] });
     const card = await view.findByRole('alert');
     expect(card).toHaveTextContent('Couldn’t load your profile');
-    await fireEvent.click(within(card).getByRole('button', { name: 'Try again' }));
+    expect(view.getByRole('region', { name: 'Couldn’t load your profile' })).toContainElement(card);
+    const again = within(card).getByRole('button', { name: 'Try again' });
+    again.focus();
+    await fireEvent.click(again);
+    await vi.waitFor(() => expect(again).toHaveTextContent('Loading …'));
+    await wait(0);
+    expect(again).toHaveAttribute('aria-busy', 'true');
+    expect(again).toHaveFocus();
+    answer(ME);
     await loaded(view);
+    expect(view.queryByRole('alert')).toBeNull();
+    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
   it('edits the display name in its tile and saves it', async () => {
@@ -219,9 +351,113 @@ describe('Profile page', () => {
     });
   });
 
-  it('opens the email form from `?change=email`', async () => {
-    const view = show(ME, {}, '/hub/account/profile?change=email');
-    expect(await view.findByLabelText('New email address')).toBeInTheDocument();
+  describe('with `?change=email`', () => {
+    const PATH = '/hub/account/profile?change=email';
+
+    it('opens the email form with the focus in it, also after "Try again", and only once', async () => {
+      const view = show(null, { 'GET auth/me': [{ body: ME }, { body: ME }] }, PATH);
+      await fireEvent.click(await view.findByRole('button', { name: 'Try again' }));
+      await vi.waitFor(() => expect(view.getByLabelText('New email address')).toHaveFocus());
+      await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+      await loaded(view);
+      expect(view.queryByLabelText('New email address')).toBeNull();
+    });
+
+    it('opens no form while a change is pending', async () => {
+      const view = show({ ...ME, email_change: OPEN }, {}, PATH);
+      await loaded(view);
+      expect(view.queryByLabelText('New email address')).toBeNull();
+    });
+
+    it('leaves the focus to what comes in front of the page just then', async () => {
+      const view = show(ME, {}, PATH);
+      await vi.waitFor(() => expect(view.getByLabelText('New email address')).toHaveFocus());
+      const { button } = inFront();
+      await wait(100);
+      expect(button).toHaveFocus();
+    });
+
+    it('waits for what is in front of the page already', async () => {
+      const { reply, answer } = held();
+      const view = show(ME, { 'GET auth/sessions': [reply] }, PATH);
+      const { button, close } = inFront();
+      answer({ sessions: [{}] });
+      await loaded(view);
+      await wait(100);
+      expect(button).toHaveFocus();
+      close();
+      await vi.waitFor(() => expect(view.getByLabelText('New email address')).toHaveFocus());
+    });
+  });
+
+  describe('with `?show=data`', () => {
+    const PATH = '/hub/account/profile?show=data';
+    const title = (view: View) => view.getByRole('heading', { level: 2, name: 'Your data' });
+    /** jsdom has no `scrollIntoView`: the titles the page jumped to. */
+    const jumps: string[] = [];
+    beforeEach(() => {
+      jumps.length = 0;
+      Element.prototype.scrollIntoView = function (this: Element) {
+        jumps.push(this.textContent.trim());
+      };
+    });
+    afterEach(() => void Reflect.deleteProperty(Element.prototype, 'scrollIntoView'));
+
+    it('jumps to "Your data", its title in focus, also after "Try again", and takes that out of the address', async () => {
+      const view = show(null, { 'GET auth/me': [{ body: ME }] }, PATH);
+      const again = await view.findByRole('button', { name: 'Try again' });
+      expect(jumps).toEqual([]);
+      expect(nav.goto).not.toHaveBeenCalled();
+      again.focus();
+      await fireEvent.click(again);
+      await loaded(view);
+      await wait(0);
+      expect(title(view)).toHaveFocus();
+      expect(jumps).toEqual(['Your data']);
+      expect(nav.goto.mock.calls).toEqual([['/hub/account/profile', { replace: true, reset: false }]]);
+    });
+
+    it('jumps once for every click on the notice, also on the page itself', async () => {
+      const go = async (path: string) => {
+        page.url = new URL(`http://localhost${path}`);
+        await wait(0);
+      };
+      const view = show(ME, {}, PATH);
+      await loaded(view);
+      await vi.waitFor(() => expect(jumps).toHaveLength(1));
+      await go('/hub/account/profile');
+      const edit = view.getByRole('button', { name: 'Edit display name' });
+      edit.focus();
+      outage();
+      await wait(0);
+      expect(edit).toHaveFocus();
+      expect(jumps).toHaveLength(1);
+      await go(PATH);
+      expect(title(view)).toHaveFocus();
+      expect(jumps).toEqual(['Your data', 'Your data']);
+    });
+
+    it('waits for what is in front of the page', async () => {
+      const view = show(ME, {}, PATH);
+      const { button, close } = inFront();
+      await loaded(view);
+      await wait(100);
+      expect(button).toHaveFocus();
+      expect(jumps).toEqual([]);
+      expect(nav.goto).not.toHaveBeenCalled();
+      close();
+      await vi.waitFor(() => expect(title(view)).toHaveFocus());
+      expect(jumps).toEqual(['Your data']);
+    });
+
+    it('stays at the top without it', async () => {
+      const view = show();
+      await loaded(view);
+      await wait(100);
+      expect(jumps).toEqual([]);
+      expect(document.body).toHaveFocus();
+      expect(nav.goto).not.toHaveBeenCalled();
+    });
   });
 
   it('resends and discards a pending change', async () => {
@@ -348,6 +584,21 @@ describe('Profile page', () => {
     await vi.waitFor(() => expect(view.getByRole('button', { name: 'Change email address' })).toHaveFocus());
   });
 
+  it('keeps a form opened again while the address before was being sent, whose state "Cancel" shows', async () => {
+    const { reply, answer } = held();
+    const view = show({ ...ME, mfa_enabled: false }, { 'PATCH auth/me': [reply] });
+    await loaded(view);
+    await sendNewAddress(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+    await input(view, 'New email address', 'two@exam');
+    answer({ status: 'email_sent', user: USER, email_change: OPEN });
+    await vi.waitFor(() => expect(ui.toast?.text).toMatch(/link sent/));
+    await tick();
+    expect(view.getByLabelText('New email address')).toHaveValue('two@exam');
+    await cancelNewAddress(view);
+  });
+
   it('gives the focus back to "Change email address" when the new address applies already', async () => {
     const now = { ...ME, mfa_enabled: false, email: 'new@example.com' };
     const view = show(
@@ -384,16 +635,44 @@ describe('Profile page', () => {
     expect(document.body).toHaveFocus();
   });
 
-  it('refuses a photo of another type under the row', async () => {
+  it('refuses a photo of another type and one that is too large under the row', async () => {
     const view = show();
     await loaded(view);
     const picker = view.container.ownerDocument.querySelector<HTMLInputElement>('input[type="file"]');
     if (!picker) throw new Error('no file input');
-    const file = new File(['GIF89a'], 'photo.gif', { type: 'image/gif' });
-    Object.defineProperty(picker, 'files', { value: [file], configurable: true });
-    await fireEvent.change(picker);
-    expect(await view.findByRole('alert')).toHaveTextContent('Choose a JPG, PNG or WebP image.');
+    const large = new File(['RIFF'], 'photo.webp', { type: 'image/webp' });
+    Object.defineProperty(large, 'size', { value: PHOTO_MAX + 1 });
+    for (const [file, text] of [
+      [new File(['GIF89a'], 'photo.gif', { type: 'image/gif' }), 'Choose a JPG, PNG or WebP image.'],
+      [large, 'The image is larger than 10 MB. Choose a smaller one.'],
+    ] as const) {
+      Object.defineProperty(picker, 'files', { value: [file], configurable: true });
+      await fireEvent.change(picker);
+      expect(await view.findByRole('alert')).toHaveTextContent(text);
+    }
     expect(view.calls.filter((c) => c.method === 'PUT')).toEqual([]);
+  });
+
+  it('offers another photo or none in place of the colours while there is one', async () => {
+    const photo = '/api/v1/users/01JUSER/avatar?v=1';
+    const view = show(
+      { ...ME, avatar: { photo, color: 'sage' } },
+      { 'DELETE auth/me/avatar': [{ body: { avatar: { photo: null, color: 'sage' } } }] },
+    );
+    await loaded(view);
+    const row = view.getByText('Photo').closest('.row') as HTMLElement;
+    const names = () =>
+      within(row)
+        .getAllByRole('button')
+        .map((b) => b.textContent?.trim());
+    expect(names()).toEqual(['Remove', 'Change photo']);
+    expect(row.querySelector('img')).toHaveAttribute('src', photo);
+    expect(view.queryByRole('radiogroup', { name: 'Avatar color' })).toBeNull();
+    await fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    await vi.waitFor(() => expect(names()).toEqual(['Upload photo']));
+    expect(ui.toast?.text).toBe('Profile picture removed');
+    expect(row.querySelector('img')).toBeNull();
+    expect(view.getByRole('radio', { name: 'Sage' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('picks the avatar colour', async () => {
@@ -429,6 +708,84 @@ describe('Profile page', () => {
     expect(button).toHaveAttribute('aria-disabled', 'true');
     await fireEvent.click(button);
     expect(ui.pageDialog).toBeNull();
+  });
+
+  it('loads by itself once the connection is back, as after a click on "Try again"', async () => {
+    network.simulate(true);
+    onTestFinished(() => network.simulate(false));
+    const { reply, answer } = held();
+    const view = show(ME, { 'GET auth/sessions': [reply] });
+    const again = await view.findByRole('button', { name: 'Try again' });
+    network.simulate(false);
+    await vi.waitFor(() => expect(again).toHaveTextContent('Loading …'));
+    answer({ sessions: [{}] });
+    await loaded(view);
+    expect(stat(view, 'Devices')).toBe('Devices: 1 signed in – open in Security');
+    // Nobody had the focus in the card: it goes nowhere.
+    await tick();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('asks for what is not available once the connection is back, and leaves what is typed and the focus', async () => {
+    const view = show(ME, {
+      // A new address was asked for in another tab meanwhile.
+      'GET auth/me': [{ body: { ...ME, email_change: OPEN } }],
+      'GET auth/totp/devices': [{ status: 500, body: {} }, { body: { devices: APPS, recovery: { unused: 9 } } }],
+      'GET auth/sessions': [{ status: 500, body: {} }, { body: { sessions: [{}] } }],
+      'GET apps': [{ status: 500, body: {} }, { body: { apps: [homeApp()] } }],
+      'GET auth/me/export': [copyIs(null), copyIs(null), copyIs(null)],
+    });
+    await fireEvent.click(await loaded(view));
+    for (const label of ['Multi-factor', 'Recovery codes', 'Devices'])
+      expect(stat(view, label)).toContain(`${label}: Not available`);
+    await input(view, 'Display name', 'Alex R');
+    await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+    await input(view, 'New email address', 'new@exam');
+    const field = view.getByLabelText('New email address');
+    field.focus();
+    outage();
+    await vi.waitFor(() => expect(stat(view, 'Devices')).toBe('Devices: 1 signed in – open in Security'));
+    expect(stat(view, 'Multi-factor')).toBe('Multi-factor: On · 1 app – open in Security');
+    expect(stat(view, 'Recovery codes')).toBe('Recovery codes: 9 of 10 left – open in Security');
+    expect(view.getByLabelText('Display name')).toHaveValue('Alex R');
+    expect(view.getByLabelText('New email address')).toBe(field);
+    expect(field).toHaveValue('new@exam');
+    expect(field).toHaveFocus();
+    // The apps too, which had not come either.
+    expect(await view.findByText('Mail')).toBeInTheDocument();
+    const asked = view.calls.length;
+    // The address asked for elsewhere shows once the form for another one is closed.
+    await cancelNewAddress(view);
+    // With everything there only the copy of the data is asked about.
+    outage();
+    await wait(0);
+    expect(view.calls.slice(asked).map((c) => c.path)).toEqual(['auth/me/export']);
+  });
+
+  it('follows a name, a photo and a colour changed in another tab, and leaves what is typed', async () => {
+    const photo = '/api/v1/users/01JUSER/avatar?v=2';
+    const now = [
+      { display_name: 'Alex Rivera', avatar: { photo: null, color: 'sky' } },
+      { display_name: 'Alex Rivera', avatar: { photo, color: 'sky' } },
+    ];
+    const view = show(ME, { 'GET auth/me': now.map((change) => ({ body: { ...ME, ...change } })) });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('button', { name: 'Change email address' }));
+    await input(view, 'New email address', 'two@exam');
+    /** Every tab reads its session again then (`#lib/state/account.ts`). */
+    const announced = ({ display_name: name, avatar }: (typeof now)[number]) =>
+      (session.user = { ...session.user!, name, avatar });
+    announced(now[0]!);
+    await vi.waitFor(() => expect(view.getByRole('radio', { name: 'Sky' })).toHaveAttribute('aria-checked', 'true'));
+    expect(view.getAllByText('Alex Rivera').length).toBeGreaterThan(0);
+    announced(now[1]!);
+    expect(await view.findByRole('button', { name: 'Change photo' })).toBeInTheDocument();
+    expect(view.getByLabelText('New email address')).toHaveValue('two@exam');
+    // The same again: nothing to read.
+    announced(now[1]!);
+    await wait(0);
+    expect(view.calls.filter((c) => c.path === 'auth/me')).toHaveLength(3);
+    expect(ui.toast).toBeNull();
   });
 
   it('shows the profile of another account signed in by another tab', async () => {
@@ -660,6 +1017,32 @@ describe('"Your data" on the profile page', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     document.dispatchEvent(new Event('visibilitychange'));
     expect(reads(view)).toBe(2);
+  });
+
+  it('asks again on the return to the tab in every state, and leaves what is there when that fails', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const change = (state: 'visible' | 'hidden') => {
+      seen.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const failed = { status: 500, body: { error: 'internal' } };
+    const view = await showCopy(READY, { 'GET auth/me/export': [failed, copyIs(null), copyIs(PREPARING)] });
+    change('hidden');
+    expect(reads(view)).toBe(1);
+    change('visible');
+    await settle();
+    expect(reads(view)).toBe(2);
+    expect(buttons(view)).toEqual(['Delete copy', 'Download']);
+    expect(view.queryByRole('alert')).toBeNull();
+    // Expired or deleted elsewhere, then requested elsewhere: neither says anything but on the card.
+    change('visible');
+    await vi.waitFor(() => expect(buttons(view)).toEqual(['Request a copy']));
+    change('visible');
+    await vi.waitFor(() => expect(buttons(view)).toEqual(['Cancel']));
+    expect(ui.toast).toBeNull();
+    view.unmount();
+    change('visible');
+    expect(reads(view)).toBe(4);
   });
 
   it('reads the state again once the connection is back, whatever it was', async () => {
