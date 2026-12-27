@@ -129,10 +129,14 @@ export default ({ mock, pending, SESSION, NO_MAIL }) => {
         .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
         .map((el) => (el === main ? 'the page is too wide' : `"${el.textContent.trim()}" is cut off`));
       const range = document.createRange();
+      // By letter, each by its last box: where a word goes on after a soft hyphen, the first one is the hyphen's.
       const lines = (node, word) => {
-        range.setStart(node, word.index);
-        range.setEnd(node, word.index + word[0].length);
-        return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size;
+        const tops = Array.from(word[0], (_, i) => {
+          range.setStart(node, word.index + i);
+          range.setEnd(node, word.index + i + 1);
+          return [...range.getClientRects()].slice(-1).map((box) => Math.round(box.top));
+        });
+        return new Set(tops.flat()).size;
       };
       const broken = [...main.querySelectorAll('.row .lbl, .row .desc')]
         .flatMap(texts)
@@ -304,6 +308,11 @@ export default ({ mock, pending, SESSION, NO_MAIL }) => {
       act: async (page) => {
         await shows('banner', say(en.nt_off_text, { addr: SESSION.user.email }))(page);
         await table('hub')(page);
+        // The bell's name is as strong as the others; on the desktop axe leaves the text in these cards undecided.
+        const looks = await card(page, 'hub')
+          .locator('.mxcol')
+          .evaluateAll((names) => names.map((el) => getComputedStyle(el)).map(({ color, opacity }) => color + opacity));
+        if (new Set(looks).size !== 1) throw new Error('notifications.mjs: the name over a column is paler');
       },
     }),
     at('bell off, push elsewhere', {
