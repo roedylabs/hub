@@ -8,7 +8,9 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MODES } from '@roedy/tokens';
+import { COLORS } from '#lib/brand.ts';
 import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
+import { applyAccent } from '@roedy/ui';
 import { contrast, hex, violations } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
@@ -17,7 +19,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
 afterEach(() => {
   delete document.documentElement.dataset.mode;
-  delete document.documentElement.dataset.accent;
+  applyAccent(document.documentElement, null);
   resetSignedIn();
 });
 
@@ -43,7 +45,7 @@ describe('Appearance page accessibility', () => {
           setPhone(mobile);
           document.documentElement.dataset.mode = mode;
           // The colour of Account, as the layout sets it.
-          document.documentElement.dataset.accent = 'orchid';
+          applyAccent(document.documentElement, COLORS.account);
           prefs.set({ ...state.values });
           renderSignedIn(Page, { role: 'user' });
           expect(await violations(document.body)).toEqual([]);

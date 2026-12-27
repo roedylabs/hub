@@ -9,7 +9,7 @@ import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { api, network, ui } from '@roedy/ui';
+import { api, applyAccent, network, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
@@ -33,6 +33,18 @@ const CONFIG: PublicConfig = { setup_required: false };
 const SESSION = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example' });
 
 const content = createRawSnippet(() => ({ render: () => '<p>Page content</p>' }));
+
+/** The colours of the hub's areas on `<html>`: Start's alone brings shares for two of the tones derived from it. */
+const HUB = { '--acc': '#f5a06e', '--accink': '#3a1b06' };
+const START = { '--acc': '#f2c46b', '--accink': '#3d2a00', '--deep-light': '48%', '--toastacc-dark': '43%' };
+const ACCOUNT = { '--acc': '#da98d9', '--accink': '#3d103e' };
+const ADMIN = { '--acc': '#b0a2f2', '--accink': '#21134d' };
+/** The custom properties in the `style` of `<html>`. */
+const accentOn = () => {
+  const { style } = document.documentElement;
+  const names = [...style].filter((name) => name.startsWith('--'));
+  return Object.fromEntries(names.map((name) => [name, style.getPropertyValue(name)]));
+};
 
 afterEach(() => {
   setPhone(false);
@@ -210,7 +222,7 @@ describe('root layout', () => {
     expect(await view.findByText('Page content')).toBeInTheDocument();
     await vi.waitFor(() => expect(document.documentElement.dataset.mode).toBe('dark'));
     // The stored accent of the account (`sage`) is not read: the home page is Start's honey.
-    expect(document.documentElement.dataset.accent).toBe('honey');
+    expect(accentOn()).toEqual(START);
     expect(document.documentElement.lang).toBe('en');
     // The notice bar and the bell ask for themselves.
     expect(calls.map((c) => c.path).filter((path) => path !== 'notices' && !path.startsWith('notifications'))).toEqual([
@@ -426,7 +438,7 @@ describe('root layout', () => {
     await vi.waitFor(() => expect(document.title).toBe('Page not found – Roedy Hub'));
     // Outside the areas: without their frame, in the hub's apricot, and nothing leads on to an area's address.
     expect(view.queryByRole('navigation')).toBeNull();
-    expect(document.documentElement.dataset.accent).toBe('apricot');
+    expect(accentOn()).toEqual(HUB);
     expect(nav.goto).not.toHaveBeenCalled();
     expect(nav.replace).not.toHaveBeenCalled();
   });
@@ -2963,35 +2975,34 @@ describe('frame of the hub’s own pages', () => {
 
 describe('accent of the area', () => {
   afterEach(() => {
-    delete document.documentElement.dataset.accent;
+    applyAccent(document.documentElement, null);
   });
 
   it.each([
-    ['/hub/start', true, 'honey'],
-    ['/hub/start/notifications', true, 'honey'],
-    ['/login', false, 'apricot'],
-    ['/login/reset', false, 'apricot'],
-    ['/invite/abc', false, 'apricot'],
-    ['/confirm-email', false, 'apricot'],
-    ['/hub/account/profile', true, 'orchid'],
-    ['/hub/account/appearance', true, 'orchid'],
-    ['/hub/admin/users', 'admin', 'lavender'],
+    ['/hub/start', true, START],
+    ['/hub/start/notifications', true, START],
+    ['/login', false, HUB],
+    ['/login/reset', false, HUB],
+    ['/invite/abc', false, HUB],
+    ['/confirm-email', false, HUB],
+    ['/hub/account/profile', true, ACCOUNT],
+    ['/hub/account/appearance', true, ACCOUNT],
+    ['/hub/admin/users', 'admin', ADMIN],
   ] as const)('gives %s its fixed colour, whatever the account stored', async (path, signedIn, accent) => {
     const { view } = renderAt(path, signedIn);
     // Set with the layout itself, before anything is loaded or painted.
-    expect(document.documentElement.dataset.accent).toBe(accent);
+    expect(accentOn()).toEqual(accent);
     expect(await view.findByText('Page content')).toBeInTheDocument();
     await prefs.settled();
     // The account's stored accent (`sage`) changes nothing.
-    expect(document.documentElement.dataset.accent).toBe(accent);
-    expect(document.documentElement.style.getPropertyValue('--acc')).toBe('');
+    expect(accentOn()).toEqual(accent);
   });
 
   it('is apricot on the setup', async () => {
     renderAt('/setup', false, { setup_required: true });
-    expect(document.documentElement.dataset.accent).toBe('apricot');
+    expect(accentOn()).toEqual(HUB);
     await vi.waitFor(() => expect(session.status).toBe('ready'));
-    expect(document.documentElement.dataset.accent).toBe('apricot');
+    expect(accentOn()).toEqual(HUB);
   });
 
   it('takes no accent from the copy of the settings in the browser, before the first paint or later', async () => {
@@ -3000,45 +3011,45 @@ describe('accent of the area', () => {
       localStorage.setItem('roedy.hub.prefs', JSON.stringify({ theme: 'dark', accent: stored }));
       prefs.reset();
       const { view } = renderAt('/login', false);
-      expect(document.documentElement.dataset.accent).toBe('apricot');
+      expect(accentOn()).toEqual(HUB);
       expect(await view.findByText('Page content')).toBeInTheDocument();
-      expect(document.documentElement.dataset).toMatchObject({ mode: 'dark', accent: 'apricot' });
-      expect(document.documentElement.style.getPropertyValue('--acc')).toBe('');
+      expect(document.documentElement.dataset.mode).toBe('dark');
+      expect(accentOn()).toEqual(HUB);
       expect(Object.hasOwn(prefs.values, 'accent')).toBe(false);
       view.unmount();
     }
   });
 
-  it('follows the address from area to area', async () => {
+  it('follows the address from area to area, and leaves nothing of the colour before: Start’s shares', async () => {
     const { view } = renderAt('/hub/start', 'admin');
     expect(await view.findByText('Page content')).toBeInTheDocument();
-    expect(document.documentElement.dataset.accent).toBe('honey');
+    expect(accentOn()).toEqual(START);
     page.url = new URL('http://localhost/hub/account/profile');
-    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('orchid'));
+    await vi.waitFor(() => expect(accentOn()).toEqual(ACCOUNT));
     page.url = new URL('http://localhost/hub/admin/users');
-    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('lavender'));
+    await vi.waitFor(() => expect(accentOn()).toEqual(ADMIN));
     page.url = new URL('http://localhost/hub/start');
-    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('honey'));
+    await vi.waitFor(() => expect(accentOn()).toEqual(START));
   });
 
   it('shows the pages in place of an area’s page in the hub’s apricot: "Access denied", an error, maintenance', async () => {
     const denied = renderAt('/hub/admin/users', true);
     expect(await denied.view.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
-    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('apricot'));
+    await vi.waitFor(() => expect(accentOn()).toEqual(HUB));
     denied.view.unmount();
 
     page.status = 404;
     page.error = { message: 'Not Found' };
     const missing = renderAt('/hub/account/nowhere', true);
     await vi.waitFor(() => expect(session.status).toBe('ready'));
-    expect(document.documentElement.dataset.accent).toBe('apricot');
+    expect(accentOn()).toEqual(HUB);
     missing.view.unmount();
     page.status = 200;
     page.error = null;
 
     const down = renderAt('/hub/account/profile', true, {}, { 'GET public/config': [{ status: 503, body: {} }] });
     await vi.waitFor(() => expect(session.status).toBe('error'));
-    await vi.waitFor(() => expect(document.documentElement.dataset.accent).toBe('apricot'));
+    await vi.waitFor(() => expect(accentOn()).toEqual(HUB));
     down.view.unmount();
   });
 });

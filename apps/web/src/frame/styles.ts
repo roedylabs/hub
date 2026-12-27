@@ -12,12 +12,12 @@
  * (`--_pop` …), so that the fallbacks never change the page's own.
  */
 import {
-  ACCENTS,
   DEFAULT_ACCENT,
   FONT_SANS,
   FONT_SERIF,
   KEYFRAMES,
   MODES,
+  PALETTE,
   derivedAccentVars,
   type ModeName,
 } from '@roedy/tokens';
@@ -74,7 +74,7 @@ const logoPlates = (): string =>
 export const CSS = `
 :host{display:inline-block;vertical-align:middle;line-height:normal}
 :host([hidden]){display:none}
-.root{${modeVars('light')}--_acc:var(--acc,${ACCENTS[DEFAULT_ACCENT].base});--_dur:var(--dur,220ms);--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
+.root{${modeVars('light')}--_acc:var(--acc,${PALETTE[DEFAULT_ACCENT][0]});--_dur:var(--dur,220ms);--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
 .root.dark{${modeVars('dark')}color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
 button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}

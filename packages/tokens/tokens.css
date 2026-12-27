@@ -4,10 +4,14 @@
  *
  * Controlled by attributes on <html>:
  *   data-mode       light | dark | system   (no attribute: dark)
- *   data-accent     apricot | sage | lavender | sky | rose | honey | teal | orchid   (none: apricot)
  *   data-density    compact | normal | comfortable   (none: normal)
  *   data-font-size  small | medium | large   (none: browser default)
  *   data-animations off   (also prefers-reduced-motion: reduce)
+ *
+ * The app sets its own colour on :root, in its style sheet or by script:
+ *   --acc, --accink   the fill and what stands on it   (none: apricot)
+ *   --accsoft-light, --accsoft-dark, --deep-light, --deep-dark, --toastacc-dark
+ *                     its shares in the tones below, where it needs others
  */
 
 :root {
@@ -65,10 +69,6 @@
   --rose-ink: #4a0f20;
   --honey: #f2c46b;
   --honey-ink: #3d2a00;
-  --teal: #64c9c6;
-  --teal-ink: #032e2e;
-  --orchid: #da98d9;
-  --orchid-ink: #3d103e;
 }
 
 :root,
@@ -107,9 +107,9 @@
   --sh-toast: 0 20px 40px -12px rgba(43,34,28,0.5);
   --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 60px var(--pop);
   --grab: color-mix(in oklab, var(--fg) 26%, transparent);
-  --accsoft: color-mix(in oklab, var(--acc) 22%, var(--surface));
-  --deep: color-mix(in oklab, var(--acc) 80%, #ffffff);
-  --toastacc: color-mix(in oklab, var(--acc) 45%, #2b1405);
+  --accsoft: color-mix(in oklab, var(--acc) var(--accsoft-dark, 22%), var(--surface));
+  --deep: color-mix(in oklab, var(--acc) var(--deep-dark, 80%), #ffffff);
+  --toastacc: color-mix(in oklab, var(--acc) var(--toastacc-dark, 45%), #2b1405);
   color-scheme: dark;
 }
 
@@ -148,8 +148,8 @@
   --sh-toast: 0 20px 40px -12px rgba(43,34,28,0.5);
   --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 60px var(--pop);
   --grab: color-mix(in oklab, var(--fg) 26%, transparent);
-  --accsoft: color-mix(in oklab, var(--acc) 26%, var(--surface));
-  --deep: color-mix(in oklab, var(--acc) 52%, #2b1405);
+  --accsoft: color-mix(in oklab, var(--acc) var(--accsoft-light, 26%), var(--surface));
+  --deep: color-mix(in oklab, var(--acc) var(--deep-light, 52%), #2b1405);
   --toastacc: var(--acc);
   color-scheme: light;
 }
@@ -190,69 +190,16 @@
     --sh-toast: 0 20px 40px -12px rgba(43,34,28,0.5);
     --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 60px var(--pop);
     --grab: color-mix(in oklab, var(--fg) 26%, transparent);
-    --accsoft: color-mix(in oklab, var(--acc) 26%, var(--surface));
-    --deep: color-mix(in oklab, var(--acc) 52%, #2b1405);
+    --accsoft: color-mix(in oklab, var(--acc) var(--accsoft-light, 26%), var(--surface));
+    --deep: color-mix(in oklab, var(--acc) var(--deep-light, 52%), #2b1405);
     --toastacc: var(--acc);
     color-scheme: light;
   }
 }
 
-:root,
-:root[data-accent='apricot'] {
+:where(:root) {
   --acc: #f5a06e;
   --accink: #3a1b06;
-}
-
-:root[data-accent='sage'] {
-  --acc: #94c48d;
-  --accink: #13300f;
-}
-
-:root[data-accent='lavender'] {
-  --acc: #b0a2f2;
-  --accink: #21134d;
-}
-
-:root[data-accent='sky'] {
-  --acc: #82bbec;
-  --accink: #0b2a47;
-}
-
-:root[data-accent='rose'] {
-  --acc: #f097ad;
-  --accink: #4a0f20;
-}
-
-:root[data-accent='honey'] {
-  --acc: #f2c46b;
-  --accink: #3d2a00;
-}
-
-:root[data-accent='teal'] {
-  --acc: #64c9c6;
-  --accink: #032e2e;
-}
-
-:root[data-accent='orchid'] {
-  --acc: #da98d9;
-  --accink: #3d103e;
-}
-
-:root[data-accent='honey'] {
-  --deep: color-mix(in oklab, var(--acc) 80%, #ffffff);
-  --toastacc: color-mix(in oklab, var(--acc) 43%, #2b1405);
-}
-
-:root[data-mode='light'][data-accent='honey'] {
-  --deep: color-mix(in oklab, var(--acc) 48%, #2b1405);
-  --toastacc: var(--acc);
-}
-
-@media (prefers-color-scheme: light) {
-  :root[data-mode='system'][data-accent='honey'] {
-    --deep: color-mix(in oklab, var(--acc) 48%, #2b1405);
-    --toastacc: var(--acc);
-  }
 }
 
 :root[data-density='compact'] {

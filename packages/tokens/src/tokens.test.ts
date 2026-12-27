@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
-  ACCENTS,
-  APP_COLORS,
+  accentText,
+  accentVars,
   COLS2,
   DEFAULT_ACCENT,
   DEFAULT_MODE,
@@ -23,6 +23,7 @@ import {
   SHEET_VARS,
   SIZES,
   SMALL_PHONE,
+  type Accent,
 } from './index.ts';
 
 /** The custom properties that the hub's web app and `@roedy/ui` read with `var(…)`, by the pattern of their names. */
@@ -42,49 +43,24 @@ function usedVars(names: string): Set<string> {
   return used;
 }
 
-describe('the colours of the apps', () => {
-  it('names the palette and the accents', () => {
-    expect(Object.keys(PALETTE)).toEqual(['apricot', 'sage', 'lavender', 'sky', 'rose', 'honey', 'teal', 'orchid']);
-    // Every colour of the palette is an accent, in its order.
-    expect(Object.keys(ACCENTS)).toEqual(Object.keys(PALETTE));
+/** A light colour of an app, with shares of its own in two of the tones derived from it. */
+const LIGHT: Accent = {
+  base: '#f2c46b',
+  ink: '#3d2a00',
+  shares: { light: { '--deep': 48 }, dark: { '--toastacc': 43 } },
+};
+
+describe('the palette', () => {
+  it('names the colours a person picks from, and no app’s', () => {
+    expect(Object.keys(PALETTE)).toEqual(['apricot', 'sage', 'lavender', 'sky', 'rose', 'honey']);
     expect(PALETTE.honey).toEqual(['#f2c46b', '#3d2a00']);
-    expect(PALETTE.teal).toEqual(['#64c9c6', '#032e2e']);
-    expect(PALETTE.orchid).toEqual(['#da98d9', '#3d103e']);
   });
 
-  it('takes every accent from the palette: its fill and the ink on it', () => {
-    for (const [name, { base, ink }] of Object.entries(ACCENTS)) {
-      expect([base, ink], name).toEqual(PALETTE[name as keyof typeof ACCENTS]);
-    }
-  });
-
-  it('gives every app its own colour, an accent', () => {
-    expect(APP_COLORS).toEqual({
-      hub: 'apricot',
-      start: 'honey',
-      account: 'orchid',
-      admin: 'lavender',
-      mail: 'teal',
-      calendar: 'sage',
-      contacts: 'sky',
-    });
-    expect(new Set(Object.values(APP_COLORS)).size).toBe(Object.keys(APP_COLORS).length);
-    for (const [app, colour] of Object.entries(APP_COLORS)) expect(ACCENTS, app).toHaveProperty([colour]);
-    // The hub's colour is the one without an attribute on <html>.
-    expect(APP_COLORS.hub).toBe(DEFAULT_ACCENT);
-  });
-
-  it('writes every colour of the palette and a selector per accent into tokens.css', () => {
+  it('writes every colour into tokens.css, with the ink on it', () => {
     const css = renderTokensCss();
     for (const [name, [fill, ink]] of Object.entries(PALETTE)) {
       expect(css).toContain(`  --${name}: ${fill};\n  --${name}-ink: ${ink};`);
     }
-    for (const [name, { base, ink }] of Object.entries(ACCENTS)) {
-      expect(css).toContain(`:root[data-accent='${name}'] {\n  --acc: ${base};\n  --accink: ${ink};\n}`);
-    }
-    expect(css).toContain(
-      ' *   data-accent     apricot | sage | lavender | sky | rose | honey | teal | orchid   (none: apricot)',
-    );
   });
 });
 
@@ -112,9 +88,14 @@ describe('tokens.css', () => {
   it('applies the defaults without an attribute on <html>', () => {
     const css = renderTokensCss();
     expect(css).toContain(`:root,\n:root[data-mode='${DEFAULT_MODE}'] {\n  --cnv: ${MODES[DEFAULT_MODE]['--cnv']};`);
-    expect(css).toContain(
-      `:root,\n:root[data-accent='${DEFAULT_ACCENT}'] {\n  --acc: ${ACCENTS[DEFAULT_ACCENT].base};`,
-    );
+  });
+
+  it('sets apricot as the accent once, in a rule without weight: every `:root` of an app wins', () => {
+    const [fill, ink] = PALETTE[DEFAULT_ACCENT];
+    expect([DEFAULT_ACCENT, fill, ink]).toEqual(['apricot', '#f5a06e', '#3a1b06']);
+    const css = renderTokensCss();
+    expect(css).toContain(`\n:where(:root) {\n  --acc: ${fill};\n  --accink: ${ink};\n}\n`);
+    for (const name of ['--acc', '--accink']) expect(css.split(`${name}: `), name).toHaveLength(2);
   });
 
   it('switches via prefers-color-scheme in system mode', () => {
@@ -130,39 +111,78 @@ describe('derived accent colours', () => {
     expect(derivedAccentVars('dark')['--deep']).toBe('color-mix(in oklab, var(--acc) 80%, #ffffff)');
   });
 
-  it('mixes less of Honey, the lightest accent: 48 % into its light --deep, 43 % into its dark --toastacc', () => {
+  it('takes the shares an app has of its own, the others stay', () => {
     const deep = 'color-mix(in oklab, var(--acc) 48%, #2b1405)';
     const toastacc = 'color-mix(in oklab, var(--acc) 43%, #2b1405)';
-    expect(derivedAccentVars('light', 'honey')).toEqual({ ...derivedAccentVars('light'), '--deep': deep });
-    expect(derivedAccentVars('dark', 'honey')).toEqual({ ...derivedAccentVars('dark'), '--toastacc': toastacc });
-    // No other accent has shares of its own.
-    for (const mode of ['light', 'dark'] as const) {
-      for (const accent of Object.keys(ACCENTS) as (keyof typeof ACCENTS)[]) {
-        if (accent !== 'honey') expect(derivedAccentVars(mode, accent), accent).toEqual(derivedAccentVars(mode));
-      }
-    }
+    expect(derivedAccentVars('light', LIGHT.shares)).toEqual({ ...derivedAccentVars('light'), '--deep': deep });
+    expect(derivedAccentVars('dark', LIGHT.shares)).toEqual({ ...derivedAccentVars('dark'), '--toastacc': toastacc });
+    expect(accentText('light', LIGHT.shares)['--deep']).toEqual({ share: 48, toward: '#2b1405' });
+    expect(derivedAccentVars('light', { light: { '--accsoft': 24 } })['--accsoft']).toBe(
+      'color-mix(in oklab, var(--acc) 24%, var(--surface))',
+    );
   });
 
-  it('sets Honey’s own tones over the modes’: dark without an attribute, light chosen and by the system', () => {
-    const text = (mode: 'light' | 'dark', indent: string) =>
-      (['--deep', '--toastacc'] as const)
-        .map((name) => `\n${indent}${name}: ${derivedAccentVars(mode, 'honey')[name]};`)
-        .join('');
-    const css = renderTokensCss();
-    const at = [
-      `\n:root[data-mode='light'] {\n`,
-      `\n:root[data-accent='honey'] {${text('dark', '  ')}\n}`,
-      `\n:root[data-mode='light'][data-accent='honey'] {${text('light', '  ')}\n}`,
-      `\n@media (prefers-color-scheme: light) {\n  :root[data-mode='system'][data-accent='honey'] {${text('light', '    ')}\n  }\n}`,
-    ].map((rule) => css.indexOf(rule));
-    expect(at).not.toContain(-1);
-    // After the modes' rules, which weigh as much as the first of them, and the light ones after that one.
-    expect(at).toEqual([...at].sort((a, b) => a - b));
+  it('keeps the light --toastacc the accent itself, whatever its share', () => {
+    const shares = { light: { '--toastacc': 43 } };
+    expect(accentText('light', shares)['--toastacc']).toBeNull();
+    expect(derivedAccentVars('light', shares)).toEqual(derivedAccentVars('light'));
+    expect(accentVars({ ...LIGHT, shares })).toEqual(accentVars({ base: LIGHT.base, ink: LIGHT.ink }));
   });
 
   it('tints --accsoft with 26 % accent in light and 22 % in dark', () => {
     expect(derivedAccentVars('light')['--accsoft']).toBe('color-mix(in oklab, var(--acc) 26%, var(--surface))');
     expect(derivedAccentVars('dark')['--accsoft']).toBe('color-mix(in oklab, var(--acc) 22%, var(--surface))');
+  });
+});
+
+describe('an app’s colour on <html>', () => {
+  it('is --acc and --accink, and a variable for every share of its own', () => {
+    expect(accentVars(LIGHT)).toEqual({
+      '--acc': '#f2c46b',
+      '--accink': '#3d2a00',
+      '--accsoft-light': null,
+      '--accsoft-dark': null,
+      '--deep-light': '48%',
+      '--deep-dark': null,
+      '--toastacc-dark': '43%',
+    });
+  });
+
+  it('takes all of them away without a colour, and names the same ones for every colour: none is left behind', () => {
+    const none = accentVars(null);
+    expect(new Set(Object.values(none))).toEqual(new Set([null]));
+    expect(Object.keys(none)).toEqual(Object.keys(accentVars(LIGHT)));
+    expect(Object.keys(none)).toEqual(Object.keys(accentVars({ base: '#64c9c6', ink: '#032e2e' })));
+  });
+
+  it('gives the tones of tokens.css the shares that `derivedAccentVars()` has as numbers', () => {
+    const css = renderTokensCss();
+    const [light, dark] = [/\n:root\[data-mode='light'\] \{([^}]*)\}/, /\n:root\[data-mode='dark'\] \{([^}]*)\}/].map(
+      (rule) => rule.exec(css)![1]!,
+    );
+    const read = new Set<string>();
+    for (const [mode, body] of [
+      ['light', light!],
+      ['dark', dark!],
+    ] as const) {
+      for (const accent of [null, LIGHT]) {
+        const vars = accentVars(accent);
+        for (const [tone, value] of Object.entries(derivedAccentVars(mode, accent?.shares))) {
+          const written = new RegExp(`\\n {2}${tone}: ([^;]*);`).exec(body)![1]!;
+          const computed = written.replace(
+            /var\((--\w+-(?:light|dark)), (\d+%)\)/,
+            (_, name: string, usual: string) => {
+              read.add(name);
+              return vars[name] ?? usual;
+            },
+          );
+          expect(computed, `${mode} ${tone}`).toBe(value);
+        }
+      }
+    }
+    // Each variable that a colour sets is one the style sheet reads, and the other way round.
+    expect([...read].sort()).toEqual(Object.keys(accentVars(null)).slice(2).sort());
+    expect(new Set(css.match(/var\(--\w+-(?:light|dark),/g))).toHaveLength(read.size);
   });
 });
 
@@ -310,7 +330,7 @@ describe('success text', () => {
 
   it('defines --okfg per mode: a dark green in light, sage in dark (4.5:1 on the surfaces)', () => {
     expect(MODES.light['--okfg']).toBe('#3a7a41');
-    expect(MODES.dark['--okfg']).toBe(ACCENTS.sage.base);
+    expect(MODES.dark['--okfg']).toBe(PALETTE.sage[0]);
   });
 });
 

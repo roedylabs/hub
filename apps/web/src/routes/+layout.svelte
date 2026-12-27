@@ -91,6 +91,7 @@
     type AccountMenuValues,
     applyDisplay,
     api,
+    applyAccent,
     applyTheme,
     AppsMenu,
     confirmValues,
@@ -379,7 +380,7 @@
     areaAccent(path, !!gatewayError || !!page.error || session.status === 'error' || maintenancePage || forbidden),
   );
   // Already now, before the first paint: the effect that applies the theme runs only once the layout is mounted.
-  document.documentElement.dataset.accent = untrack(() => accent);
+  untrack(() => applyAccent(document.documentElement, accent));
   /** The administration's badge next to "Updates": loaded on entering the administration. */
   const inAdmin = $derived(shell && section === 'admin' && session.isAdmin);
   $effect(() => {

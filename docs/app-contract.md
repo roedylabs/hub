@@ -696,8 +696,7 @@ hub writes in (as in the identity); `prefs` are the user's shared settings
 for signed-in users of the hub, cached for good – a new picture gets a new
 address) or `null`, then the initials on `color` – one of `apricot`, `sage`,
 `lavender`, `sky`, `rose`, `honey`, or `null` while the user has picked none:
-then apricot, the hub's colour, in every app, so that a person looks the same
-everywhere.
+then apricot, in every app, so that a person looks the same everywhere.
 `hub.version` is the hub's version (SemVer). The hub's name is always
 "Roedy Hub" and not part of the response: an app that names the hub writes it
 itself.
@@ -872,8 +871,12 @@ Users set how every Roedy app looks and behaves once, under Account in the
 hub: appearance, language and region, and general behaviour. An app applies
 them and offers no settings of its own for these; its own settings (Mail's
 list design, say) stay in the app. Colour is not among them: every app has
-its own, the same for everyone (`APP_COLORS` of `@roedy/tokens`). `prefs` of
-`GET /api/v1/session`:
+one of its own, the same for everyone, and sets it itself – `--acc` and, for
+what stands on it, `--accink`. Both belong on `:root`, where the design tokens
+mix the accent's other tones: with a colour set on `body`, say, these would
+stay in the default one. The hub's frame follows the app's colour
+([§ 5.5](#55-the-hubs-frame)). The hub neither knows nor needs it: a new app
+in a new colour changes nothing here. `prefs` of `GET /api/v1/session`:
 
 | Field | Values | Meaning |
 |---|---|---|
