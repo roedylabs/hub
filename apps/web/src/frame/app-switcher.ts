@@ -502,18 +502,22 @@ export class RoedyAppSwitcher extends HTMLElement {
     item.href = href;
     this.#asItem(item, key, label);
     if (current) item.setAttribute('aria-current', 'page');
-    // The sheet covers the page: it goes with an entry that is followed, since an app may open its own without a load.
-    item.addEventListener('click', (event) => {
-      if (!this.#layer.sheet || !plainClick(event)) return;
-      if (current) this.#layer.glideOut();
-      else this.#layer.dismiss();
-    });
+    this.#closeWith(item, current);
     tile.setAttribute('aria-hidden', 'true');
     const name = doc.createElement('span');
     name.className = 'name';
     name.textContent = label;
     item.append(tile, name);
     return item;
+  }
+
+  /** The sheet covers the page: it goes with a link that is followed, since an app may open its own without a load. */
+  #closeWith(link: HTMLAnchorElement, current = false) {
+    link.addEventListener('click', (event) => {
+      if (!this.#layer.sheet || !plainClick(event)) return;
+      if (current) this.#layer.glideOut();
+      else this.#layer.dismiss();
+    });
   }
 
   /** An item of the apps: an app shown as itself, or one of its entries; offline (the app's status) it is pale. */
@@ -569,7 +573,10 @@ export class RoedyAppSwitcher extends HTMLElement {
   #row(key: string, label: string, glyph: IconName, href: string | null): HTMLElement {
     const doc = this.ownerDocument;
     const row = href === null ? doc.createElement('button') : doc.createElement('a');
-    if (row instanceof HTMLAnchorElement && href !== null) row.href = href;
+    if (row instanceof HTMLAnchorElement && href !== null) {
+      row.href = href;
+      this.#closeWith(row);
+    }
     if (row instanceof HTMLButtonElement) {
       row.type = 'button';
       row.addEventListener('click', () => {

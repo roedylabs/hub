@@ -133,7 +133,7 @@ export class RoedyAccountMenu extends HTMLElement {
       if (this.open) this.close();
       else this.show();
     });
-    for (const link of [this.#manage, this.#admin.row]) {
+    for (const link of [this.#manage, this.#admin.row, this.#signIn.row]) {
       link.addEventListener('click', (event) => {
         if (plainClick(event)) this.#layer.dismiss();
       });

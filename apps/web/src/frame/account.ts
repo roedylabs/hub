@@ -16,8 +16,8 @@ export const SETTINGS_URL = '/api/v1/settings';
 export const LOGOUT_URL = '/api/v1/auth/logout';
 
 /**
- * The channel on which the hub's tabs tell each other of a sign-in, a sign-out and saved settings (its `TAB_CHANNEL`).
- * A message is the id of the account that is signed in now, or `null`.
+ * The channel on which the hub's tabs tell each other of a sign-in, a sign-out, saved settings and a changed profile
+ * (its `TAB_CHANNEL`). A message is the id of the account that is signed in now, or `null`.
  */
 export const TAB_CHANNEL = 'roedy.hub.session';
 
@@ -274,8 +274,7 @@ export class AccountState {
         this.#version ??= await this.#fetchVersion();
         if (this.#version === null) return false;
         const body = JSON.stringify({ version: this.#version, settings });
-        const response = await request(SETTINGS_URL, { method: 'PUT', body, keepalive: true });
-        if (response.status === 401) this.#end();
+        const response = await this.#settings({ method: 'PUT', body, keepalive: true });
         if (!response.ok && response.status !== 409) return false;
         this.#version = versionOf(await response.json());
         if (response.ok) return true;
@@ -287,9 +286,21 @@ export class AccountState {
   }
 
   async #fetchVersion(): Promise<number | null> {
-    const response = await request(SETTINGS_URL);
-    if (response.status === 401) this.#end();
+    const response = await this.#settings();
     return response.ok ? versionOf(await response.json()) : null;
+  }
+
+  /**
+   * A request about the settings. If it finds nobody signed in, who is signed in is read again: an answer on its way may
+   * be from before that, and this one from before a new sign-in.
+   */
+  async #settings(init?: RequestInit): Promise<Response> {
+    const response = await request(SETTINGS_URL, init);
+    if (response.status === 401) {
+      this.#end();
+      this.#read();
+    }
+    return response;
   }
 
   /**

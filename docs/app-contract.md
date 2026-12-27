@@ -586,8 +586,8 @@ be reached, a retry; both with Start, the link to the home page.
   and End go to the ends, a letter to the
   next item starting with it, Escape closes it and puts focus back on the
   button, Tab or a click outside closes it. The sheet is a dialog with the
-  entries as links: it takes the focus, Tab goes from link to link, and an
-  entry that is followed closes it.
+  entries as links: it takes the focus, Tab goes from link to link, and a link
+  that is followed closes it.
 
 #### Account menu: `<roedy-account-menu>`
 

@@ -763,6 +763,10 @@ describe('<roedy-app-switcher>', () => {
 
     const sheet = (element: RoedyAppSwitcher) => shadow(element).querySelector<HTMLElement>('.pop')!;
     const links = (element: RoedyAppSwitcher) => [...sheet(element).querySelectorAll('a')];
+    const follow = (element: RoedyAppSwitcher, name: string, init: MouseEventInit = {}) =>
+      links(element)
+        .find((link) => link.textContent === name)!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, ...init }));
 
     it('is a sheet: a dialog named by its title, with the entries as links and the focus on it', async () => {
       mockHub({ apps: { status: 200, body: APPS }, session: { status: 200, body: SESSION } });
@@ -797,18 +801,28 @@ describe('<roedy-app-switcher>', () => {
       document.body.append(tab);
       // jsdom cannot navigate.
       element.addEventListener('click', (event) => event.preventDefault());
-      const follow = (name: string, init: MouseEventInit = {}) =>
-        links(element)
-          .find((link) => link.textContent === name)!
-          .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, ...init }));
       element.show(tab);
-      follow('Contacts', { ctrlKey: true });
+      follow(element, 'Contacts', { ctrlKey: true });
       expect(element.open).toBe(true);
       for (const name of ['Contacts', 'Mail']) {
         element.show(tab);
-        follow(name);
+        follow(element, name);
         expect(element.open).toBe(false);
         expect(document.activeElement).toBe(tab);
+      }
+    });
+
+    it.each([401, 500])('closes with the links it has without the apps, too (%i)', async (status) => {
+      mockHub({ apps: { status } });
+      const element = await mount();
+      element.addEventListener('click', (event) => event.preventDefault());
+      for (const name of status === 401 ? ['Sign in', 'Start'] : ['Start']) {
+        element.show();
+        follow(element, name, { ctrlKey: true });
+        expect(element.open).toBe(true);
+        follow(element, name);
+        expect(element.open).toBe(false);
+        expect(focused(element)).toBe(toggle(element));
       }
     });
 

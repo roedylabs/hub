@@ -1068,6 +1068,43 @@ describe('<roedy-account-menu>', () => {
       // The menu says it all: a message besides would lie over "Sign in" on the phone.
       expect(said(element)).toBe('');
     });
+
+    it.each(['GET', 'PUT'])('brings nobody back with an answer from before the session ended (%s)', async (method) => {
+      const hub = mockHub();
+      const element = await mount();
+      element.show();
+      // Only the first choice asks for the version of the settings.
+      if (method === 'PUT') radio(element, 'Dark').click();
+      await settle();
+      const { user } = hub;
+      const slow = Promise.withResolvers<Answer>();
+      hub.next[`GET ${SESSION_URL}`] = [slow.promise];
+      void element.refresh();
+      hub.user = null;
+      radio(element, method === 'PUT' ? 'Light' : 'Dark').click();
+      await settle();
+      expect(hub.asked().at(-1)).toBe(`${method} ${SETTINGS_URL}`);
+      slow.resolve({ status: 200, body: { user, prefs: hub.prefs(), hub: {} } });
+      await settle();
+      expect(one(element, '.msg')).toHaveTextContent(t.signedOut);
+    });
+
+    it('shows who has signed in meanwhile, even if it hears last that the old session ended', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      element.show();
+      const late = Promise.withResolvers<Answer>();
+      hub.next[`GET ${SETTINGS_URL}`] = [late.promise];
+      radio(element, 'Dark').click();
+      hub.user = { ...hub.user, id: '02K', name: 'Robin Example' };
+      new Channel(TAB_CHANNEL).postMessage('02K');
+      await settle();
+      expect(one(element, '.name')).toHaveTextContent('Robin Example');
+      late.resolve({ status: 401 });
+      await settle();
+      expect(one(element, '.name')).toHaveTextContent('Robin Example');
+      expect(marked(element)).toEqual(['Light', 'EN English']);
+    });
   });
 
   it('reads the account again when the menu opens and it is no longer new', async () => {
@@ -1086,11 +1123,13 @@ describe('<roedy-account-menu>', () => {
   });
 
   it('closes with a link that is followed, not with one opened beside', async () => {
-    mockHub();
+    const hub = mockHub();
     const element = await mount();
     // jsdom cannot navigate.
     element.addEventListener('click', (event) => event.preventDefault());
-    for (const name of ['Manage account', 'Administration']) {
+    for (const name of ['Manage account', 'Administration', 'Sign in']) {
+      if (name === 'Sign in') hub.user = null;
+      await element.refresh();
       element.show();
       const click = (init: MouseEventInit = {}) =>
         control(element, name)!.dispatchEvent(
