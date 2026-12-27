@@ -6,6 +6,7 @@ import { violations } from '@roedy/ui/testing';
 import { trimSharedPrefs } from '#lib/shared-prefs.ts';
 import { TAB_CHANNEL as HUB_CHANNEL } from '#lib/state/session.svelte.ts';
 import { LOGOUT_URL, parseAccount, SETTINGS_URL, TAB_CHANNEL } from './account.ts';
+import { BACKOFF_MS } from './live.ts';
 import { RoedyAccountMenu, TAG, TOAST_MS } from './account-menu.ts';
 import { ACCOUNT_CSS } from './account-styles.ts';
 import { SESSION_URL, STALE_MS } from './base.ts';
@@ -528,6 +529,52 @@ describe('<roedy-account-menu>', () => {
       expect(Channel.posted).toHaveLength(1);
     });
 
+    it('counts as lost only when no later choice of the same setting is stored', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      const put = `PUT ${SETTINGS_URL}`;
+      hub.next[put] = [{ status: 500 }];
+      for (const name of ['Dark', 'Light', 'Dark']) radio(element, name).click();
+      await settle();
+      expect(hub.asked(put)).toHaveLength(2);
+      expect(hub.settings.mode).toBe('dark');
+      expect(said(element)).toBe('');
+      // Another setting does not make up for it.
+      hub.next[put] = [{ status: 500 }];
+      for (const name of ['Light', GERMAN]) radio(element, name).click();
+      await settle();
+      expect(hub.settings).toMatchObject({ mode: 'dark', lang: 'de' });
+      expect(marked(element)).toEqual(['Dark', GERMAN]);
+      expect(said(element)).toBe(t.notSaved);
+    });
+
+    it.each([
+      ['whose version is not known yet', 'GET', { status: 200, body: { version: 7, settings: {} } }],
+      ['that met a conflict', 'PUT', { status: 409, body: { error: 'version_conflict', version: 7, settings: {} } }],
+      ['that was stored, with another behind it', 'PUT', { status: 200, body: { version: 8, settings: {} } }],
+    ])('%s goes no further when someone else signs in', async (_, method, answer) => {
+      const hub = mockHub();
+      const element = await mount();
+      const late = Promise.withResolvers<Answer>();
+      hub.next[`${method} ${SETTINGS_URL}`] = [late.promise];
+      radio(element, 'Dark').click();
+      await settle();
+      radio(element, GERMAN).click();
+      hub.user = { ...hub.user, id: '02K', name: 'Robin Example' };
+      new Channel(HUB_CHANNEL).postMessage('02K');
+      await settle();
+      expect(element.shadowRoot!.querySelector('.name')).toHaveTextContent('Robin Example');
+      expect(marked(element)).toEqual(['Light', 'EN English']);
+      const sent = hub.asked(`PUT ${SETTINGS_URL}`);
+      late.resolve(answer);
+      await settle();
+      expect(hub.asked(`PUT ${SETTINGS_URL}`)).toEqual(sent);
+      expect(hub.settings).toMatchObject({ mode: 'light', lang: 'en' });
+      expect(marked(element)).toEqual(['Light', 'EN English']);
+      // Nor is it for them to hear that it is lost.
+      expect(said(element)).toBe('');
+    });
+
     it('does not fall back to an answer from before it', async () => {
       const hub = mockHub();
       const element = await mount();
@@ -566,6 +613,31 @@ describe('<roedy-account-menu>', () => {
       dispatchEvent(new Event('online'));
       await element.refresh();
       expect(changed).toHaveBeenCalledOnce();
+    });
+
+    it('is told after a pause when the settings cannot be read right after it, and then there is quiet', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      const changed = vi.fn();
+      element.addEventListener('change', changed);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const read = `GET ${SESSION_URL}`;
+      hub.next[read] = [{ status: 502 }, { status: 502 }];
+      radio(element, 'Dark').click();
+      await vi.advanceTimersByTimeAsync(BACKOFF_MS[0] - 1);
+      expect(hub.asked(read)).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(BACKOFF_MS[1]);
+      expect(hub.asked(read)).toHaveLength(3);
+      expect(changed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(changed).toHaveBeenCalledOnce();
+      expect(copy()).toEqual(hub.prefs());
+      const { length } = hub.calls;
+      // Nobody waits to hear of anything: a read that fails is not tried again and again.
+      hub.next[read] = [{ status: 502 }];
+      void element.refresh();
+      await vi.advanceTimersByTimeAsync(BACKOFF_MS[3]);
+      expect(hub.calls).toHaveLength(length + 1);
     });
 
     it('is told to the page also when the menu is no longer in it', async () => {
@@ -866,6 +938,18 @@ describe('<roedy-account-menu>', () => {
       expect(left).toHaveBeenCalledWith('/login');
     });
 
+    it('does not depend on a choice before it that the hub does not take', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      element.show();
+      hub.next[`PUT ${SETTINGS_URL}`] = [{ status: 500 }];
+      radio(element, 'Dark').click();
+      control(element, 'Sign out')!.click();
+      await settle();
+      expect(hub.asked(`POST ${LOGOUT_URL}`)).toHaveLength(1);
+      expect(left).toHaveBeenCalledWith('/login');
+    });
+
     it('leaves nothing to an answer from before it', async () => {
       const hub = mockHub();
       localStorage.setItem(PREFS_KEY, JSON.stringify(hub.prefs()));
@@ -1100,6 +1184,8 @@ describe('<roedy-account-menu>', () => {
       new Channel(TAB_CHANNEL).postMessage('02K');
       await settle();
       expect(one(element, '.name')).toHaveTextContent('Robin Example');
+      // Nothing to ask the hub for, which may be out of reach.
+      hub.next[`GET ${SESSION_URL}`] = [{ status: 502 }];
       late.resolve({ status: 401 });
       await settle();
       expect(one(element, '.name')).toHaveTextContent('Robin Example');

@@ -10,6 +10,7 @@
 import { AVATAR_DEFAULT, PALETTE, type PaletteName } from '@roedy/tokens';
 import { initialsOf } from '#lib/initials.ts';
 import { localPath, request, SESSION_URL, STALE_MS } from './base.ts';
+import { BACKOFF_MS } from './live.ts';
 import { PREFS_KEY, setTimeFormat } from './time.ts';
 
 export const SETTINGS_URL = '/api/v1/settings';
@@ -98,8 +99,10 @@ export class AccountState {
   #loading: Promise<void> | null = null;
   /** Asked for while it is being read: it is read once more afterwards. */
   #again = false;
-  /** The last read failed: the next one waits for the connection, or for the page to be shown again. */
-  #missed = false;
+  /** So many reads in a row have failed: the next one waits for the connection, or for the page to be shown again. */
+  #missed = 0;
+  /** Unless everyone is still to hear of a choice: then it waits for this as well. */
+  #pause: ReturnType<typeof setTimeout> | undefined;
   /** What is chosen and not yet stored: on its way, and what waits behind it. */
   #sent: Choice = {};
   #next: Choice = {};
@@ -124,6 +127,11 @@ export class AccountState {
   get view(): View {
     if (!this.#account) return { kind: this.#kind };
     return { kind: 'ready', account: chosen(chosen(this.#account, this.#sent), this.#next) };
+  }
+
+  /** Who is signed in, as far as this menu knows: a choice is theirs alone. */
+  get #who(): string | null {
+    return this.#account?.id ?? null;
   }
 
   /** While the menu is in the page: reads the account, and again when another tab names one. Returns the end of it. */
@@ -184,8 +192,13 @@ export class AccountState {
       // From before the sign-out: there is nothing left to show or to tell.
       if (ended !== this.#ended) break;
       const account = parseAccount(body);
-      this.#missed = !account && status !== 401;
+      this.#missed = account || status === 401 ? 0 : this.#missed + 1;
       if (account) {
+        // What someone else chose before them is not theirs, nor is it for them to hear that it is lost.
+        if (account.id !== this.#who) {
+          this.#sent = {};
+          this.#next = {};
+        }
         this.#account = account;
         this.#loadedAt = Date.now();
       } else if (status === 401) this.#end();
@@ -194,6 +207,10 @@ export class AccountState {
       if (account && this.#told !== stored) {
         this.#told = stored;
         this.#tell(record(record(body).prefs));
+      }
+      clearTimeout(this.#pause);
+      if (this.#missed && this.#told !== stored) {
+        this.#pause = setTimeout(this.#read, BACKOFF_MS[Math.min(this.#missed, BACKOFF_MS.length) - 1]);
       }
     }
     this.#loading = null;
@@ -221,7 +238,7 @@ export class AccountState {
   /**
    * Stores a choice for the user, and tells everyone. The view shows it at once, and what applied before again if the
    * server does not take it or is out of reach: then the answer is `false`. One choice after the other: what is chosen
-   * while another is on its way follows it, and all of them are told together.
+   * while another is on its way follows it, and all of them are told together. For each setting the last choice counts.
    */
   choose(choice: Choice): Promise<boolean> {
     this.#next = { ...this.#next, ...choice };
@@ -230,7 +247,7 @@ export class AccountState {
   }
 
   async #save(): Promise<boolean> {
-    let all = true;
+    const lost = new Set<string>();
     const stored = this.#stored;
     while (this.#next.mode ?? this.#next.lang) {
       this.#sent = this.#next;
@@ -240,8 +257,11 @@ export class AccountState {
         this.#stored++;
         if (this.#account) this.#account = chosen(this.#account, this.#sent);
       }
+      for (const setting of Object.keys(this.#sent)) {
+        if (taken) lost.delete(setting);
+        else lost.add(setting);
+      }
       this.#sent = {};
-      all &&= taken;
       this.#changed();
     }
     this.#saving = null;
@@ -249,7 +269,7 @@ export class AccountState {
       this.#announce(this.#account.id);
       this.#read();
     }
-    return all;
+    return !lost.size;
   }
 
   /**
@@ -265,14 +285,15 @@ export class AccountState {
   }
 
   /**
-   * Sends a choice; where the settings are newer than their version here, on top of what they are now. The request
-   * outlives a navigation that follows (`keepalive`).
+   * Sends a choice; where the settings are newer than their version here, on top of what they are now. Not once someone
+   * else is signed in. The request outlives a navigation that follows (`keepalive`).
    */
   async #put(settings: Choice): Promise<boolean> {
+    const who = this.#who;
     try {
       for (let attempt = 1; attempt <= MAX_CONFLICTS; attempt++) {
         this.#version ??= await this.#fetchVersion();
-        if (this.#version === null) return false;
+        if (this.#version === null || this.#who !== who) return false;
         const body = JSON.stringify({ version: this.#version, settings });
         const response = await this.#settings({ method: 'PUT', body, keepalive: true });
         if (!response.ok && response.status !== 409) return false;
@@ -292,11 +313,13 @@ export class AccountState {
 
   /**
    * A request about the settings. If it finds nobody signed in, who is signed in is read again: an answer on its way may
-   * be from before that, and this one from before a new sign-in.
+   * be from before that, and this one from before a new sign-in. Of someone else, who is known to be signed in by now, it
+   * says nothing.
    */
   async #settings(init?: RequestInit): Promise<Response> {
+    const who = this.#who;
     const response = await request(SETTINGS_URL, init);
-    if (response.status === 401) {
+    if (response.status === 401 && this.#who === who) {
       this.#end();
       this.#read();
     }
@@ -304,8 +327,9 @@ export class AccountState {
   }
 
   /**
-   * Ends the session at the server, after a choice that is on its way. `false` if it failed: then everything stays as
-   * it is. That it had ended already (401) is as good.
+   * Ends the session at the server, after a choice that is on its way, whether that is stored or not: nobody stays
+   * signed in for a colour scheme. `false` if it failed: then everything stays as it is. That it had ended already (401)
+   * is as good.
    */
   async signOut(): Promise<boolean> {
     await this.#saving;

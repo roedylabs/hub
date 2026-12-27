@@ -632,10 +632,11 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
   The apps in other tabs hear of it from the `storage` event of
   `roedy.hub.prefs` ([§ 3.6](#36-namespaces-in-the-browser)), the pages of the
   hub by themselves.
-- **Signing out** goes as in [§ 5.3](#53-signing-out), once a choice still on
-  its way is stored; then the menu leads to `/login`. If it fails, the user is
-  still signed in, and a message says so. An app with something unsaved holds it
-  back, which closes the menu, and goes on when it is ready:
+- **Signing out** goes as in [§ 5.3](#53-signing-out), once the hub has
+  answered a choice still on its way, whether it takes it or not; then the menu
+  leads to `/login`. If it fails, the user is still signed in, and a message
+  says so. An app with something unsaved holds it back, which closes the menu,
+  and goes on when it is ready:
 
   ```js
   menu.addEventListener('signout', async (event) => {
