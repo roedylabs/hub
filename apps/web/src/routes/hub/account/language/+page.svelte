@@ -195,7 +195,7 @@
     index={2}
     {isMobile}
   >
-    <dl class="preview" class:mob={isMobile} class:small={ui.isSmallPhone}>
+    <dl class="preview" class:mob={isMobile} class:small={ui.isSmallPhone} class:tight={ui.isTight}>
       {#each v.preview as p (p.icon)}
         <div>
           <dt><Icon name={p.icon} /><span>{p.label}</span></dt>
@@ -349,6 +349,11 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     padding: 12px;
+  }
+
+  /* With little room by a large font the date takes more of the row than the number: as much as it is wide */
+  .preview.tight {
+    grid-template-columns: repeat(3, minmax(min-content, 1fr));
   }
 
   .preview.mob {

@@ -1,9 +1,11 @@
 // Account › Appearance on the frame's cards: the colour scheme as three cards, Text & motion and Layout as rows,
 // every choice saved through `PUT settings`, "Saved" once the server saved font size, animations or density.
 import { fireEvent, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
 import { ui } from '@roedy/ui';
+import { zoomPage } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
@@ -84,6 +86,22 @@ describe('Appearance page', () => {
     expect(light.querySelector('.foot .icon .tabler-icon-sun')).not.toBeNull();
   });
 
+  it('sets the cards closer where a large font leaves less room than drawn, not beside a second column', async () => {
+    prefs.set({ font_size: 'large' });
+    setPhone(true);
+    renderSignedIn(Page);
+    const cards = screen.getByRole('radiogroup', { name: 'Color scheme' });
+    expect(cards).toHaveClass('mob', 'tight');
+    prefs.set({ font_size: 'medium' });
+    await tick();
+    expect(cards).not.toHaveClass('tight');
+    prefs.set({ font_size: 'large' });
+    vi.stubGlobal('innerWidth', 1440);
+    window.dispatchEvent(new Event('resize'));
+    await tick();
+    expect(cards).not.toHaveClass('tight');
+  });
+
   it('has no accent to choose and nothing set by an administrator', () => {
     const view = renderSignedIn(Page, { role: 'user' });
     expect(view.queryByRole('radiogroup', { name: 'Accent color' })).toBeNull();
@@ -161,6 +179,50 @@ describe('Appearance page', () => {
       { version: 4, settings: { animations: false } },
       { version: 5, settings: { density: 'compact' } },
     ]);
+  });
+
+  it('keeps the font size’s row where it is in the window while the page grows and shrinks, and the focus', async () => {
+    const view = await loaded({
+      'PUT settings': [saved(4, { font_size: 'large' }), saved(5, { font_size: 'small' })],
+    });
+    // The page scrolls in the layout's `main`, as here; the row is 500 px down it.
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const zoom = () => ({ small: 0.92, medium: 1, large: 1.1 })[prefs.values.font_size];
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () => new DOMRect(0, (500 - main.scrollTop) * zoom(), 240, 44);
+    for (const [name, size] of [
+      ['Large', 1.1],
+      ['Small', 0.92],
+    ] as const) {
+      const unzoom = zoomPage(size);
+      const button = group('Font size').getByRole('radio', { name });
+      button.focus();
+      await fireEvent.click(button);
+      await vi.waitFor(() => expect(row.getBoundingClientRect().top).toBeCloseTo(300));
+      unzoom();
+      expect(main.scrollTop).toBeCloseTo(500 - 300 / size);
+      expect(button).toHaveFocus();
+    }
+    main.remove();
+  });
+
+  it('scrolls back when a font size is not saved and goes back', async () => {
+    const view = await loaded({ 'PUT settings': [{ status: 500, body: { error: 'internal' } }] });
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () =>
+      new DOMRect(0, (500 - main.scrollTop) * (prefs.values.font_size === 'large' ? 1.1 : 1), 240, 44);
+    const unzoom = zoomPage(1.1);
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(500 - 300 / 1.1));
+    unzoom();
+    await vi.waitFor(() => expect(prefs.values.font_size).toBe('medium'));
+    await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(200));
+    main.remove();
   });
 
   it('says "Saved" only once the server answered', async () => {

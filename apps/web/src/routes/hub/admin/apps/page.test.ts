@@ -1,13 +1,21 @@
 // Administration › Apps: the hub's row, the list with its switches and buttons, "Add app" and the pairing code in one
 // dialog, the empty list and the failed load. `DialogHost` renders `ui.pageDialog` as the layout does.
 import { fireEvent, render, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { network, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
-import { renderSignedIn, resetSignedIn, setLargePhone, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
+import {
+  renderSignedIn,
+  resetSignedIn,
+  setLargePhone,
+  setNarrow,
+  setPhone,
+  type ApiRoutes,
+} from '#lib/test/signed-in.ts';
 import { HUB, updatesView } from '#lib/test/updates.ts';
 import Page from './+page.svelte';
 import DialogHost from './DialogHost.svelte';
@@ -498,6 +506,31 @@ describe('Administration › Apps', () => {
     expect(text(rowOf(view, 'chat'), '.pill')).toBe('Waiting for pairing');
     await fireEvent.click(within(code).getByRole('button', { name: 'Done' }));
     await vi.waitFor(() => expect(main()).toHaveFocus());
+  });
+
+  it('in a small window with a large font: the rows as on the phone, the page as on the desktop', async () => {
+    prefs.set({ font_size: 'large' });
+    setNarrow(true, 680);
+    const small = renderPage();
+    await small.findByText('Webmail', { selector: '.name' });
+    expect(rowOf(small, 'Webmail').querySelector('.pill')).toBeNull();
+    expect(text(rowOf(small, 'Webmail'), '.sline')).toBe('Online');
+    expect(text(rowOf(small, 'Webmail'), '.swtext')).toBe('Switched on');
+    expect(small.getByRole('button', { name: 'Add app' })).toBeInTheDocument();
+    small.unmount();
+    // A larger one has room for the columns.
+    setNarrow(true);
+    const narrow = renderPage();
+    await narrow.findByText('Webmail', { selector: '.name' });
+    expect(text(rowOf(narrow, 'Webmail'), '.pill')).toBe('Online');
+    expect(rowOf(narrow, 'Webmail').querySelector('.sline, .swtext')).toBeNull();
+    expect(rowOf(narrow, 'Webmail').closest('.apps')).toHaveClass('large');
+    // Without a large font a window that small shows them too, and none of their texts in two lines.
+    prefs.set({ font_size: 'medium' });
+    setNarrow(true, 640);
+    await tick();
+    expect(text(rowOf(narrow, 'Webmail'), '.pill')).toBe('Online');
+    expect(rowOf(narrow, 'Webmail').closest('.apps')).not.toHaveClass('large');
   });
 
   it('on the phone: the status in the texts, the switch with its label, "Add app" in the bar', async () => {

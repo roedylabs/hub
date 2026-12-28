@@ -9,7 +9,7 @@
   in it takes a click.
 -->
 <script lang="ts">
-  import { AppIcon, Icon } from '@roedy/ui';
+  import { AppIcon, Icon, ui } from '@roedy/ui';
   import { iconOf, shownText, toneColors, toneOf, type BnDraft, type BnLang } from '#lib/admin-banner.svelte.ts';
   import { LOGOS } from '#lib/brand.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -32,7 +32,7 @@
   );
 </script>
 
-<div class="preview" class:mob={isMobile} aria-hidden="true">
+<div class="preview" class:mob={isMobile} class:tight={isMobile && ui.isTight} aria-hidden="true">
   <div class="screen">
     <div
       class="bar"
@@ -177,6 +177,12 @@
     align-items: center;
     gap: 12px;
     padding: 0 14px 0 12px;
+  }
+
+  /* A phone with little room by a large font: closer, for the name to fit */
+  .tight .header {
+    gap: 8px;
+    padding: 0 10px;
   }
 
   .logo {

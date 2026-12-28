@@ -1,7 +1,7 @@
 // Administration › Apps › an app in every state: paired, offline, switched off, waiting for pairing, the new pairing
 // code, the questions before switching off and removing, not found and the failed load. `DialogHost` renders the dialog
 // and the questions as the layout does.
-import { cleanup, fireEvent, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { network, ui } from '@roedy/ui';
 import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
@@ -429,6 +429,18 @@ describe('Administration › Apps › an app', () => {
     expect(src(card(view, 'Entries').querySelectorAll('img')[1])).toBe(
       '/api/v1/apps/webmail/entries/calendar/icon.svg?v=0123456789abcdef',
     );
+  });
+
+  it('puts the buttons of the newest version under it where a large font leaves less room than drawn', async () => {
+    const newest = () => screen.getByText('Newest version').closest('.row');
+    const usual = open('webmail', { 'GET admin/apps/webmail': [{ body: { app: entriesApp() } }] });
+    await usual.findByText('Newest version');
+    expect(newest()).not.toHaveClass('stack');
+    usual.unmount();
+    prefs.set({ font_size: 'large' });
+    const large = open('webmail', { 'GET admin/apps/webmail': [{ body: { app: entriesApp() } }] });
+    await large.findByText('Newest version');
+    expect(newest()).toHaveClass('stack', 'end');
   });
 
   it('leads to the releases while there is nothing newer, and says why a check failed', async () => {

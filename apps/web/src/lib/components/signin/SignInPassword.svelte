@@ -26,7 +26,8 @@
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import PasswordField from '#lib/components/auth/PasswordField.svelte';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import { Icon } from '@roedy/ui';
+  import { Icon, ui } from '@roedy/ui';
+  import { emailParts } from '#lib/email.ts';
   import type { LoginFlow } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
@@ -94,7 +95,13 @@
     <!-- The account from step 1: initial tile and the address as entered; "Change" goes back to step 1 -->
     <div class="acct" style:margin-top={mobile ? '22px' : '24px'}>
       <span class="initial" aria-hidden="true">{initial}</span>
-      <span class="addr">{ident}</span>
+      {#if ui.isTight}
+        <span class="addr tight">
+          {#each emailParts(ident) as part, i (i)}{part}<wbr />{/each}
+        </span>
+      {:else}
+        <span class="addr">{ident}</span>
+      {/if}
       {#if !reauth}
         <button
           type="button"
@@ -200,6 +207,13 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* With little room it takes a second line, "alex@" and "example.com". */
+  .addr.tight {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
   .change,

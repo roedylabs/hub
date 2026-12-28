@@ -10,10 +10,12 @@
   own account with the green dot), name and address, the role with the shield
   for multi-factor, the status and under it when last active or what an
   invitation needs. The row opens the person's page; on the phone the avatar
-  is the check box and role and status share a line. "Invite" is the page's
-  main action (`ui.pageAction`), not while the list failed to load. A slow
-  first load shows the list's skeleton, a failed one its card with "Try
-  again", busy until the answer.
+  is the check box and role and status share a line, as also in a small window
+  with a large font (`folded`). Where such a font leaves the desktop's columns
+  less room than drawn, a text takes two lines. "Invite" is the page's main
+  action (`ui.pageAction`), not while the list failed to load. A slow first
+  load shows the list's skeleton, a failed one its card with "Try again", busy
+  until the answer.
 
   A selection shows its bar at the bottom (`SettingsSelectionBar`): Change
   role (a list above the bar: arrows move, Escape closes, a click elsewhere
@@ -51,7 +53,9 @@
     type SettingsSelectionAction,
   } from '@roedy/ui';
   import { tiltOf } from '#lib/apps.ts';
+  import { emailParts } from '#lib/email.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { prefs } from '#lib/state/prefs.svelte.ts';
   import {
     rowsValues,
     UsersPage,
@@ -69,6 +73,10 @@
   const v = $derived(usersValues(p));
   const sel = $derived(v.selection);
   const isMobile = $derived(ui.isMobile);
+  /** The rows as on the phone: in a small window with a large font, too, there is no room for the desktop's columns. */
+  const folded = $derived(isMobile || (ui.isNarrow && ui.isTight));
+  /** Only a large font gives the columns less room than drawn: then what does not fit one line takes two. */
+  const large = $derived(prefs.values.font_size === 'large');
   const failed = $derived(p.status === 'failed');
 
   const action = $derived<SettingsAction | null>(
@@ -234,10 +242,15 @@
   {#if r.isMe}<span class="me">{m.users_me()}</span>{/if}
 {/snippet}
 
+<!-- A name or an address: where it has no room in one line, it breaks after "@" and ".". -->
+{#snippet whole(text: string)}
+  {#each emailParts(text) as part, i (i)}{#if i}<wbr />{/if}{part}{/each}
+{/snippet}
+
 {#snippet row(r: UserRow)}
-  <li class="row" class:sel={r.sel} class:mob={isMobile}>
+  <li class="row" class:sel={r.sel} class:mob={folded} class:tight={ui.isTight}>
     <a class="go" href={resolve('/hub/admin/users/[id]', { id: r.id })} aria-label={r.aria}></a>
-    {#if !isMobile}
+    {#if !folded}
       <span class="ck">
         <button
           type="button"
@@ -255,8 +268,8 @@
       <div class="who">
         {@render avatar(r)}
         <span class="names">
-          <span class="nline"><span class="name">{r.name}</span>{@render meChip(r)}</span>
-          <span class="sub">{r.sub}</span>
+          <span class="nline"><span class="name">{@render whole(r.name)}</span>{@render meChip(r)}</span>
+          <span class="sub">{@render whole(r.sub)}</span>
         </span>
       </div>
       <span class="role">
@@ -304,8 +317,8 @@
         <span class="mline">
           {r.role}{#if r.mfa}<span class="mmfa">
               <Icon name="ti-shield-check" /><span class="sr-only">{m.users_mfa_on()}</span>
-            </span>{/if} · <span class="mst {r.state}">{r.st}</span>{#if r.extra}<span class="mx {r.lastTone}">
-              {` · ${r.extra}`}
+            </span>{/if}&nbsp;· <span class="mst {r.state}">{r.st}</span>{#if r.extra}<span class="mx {r.lastTone}">
+              {`\u00a0· ${r.extra}`}
             </span>{/if}
         </span>
       </div>
@@ -320,7 +333,7 @@
 
 {#snippet list()}
   <SettingsCard id="people" labelledby="st-h1" pad="none" {isMobile}>
-    <div class="people" class:mob={isMobile}>
+    <div class="people" class:mob={isMobile} class:large>
       <div class="tools">
         <div class="search" class:q={!!v.q}>
           <label for="ad-q" class="sr-only">{m.users_search_label()}</label>
@@ -352,7 +365,7 @@
           <SettingsFilterChips single label={m.users_filter_label()} {...v.filter} {isMobile} />
         </div>
       </div>
-      {#if v.hasRows && !isMobile}
+      {#if v.hasRows && !folded}
         <div class="thead">
           <span class="ck">
             <button
@@ -739,6 +752,7 @@
   /* ---- The list's card ---- */
 
   .people {
+    container-type: inline-size;
     padding: 8px;
   }
 
@@ -1060,7 +1074,7 @@
     box-shadow: 0 0 0 3px var(--surface2);
   }
 
-  .row.mob .online {
+  .people.mob .online {
     box-shadow: 0 0 0 3px var(--surface);
   }
 
@@ -1234,6 +1248,39 @@
     font-weight: 800;
   }
 
+  .row wbr {
+    display: none;
+  }
+
+  /* The desktop's columns with less room than drawn: closer, and what does not fit one line takes two */
+  @container (width < 600px) {
+    .large .flt {
+      flex-shrink: 1;
+      min-width: 0;
+    }
+
+    .large .thead,
+    .large .row:not(.mob) {
+      grid-template-columns: 40px minmax(0, 1.7fr) minmax(0, 1.15fr) minmax(0, 1.2fr) 20px;
+      column-gap: 8px;
+    }
+
+    .large .row:not(.mob) wbr {
+      display: inline;
+    }
+
+    .large .row:not(.mob) :is(.name, .sub, .rl, .last) {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+    }
+
+    .large .row:not(.mob) :is(.nline, .role) {
+      flex-wrap: wrap;
+      gap: 2px 5px;
+    }
+  }
+
   .ok {
     color: var(--okfg);
   }
@@ -1293,6 +1340,11 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .tight .mline {
+    white-space: normal;
+    text-wrap: balance;
   }
 
   /* The shield for multi-factor after the role, as on the desktop; beneath the row's link, which

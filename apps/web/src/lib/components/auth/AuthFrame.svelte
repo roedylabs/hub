@@ -22,7 +22,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { AppIcon, errorTones, Icon, ui } from '@roedy/ui';
+  import { AppIcon, errorTones, Icon, rectOf, ui } from '@roedy/ui';
   import { AuthFit } from '#lib/auth-fit.svelte.ts';
   import { LOGOS } from '#lib/brand.ts';
   import type { Bars } from '#lib/components/auth/types.ts';
@@ -134,8 +134,8 @@
   function reveal() {
     const el = document.activeElement;
     if (!mobile || !card || !(el instanceof HTMLElement) || !card.contains(el) || !el.matches(TYPING)) return;
-    const r = el.getBoundingClientRect();
-    const cr = card.getBoundingClientRect();
+    const r = rectOf(el);
+    const cr = rectOf(card);
     // Without a layout (a hidden page, tests) there is nothing to reveal.
     if (!cr.height || (r.top >= cr.top + 12 && r.bottom <= cr.bottom - 12)) return;
     const top = card.scrollTop + (r.top - cr.top) - Math.max(16, (cr.height - r.height) / 3);
@@ -385,9 +385,9 @@
      leaves of the window */
   .stage {
     position: relative;
-    height: calc(100dvh - var(--sat) - var(--sab));
+    height: calc(var(--window-h) - var(--sat) - var(--sab));
     flex: 1 1 0;
-    min-width: 320px;
+    min-width: calc(320px / var(--zoom));
     min-height: 480px;
     display: flex;
     flex-direction: column;

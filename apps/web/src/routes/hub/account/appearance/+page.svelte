@@ -13,6 +13,7 @@
   choose: every area has its fixed colour.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import {
     Icon,
     radiogroup,
@@ -22,6 +23,7 @@
     SettingsSegments,
     SettingsSwitch,
     ui,
+    zoomOf,
     type Density,
     type FontSize,
     type ModeName,
@@ -44,8 +46,30 @@
    * Font size, animations, density: "Saved" once the server saved them – after every change sent so far, so that two
    * quick ones say it once they both are. If one of them fails, the layout says so instead and the value goes back.
    */
-  async function set(patch: Partial<Settings>) {
-    if (await prefs.save(patch)) ui.toasts.show(m.appearance_saved());
+  async function set(patch: Partial<Settings>): Promise<boolean> {
+    const saved = await prefs.save(patch);
+    if (saved) ui.toasts.show(m.appearance_saved());
+    return saved;
+  }
+
+  /**
+   * The font size shows the whole page larger or smaller at once, the choice with it: it stays where it is in the
+   * window as far as the page scrolls, so that the pointer is still on it. A size that is not saved goes back, and the
+   * page scrolls back with it.
+   */
+  async function setSize(font_size: FontSize) {
+    const choice = document.querySelector('[role="radiogroup"][aria-labelledby="st-l-size"]');
+    const before = choice?.getBoundingClientRect().top ?? 0;
+    const saved = set({ font_size });
+    await tick();
+    const main = choice?.closest('main');
+    if (!choice || !main) return;
+    const from = main.scrollTop;
+    main.scrollTop += (choice.getBoundingClientRect().top - before) / zoomOf(choice);
+    const moved = main.scrollTop - from;
+    if ((await saved) || values.font_size === font_size) return;
+    await tick();
+    main.scrollTop -= moved;
   }
 
   const cards: SettingsCardSlot[] = [
@@ -57,7 +81,14 @@
 
 {#snippet scheme()}
   <SettingsCard id="scheme" title={m.appearance_tab_mode()} desc={m.appearance_mode_desc()} index={0} {isMobile}>
-    <div class="modes" class:mob={isMobile} role="radiogroup" aria-labelledby="st-g-scheme" use:radiogroup>
+    <div
+      class="modes"
+      class:mob={isMobile}
+      class:tight={ui.isTight && !ui.isWide}
+      role="radiogroup"
+      aria-labelledby="st-g-scheme"
+      use:radiogroup
+    >
       {#each v.modeCards as c (c.name)}
         <button
           type="button"
@@ -102,7 +133,7 @@
           options={v.fontOpts}
           value={values.font_size}
           wide={isMobile}
-          onchange={(font_size: string) => void set({ font_size: font_size as FontSize })}
+          onchange={(font_size: string) => void setSize(font_size as FontSize)}
         />
       {/snippet}
     </SettingsRow>
@@ -157,6 +188,11 @@
     padding: 10px;
   }
 
+  .modes.tight {
+    gap: 6px;
+    padding: 8px;
+  }
+
   .mode {
     min-width: 0;
     display: flex;
@@ -175,6 +211,10 @@
 
   .mob .mode {
     background: var(--surface2);
+  }
+
+  .tight .mode {
+    padding-inline: 6px;
   }
 
   .mode.on {
@@ -259,10 +299,22 @@
     padding: 0 4px;
   }
 
-  /* The phone: the dot and the name alone and closer, so that "System" and "Dunkel" fit whole from 360 px on */
+  /* The phone: the dot and the name alone and closer, so that "System" and "Dunkel" fit whole from 360 px on, and with
+     less room around them (`ui.isTight`) at 360 px with a large font too */
   .mob .foot {
     gap: 6px;
     padding: 0;
+  }
+
+  .tight .foot {
+    gap: 5px;
+    padding: 0;
+  }
+
+  .tight .check {
+    width: 18px;
+    height: 18px;
+    font-size: 12px;
   }
 
   .check {

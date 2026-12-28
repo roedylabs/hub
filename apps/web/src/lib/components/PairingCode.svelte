@@ -86,7 +86,7 @@
   }
 
   .mob code {
-    font-size: min(23px, 6.2vw);
+    font-size: min(23px, calc(0.062 * var(--window-w)));
     text-align: center;
   }
 

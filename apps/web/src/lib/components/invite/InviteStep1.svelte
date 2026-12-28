@@ -19,6 +19,7 @@
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import type { Look } from '#lib/auth-layout.ts';
   import type { InviteFlow } from '#lib/invite.svelte.ts';
+  import { emailParts } from '#lib/email.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -56,8 +57,6 @@
     { key: 'role', icon: 'ti-user', label: m.invite_role(), value: flow.roleName },
     { key: 'until', icon: 'ti-calendar-time', label: m.invite_until(), value: flow.untilLabel },
   ]);
-  /** A long address wraps after "@", ".", "-" and "_", not in the middle of a word. */
-  const parts = (value: string) => value.split(/(?<=[@._-])/);
 </script>
 
 {#snippet intro(short: boolean)}
@@ -131,7 +130,7 @@
             <div class="row">
               <dt><span class="tile" aria-hidden="true"><Icon name={row.icon} /></span>{row.label}</dt>
               <dd>
-                {#if row.key === 'email'}{#each parts(row.value) as part, i (i)}{part}<wbr
+                {#if row.key === 'email'}{#each emailParts(row.value) as part, i (i)}{part}<wbr
                     />{/each}{:else}{row.value}{/if}
               </dd>
             </div>

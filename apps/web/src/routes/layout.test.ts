@@ -240,6 +240,37 @@ describe('root layout', () => {
     expect(document.documentElement.dataset).toMatchObject({ fontSize: 'medium', density: 'normal' });
   });
 
+  it('shows the first page with the font size the session names, not the stored one until the settings are there', async () => {
+    localStorage.setItem('roedy.hub.prefs', JSON.stringify({ font_size: 'small' }));
+    prefs.reset();
+    const size = () => document.documentElement.dataset.fontSize;
+    let shown: string | undefined;
+    const first = createRawSnippet(() => ({
+      render: () => '<p>Page content</p>',
+      setup: () => void (shown = size()),
+    }));
+    let answer = () => {};
+    // The settings have the last word: changed on another device meanwhile.
+    const settings = new Promise<{ body: unknown }>((resolve) => {
+      answer = () => resolve({ body: { version: 2, settings: { lang: 'en', font_size: 'medium' } } });
+    });
+    const { view } = renderAt(
+      '/hub/start',
+      true,
+      {},
+      {
+        'GET session': [{ body: { ...SESSION, prefs: { ...SESSION.prefs, font_size: 'large' } } }],
+        'GET settings': [() => settings],
+      },
+      first,
+    );
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    expect([shown, size(), prefs.remote]).toEqual(['large', 'large', false]);
+    answer();
+    await vi.waitFor(() => expect(prefs.remote).toBe(true));
+    await vi.waitFor(() => expect(size()).toBe('medium'));
+  });
+
   it.each([
     ['/login', false],
     ['/hub/start', true],

@@ -71,7 +71,7 @@
 
 <svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 
-<div class="page" class:mobile={isMobile}>
+<div class="page" class:mobile={isMobile} class:tight={isMobile && ui.isTight}>
   <h1>{v.greeting}</h1>
   <p class="lead">{v.lead}</p>
 
@@ -143,7 +143,10 @@
 {/if}
 
 <style>
+  /* A size container: on a small phone, or a larger one with a large font, there is less room than drawn. On the phone
+     it is 56 px narrower than the window, by the panel's edges and its own padding. */
   .page {
+    container-type: inline-size;
     width: 100%;
     max-width: 1080px;
     margin: 0 auto;
@@ -169,7 +172,8 @@
     font-size: 24px;
   }
 
-  @media (max-width: 389.98px) {
+  /* A phone under 390 px */
+  @container (width < 334px) {
     .mobile h1 {
       font-size: 21px;
     }
@@ -400,6 +404,12 @@
     overflow: hidden;
   }
 
+  /* A phone with little room by a large font: what fits two lines without it takes three */
+  .tight .desc {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
   .off {
     position: absolute;
     top: 18px;
@@ -426,7 +436,7 @@
   }
 
   /* Beside the icon there is room for the word alone, on the narrowest phones not even for that: below the text */
-  @media (max-width: 411.98px) {
+  @container (width < 356px) {
     .off {
       padding: 0 10px;
     }
@@ -436,7 +446,7 @@
     }
   }
 
-  @media (max-width: 345.98px) {
+  @container (width < 290px) {
     .off {
       position: static;
       align-self: flex-start;
