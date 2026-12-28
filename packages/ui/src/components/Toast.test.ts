@@ -224,7 +224,7 @@ describe('toast', () => {
     expect(container.querySelector('.tile.err')).not.toBeNull();
   });
 
-  it('takes a second line on a phone where a large font leaves less room than drawn', async () => {
+  it('takes more than one line on a phone where a large font leaves less room than drawn', async () => {
     const width = window.innerWidth;
     vi.stubGlobal('innerWidth', 360);
     const view = render(Toast, { toast: notice, isMobile: true });
