@@ -142,7 +142,7 @@ volume takes owner 65532 from the image); for an existing volume change the owne
 
 ```sh
 docker compose stop roedy-hub
-docker run --rm -v roedy_roedy-hub-data:/data alpine:3.24 chown -R 1500:1500 /data
+docker run --rm -v roedy_roedy-hub-data:/data alpine:3.25 chown -R 1500:1500 /data
 docker compose up -d
 ```
 
@@ -644,7 +644,7 @@ account data:
 
 ```sh
 docker compose stop roedy-hub
-docker run --rm -v roedy_roedy-hub-data:/data:ro -v "$PWD":/backup alpine:3.24 \
+docker run --rm -v roedy_roedy-hub-data:/data:ro -v "$PWD":/backup alpine:3.25 \
   tar -czf "/backup/roedy-hub-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" -C /data --exclude=./secret.key --exclude=./backups \
   --exclude=./exports .
 docker compose start roedy-hub
