@@ -79,15 +79,12 @@ export default ({ mock, pending, silentFrom }) => {
       views: ['desktop', ...PHONES],
       prepare: says(de.nav_language, de),
     }),
-    // The browser's own ring, which counts as 1 px: `focus` would ask for one of the app's.
     at('trying again', 'general', [FAILED, pending], {
       prepare: async (page) => {
         await again(page);
-        const busy = page.locator('main').getByRole('button', { name: en.prof_retrying });
-        await busy.waitFor();
-        const ring = (el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none';
-        if (!(await busy.evaluate(ring))) throw new Error('settings-missing.mjs: no focus on the button that tries');
+        await page.locator('main').getByRole('button', { name: en.prof_retrying }).waitFor();
       },
+      focus: en.prof_retrying,
     }),
     at('no connection', 'general', FAILED, {
       before: silentFrom('settings'),
