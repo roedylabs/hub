@@ -11,18 +11,33 @@
 /** How many pixels of the window one pixel of `el` takes: its own `zoom` times that of all around it. */
 export function zoomOf(el: Element): number {
   if (typeof el.currentCSSZoom === 'number') return el.currentCSSZoom;
-  // Safari before 26.4 has only the style, for each element its own.
+  // Safari before 26.4 and WebKitGTK have only the style, for each element its own.
   let zoom = 1;
   for (let at: Element | null | undefined = el; at; at = at.parentElement ?? (at.parentNode as ShadowRoot | null)?.host)
     zoom *= Number(getComputedStyle(at).zoom) || 1;
   return zoom;
 }
 
+let own: boolean | undefined;
+
+/**
+ * Whether the browser gives rectangles in the element's own pixels already: Safari before 26.4 does. It has no
+ * `currentCSSZoom`, but WebKitGTK has none either and gives the window's. So one element tells, once.
+ */
+function givesOwnPixels(): boolean {
+  if (own !== undefined) return own;
+  const probe = document.documentElement.appendChild(document.createElement('div'));
+  // Whatever the styles of an app's page say.
+  probe.style.cssText = 'all: initial; position: fixed; width: 1px; zoom: 10';
+  own = probe.getBoundingClientRect().width < 5;
+  probe.remove();
+  return own;
+}
+
 /** Where `el` stands in the window, in its own pixels. */
 export function rectOf(el: Element): Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'> {
   const { left, top, right, bottom, width, height } = el.getBoundingClientRect();
-  // Safari before 26.4 gives the rectangle in these pixels already; it has no `currentCSSZoom` either.
-  const zoom = typeof el.currentCSSZoom === 'number' ? el.currentCSSZoom : 1;
+  const zoom = typeof el.currentCSSZoom !== 'number' && givesOwnPixels() ? 1 : zoomOf(el);
   return {
     left: left / zoom,
     top: top / zoom,

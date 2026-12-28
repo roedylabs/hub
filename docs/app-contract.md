@@ -1016,13 +1016,14 @@ that the page does not jump once the session is there. A zoomed page has two
 kinds of pixels. The window's: media queries, `innerWidth`, a pointer's
 `clientX` and what `getBoundingClientRect()` gives. The page's own: every length
 in a style, `offsetWidth` and `scrollTop`. An app that measures the one and sets
-the other divides by `Element.currentCSSZoom`. A browser without it (Safari
-before 26.4) gives rectangles in the page's own pixels already: there they stay
-as they are, and only `clientX` and `innerWidth` are divided, by the zoom that
-the app has set. `100vh`, `100vw` and `env(safe-area-inset-…)` grow with the
-page and are divided by the zoom as well. `@roedy/tokens` has variables for
-these, `@roedy/ui` converts what is measured (`zoomOf()`, `rectOf()`), see their
-READMEs.
+the other divides by `Element.currentCSSZoom`. Where a browser does not have it,
+the zoom that the app has set takes its place: in WebKitGTK for all of these, in
+Safari before 26.4 for all but the rectangles, which are in the page's own
+pixels there. The `<body>` tells the two apart: its rectangle's width divided by
+its `offsetWidth` is the zoom in WebKitGTK and 1 in that Safari. `100vh`,
+`100vw` and `env(safe-area-inset-…)` grow with the page and are divided by the
+zoom as well. `@roedy/tokens` has variables for these, `@roedy/ui` converts what
+is measured (`zoomOf()`, `rectOf()`), see their READMEs.
 
 A choice in the frame's account menu reaches the app on the same page
 with the menu's event `change` ([§ 5.5](#55-the-hubs-frame)); that and a change

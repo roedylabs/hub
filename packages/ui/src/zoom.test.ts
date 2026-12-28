@@ -32,7 +32,14 @@ describe('zoomOf and rectOf', () => {
     expect(rectOf(el)).toEqual({ left: 80, top: 160, right: 120, bottom: 180, width: 40, height: 20 });
   });
 
-  it('go by the styles where the browser has no `currentCSSZoom`: its rectangles are in those pixels already', () => {
+  it.each([
+    { browser: 'Safari before 26.4', gives: 'the element’s own pixels', shows: 1, left: 100, bottom: 225 },
+    { browser: 'WebKitGTK', gives: 'the window’s pixels', shows: 10, left: 100 / 1.65, bottom: 225 / 1.65 },
+  ])('go by the styles in $browser, which has no `currentCSSZoom` and gives $gives', async (one) => {
+    // Any other element, one pixel wide and ten times as large.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, one.shows, 0));
+    vi.resetModules();
+    const { rectOf, zoomOf } = await import('./zoom.ts');
     // A zoomed page with a zoomed part, which holds an element of the frame with its button in the shadow root.
     const host = document.body
       .appendChild(document.createElement('main'))
@@ -45,8 +52,11 @@ describe('zoomOf and rectOf', () => {
     vi.spyOn(window, 'getComputedStyle').mockImplementation(
       (el) => ({ zoom: zooms.get(el) ?? '1' }) as unknown as CSSStyleDeclaration,
     );
-    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 200, 50, 25));
+    button.getBoundingClientRect = () => new DOMRect(100, 200, 50, 25);
     expect(zoomOf(button)).toBeCloseTo(1.65);
-    expect(rectOf(button)).toMatchObject({ left: 100, bottom: 225 });
+    const { left, bottom } = rectOf(button);
+    expect([left, bottom]).toEqual([expect.closeTo(one.left), expect.closeTo(one.bottom)]);
+    // Nothing is left in the page.
+    expect(document.documentElement.children).toHaveLength(2);
   });
 });
