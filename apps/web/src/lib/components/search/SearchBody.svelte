@@ -15,6 +15,7 @@
   import { LOGOS } from '#lib/brand.ts';
   import type { SearchRow, SearchView } from '#lib/search.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { prefs } from '#lib/state/prefs.svelte.ts';
 
   let {
     v,
@@ -49,7 +50,7 @@
   </span>
 {/snippet}
 
-<div class="body" class:mobile>
+<div class="body" class:mobile class:large={prefs.values.font_size === 'large'}>
   <div class="scopes" role="radiogroup" aria-label={m.search_scope_title()} use:radiogroup={{ select: false }}>
     {#each v.scopes as sc (sc.key)}
       <button
@@ -514,6 +515,15 @@
     font-size: 13.5px;
   }
 
+  /* With a large font, what a hit says about itself takes a second line where it needs one */
+  .large .meta {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
   .go {
     display: grid;
     font-size: 17px;
@@ -598,6 +608,11 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .large .keys {
+    flex-wrap: wrap;
+    row-gap: 8px;
   }
 
   .kbd {

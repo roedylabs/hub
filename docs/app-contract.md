@@ -529,16 +529,18 @@ For the frame as a whole:
   once, while a new `lang` further up in the page does not. So an app that
   changes its colour scheme or language without a new load
   ([§ 6.1](#61-shared-settings)) sets both on every element of the frame, and
-  takes `theme` off for `system`.
+  takes `theme` off for `system`. The font size needs nothing there: the frame
+  has no zoom of its own, it shows as large as the page around it, and its
+  panels open at their button also in an app that zooms only a part of its page.
 - **Panels:** the bell's panel, the app switcher's menu and the account menu
-  open at their button, one of them at a time. Narrower than 640 px each is a
-  bottom sheet over a scrim: edge to edge, its top corners rounded, with a grab
-  handle. A sheet follows the finger down and closes past 30 % of its height or
-  when flicked, springs back otherwise, and what is scrolled down in it scrolls
-  first; Escape and a tap on the scrim let it glide down (380 ms, taking no taps
-  or keys meanwhile) before it closes and the focus is back on the button – at
-  once with the system's reduced motion or when the page sets `--dur: 0ms`
-  (the tokens' "animations off").
+  open at their button, one of them at a time. In a window narrower than 640 px,
+  whatever the font size, each is a bottom sheet over a scrim: edge to edge, its
+  top corners rounded, with a grab handle. A sheet follows the finger down and
+  closes past 30 % of its height or when flicked, springs back otherwise, and
+  what is scrolled down in it scrolls first; Escape and a tap on the scrim let
+  it glide down (380 ms, taking no taps or keys meanwhile) before it closes and
+  the focus is back on the button – at once with the system's reduced motion or
+  when the page sets `--dur: 0ms` (the tokens' "animations off").
 - **From a button of the app's own,** say in its bar at the bottom of a phone,
   the method `show(opener?)` opens each of the three: the focus moves into the
   panel, and Escape returns it to `opener` instead of the element's button. An
@@ -982,7 +984,7 @@ in a new colour changes nothing here. `prefs` of `GET /api/v1/session`:
 | Field | Values | Meaning |
 |---|---|---|
 | `theme` | `system`, `light`, `dark` | Colour scheme; `system` follows the operating system |
-| `font_size` | `small`, `medium`, `large` | Font size of the interface |
+| `font_size` | `small`, `medium`, `large` | Size of the whole interface – text, icons and spacing alike: 92, 100 or 110 % |
 | `density` | `compact`, `normal`, `comfortable` | Spacing of lists and rows |
 | `animations` | boolean | Animations on; the system's "reduce motion" applies as well |
 | `language` | `en`, `de`, `system` | Language as chosen; `system` follows the browser (`user.locale` is what the hub writes in) |
@@ -1004,7 +1006,26 @@ browser, an app takes the time zone of the device while `time_zone_auto` is
 `true`. New fields and values may appear (compatible additions,
 [§ 14](#14-versioning-and-extensions)); an app keeps its default for what it
 does not know. `@roedy/ui` applies all of this (`connectHub()`, see its
-README). A choice in the frame's account menu reaches the app on the same page
+README).
+
+`font_size` is the CSS `zoom` of the app's `<body>`: `0.92`, `1` or `1.1`. With
+`@roedy/tokens` the page takes it from the attribute `data-font-size` on
+`<html>`, which `connectHub()` sets; an app without them sets
+`document.body.style.zoom` itself, first from the copy in `localStorage`, so
+that the page does not jump once the session is there. A zoomed page has two
+kinds of pixels. The window's: media queries, `innerWidth`, a pointer's
+`clientX` and what `getBoundingClientRect()` gives. The page's own: every length
+in a style, `offsetWidth` and `scrollTop`. An app that measures the one and sets
+the other divides by `Element.currentCSSZoom`. Where a browser does not have it,
+the zoom that the app has set takes its place: in WebKitGTK for all of these, in
+Safari before 26.4 for all but the rectangles, which are in the page's own
+pixels there. The `<body>` tells the two apart: its rectangle's width divided by
+its `offsetWidth` is the zoom in WebKitGTK and 1 in that Safari. `100vh`,
+`100vw` and `env(safe-area-inset-…)` grow with the page and are divided by the
+zoom as well. `@roedy/tokens` has variables for these, `@roedy/ui` converts what
+is measured (`zoomOf()`, `rectOf()`), see their READMEs.
+
+A choice in the frame's account menu reaches the app on the same page
 with the menu's event `change` ([§ 5.5](#55-the-hubs-frame)); that and a change
 in the hub reach other tabs through `localStorage`
 ([§ 3.6](#36-namespaces-in-the-browser)) and other devices with the next

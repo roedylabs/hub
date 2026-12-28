@@ -11,6 +11,7 @@
 import type { Action } from 'svelte/action';
 import { ui } from '../state/ui.svelte.ts';
 import { onGestureStart } from '../swipe.ts';
+import { rectOf } from '../zoom.ts';
 
 export type TooltipSide = 'top' | 'bottom' | 'left' | 'right';
 
@@ -31,7 +32,7 @@ export interface TipState {
   phase: 'measure' | 'show' | 'hide';
   /** Right after another tooltip: fade in briefly instead of popping up. */
   warm: boolean;
-  /** Position of the element in the window. */
+  /** Position of the element in the window, in the page's own pixels (`rectOf`). */
   anchor: Rect;
   /** After measuring: position, size and arrow (`x`, `y`, `w`, `h`, `ax`, `ay`). */
   x?: number;
@@ -198,7 +199,7 @@ class Controller {
       if (!namedBy(el, target.text)) describe(el, true);
       clearTimeout(this.#offTimer);
       clearTimeout(this.#autoTimer);
-      const r = el.getBoundingClientRect();
+      const r = rectOf(el);
       ui.tip = {
         text: target.text,
         side: target.side,

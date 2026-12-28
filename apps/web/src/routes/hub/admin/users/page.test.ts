@@ -7,8 +7,9 @@ import { tick } from 'svelte';
 import { network, Reconnect, ui } from '@roedy/ui';
 import NoConnection from '#lib/components/auth/NoConnection.svelte';
 import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { pairedApp, pendingApp } from '#lib/test/apps.ts';
-import { renderSignedIn, resetSignedIn, setPhone, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { renderSignedIn, resetSignedIn, setNarrow, setPhone, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
 import type { ListedUser } from '#lib/users.svelte.ts';
 import Page from './+page.svelte';
 import DialogHost from './DialogHost.svelte';
@@ -461,6 +462,33 @@ describe('Administration › Users', () => {
     expect(within(rows).getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
     await fireEvent.keyDown(result, { key: 'Escape' });
     expect(view.queryByRole('dialog')).toBeNull();
+  });
+
+  it('in a small window with a large font: the rows as on the phone, the page as on the desktop', async () => {
+    prefs.set({ font_size: 'large' });
+    setNarrow(true);
+    Object.defineProperty(window, 'innerWidth', { value: 680, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    const small = renderPage();
+    await small.findByText('Alice Brown');
+    expect(rowOf(small, 'Sophie Taylor').querySelector('.mline')).toHaveTextContent('User · Suspended');
+    expect(small.queryByRole('button', { name: 'Sort by Name' })).toBeNull();
+    expect(small.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
+    small.unmount();
+    // A larger one has room for the columns.
+    setNarrow(true);
+    const narrow = renderPage();
+    await narrow.findByText('Alice Brown');
+    expect(rowOf(narrow, 'Sophie Taylor').querySelector('.mline')).toBeNull();
+    expect(narrow.getByRole('button', { name: 'Sort by Name' })).toBeInTheDocument();
+    expect(narrow.container.querySelector('.people')).toHaveClass('large');
+    // Its address breaks after "@" and ".", which no screen reader hears of.
+    expect(rowOf(narrow, 'Sophie Taylor').querySelectorAll('.sub wbr[aria-hidden="true"]')).toHaveLength(2);
+    // Without a large font none of their texts takes two lines.
+    prefs.set({ font_size: 'medium' });
+    await tick();
+    expect(rowOf(narrow, 'Sophie Taylor').querySelector('.mline')).toBeNull();
+    expect(narrow.container.querySelector('.people')).not.toHaveClass('large');
   });
 
   it('on the phone: the avatar as check box, role and status on one line, "Invite" in the bar', async () => {

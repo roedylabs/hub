@@ -77,6 +77,13 @@ describe('connectHub', () => {
     expect([ui.confirmDelete, ui.shortcuts, ui.developer]).toEqual([false, false, true]);
   });
 
+  it('sets the attributes before it returns: the first page to render has them', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ font_size: 'large', density: 'compact' }));
+    const root = document.createElement('html');
+    disconnect = connectHub({ root, session: false });
+    expect(root.dataset).toMatchObject({ fontSize: 'large', density: 'compact' });
+  });
+
   it('follows changes in another tab', () => {
     stubSession(null, 401);
     disconnect = connectHub({ root: null });

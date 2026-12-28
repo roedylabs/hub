@@ -3,10 +3,10 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
+import { BOARD } from '../../logos.test.data.ts';
 import { typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
 import { ui } from '../../state/ui.svelte.ts';
-import { violations } from '../../testing/axe.ts';
-import { pointer } from '../../testing/pointer.ts';
+import { pointer, violations, zoomPage } from '../../testing/index.ts';
 import SettingsBar from './SettingsBar.svelte';
 import SettingsButton from './SettingsButton.svelte';
 import SettingsCard from './SettingsCard.svelte';
@@ -14,6 +14,8 @@ import SettingsCode from './SettingsCode.svelte';
 import SettingsDialog from './SettingsDialog.svelte';
 import SettingsEmpty from './SettingsEmpty.svelte';
 import SettingsField from './SettingsField.svelte';
+import SettingsFilterChips from './SettingsFilterChips.svelte';
+import SettingsHero from './SettingsHero.svelte';
 import SettingsIndex from './SettingsIndex.svelte';
 import SettingsPage from './SettingsPage.svelte';
 import SettingsRow from './SettingsRow.svelte';
@@ -54,6 +56,24 @@ const invite = (extra: Partial<SettingsAction> = {}): SettingsAction => ({
 });
 
 describe('SettingsSelect', () => {
+  it('gives a long value a second line on a phone where a large font leaves less room than drawn', async () => {
+    const props = {
+      id: 'pick',
+      labelledby: 'pick-l',
+      options: [{ value: 'a', label: 'Automatic (24 hours · 17:08)' }],
+    };
+    const phone = render(SettingsSelect, { ...props, value: 'a', isMobile: true, onchange: vi.fn() });
+    const button = phone.getByRole('button');
+    setWidth(360);
+    await tick();
+    expect(button).not.toHaveClass('tight');
+    connectSettings({ fontSize: () => 'large' });
+    await tick();
+    expect(button).toHaveClass('tight');
+    await phone.rerender({ isMobile: false });
+    expect(button).not.toHaveClass('tight');
+  });
+
   it('goes from the list itself to the last option with ArrowUp and to the first with ArrowDown', async () => {
     const view = render(SettingsSelect, {
       id: 'pick',
@@ -396,6 +416,27 @@ describe('SettingsCode', () => {
     expect(field.value).toBe('12');
   });
 
+  it('gives the app’s last use a second line where a large font leaves less room than drawn', async () => {
+    const view = render(SettingsCode, {
+      id: 'code',
+      appLabel: 'Authenticator app',
+      codeLabel: 'Code',
+      apps: [{ id: 'a', name: 'Phone', sub: 'Last used yesterday' }],
+      appId: 'a',
+      onapp: vi.fn(),
+      value: '',
+      oninput: vi.fn(),
+      isMobile: false,
+    });
+    const field = view.getByText('Last used yesterday').closest('.field');
+    setWidth(1440);
+    await tick();
+    expect(field).not.toHaveClass('tight');
+    connectSettings({ fontSize: () => 'large' });
+    await tick();
+    expect(field).toHaveClass('tight');
+  });
+
   it('shows just the code without apps: the code of an app being added', () => {
     const view = render(SettingsCode, {
       id: 'code',
@@ -671,6 +712,17 @@ describe('SettingsIndex', () => {
     // The mark is for the eye: the words say it.
     expect(links[1]).toHaveAccessibleName('Security Only 2 recovery codes left');
     expect(links[1]!.querySelector('.mark')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('gives a value a second line too where a large font leaves less room than drawn', async () => {
+    const rows = [navRow('profile', 'Profile', { sub: 'Ada Example · ada@example.com' })];
+    const view = render(SettingsIndex, { label: 'Account', groups: [{ rows }] });
+    setWidth(390);
+    await tick();
+    expect(view.container.querySelector('.index')).not.toHaveClass('tight');
+    connectSettings({ fontSize: () => 'large' });
+    await tick();
+    expect(view.container.querySelector('.index')).toHaveClass('tight');
   });
 
   it('keeps the line of a value free until it is known, and leaves it out when there is none', () => {
@@ -1021,6 +1073,47 @@ describe('SettingsSegments', () => {
     connectSettings({ lang: () => 'de' });
     expect(segments().getByRole('radio', { name: 'German, braucht Aufmerksamkeit' })).toBeInTheDocument();
   });
+
+  it('gives a long label some of the others’ room where a large font leaves less than drawn, across a row', async () => {
+    const view = segments({ wide: true });
+    setWidth(360);
+    await tick();
+    expect(view.getByRole('radiogroup')).not.toHaveClass('tight');
+    connectSettings({ fontSize: () => 'large' });
+    await tick();
+    expect(view.getByRole('radiogroup')).toHaveClass('tight');
+    await view.rerender({ wide: false });
+    expect(view.getByRole('radiogroup')).not.toHaveClass('tight');
+  });
+});
+
+describe('SettingsFilterChips', () => {
+  it('scrolls its line by the pixels of a zoomed page', async () => {
+    const undo = zoomPage(1.25);
+    const chip = (value: string) => ({ value, label: value, icon: 'ti-user' as const, count: null, countLabel: '' });
+    const view = render(SettingsFilterChips, {
+      label: 'Status',
+      single: true,
+      all: chip('All'),
+      chips: ['Active', 'Invited', 'Suspended'].map(chip),
+      value: [],
+      onchange: vi.fn(),
+      isMobile: true,
+    });
+    // Without a layout yet there is nothing to scroll.
+    await tick();
+    const line = view.getByRole('radiogroup');
+    const scrollTo = vi.fn();
+    line.scrollTo = scrollTo;
+    // Of its own pixels the line is 300 wide, and the last chip ends 421 from its start.
+    vi.spyOn(line, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 375, 50));
+    const last = view.getByRole('radio', { name: 'Suspended' });
+    vi.spyOn(last, 'getBoundingClientRect').mockReturnValue(new DOMRect(321 * 1.25, 0, 125, 40));
+    await view.rerender({ value: ['Suspended'] });
+    await tick();
+    undo();
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ left: 124, behavior: 'smooth' });
+  });
 });
 
 describe('SettingsField', () => {
@@ -1095,6 +1188,66 @@ describe('SettingsField', () => {
   it('takes the focus as a text area too', () => {
     const view = field({ label: 'Notice', multiline: true, focus: true });
     expect(document.activeElement).toBe(view.getByLabelText('Notice'));
+  });
+});
+
+describe('SettingsRow', () => {
+  const controls = createRawSnippet(() => ({ render: () => '<button type="button">Copy</button>' }));
+  const row = (extra = {}) => {
+    const view = render(SettingsRow, { id: 'r', label: 'Address', controls, isMobile: false, ...extra });
+    return { ...view, row: view.container.querySelector('.row') };
+  };
+
+  it('gives way to a text without room beside the controls, unless they lie under it already or are columns', async () => {
+    const view = row();
+    expect(view.row).toHaveClass('gives');
+    await view.rerender({ stack: 'never' });
+    expect(view.row).not.toHaveClass('gives');
+    expect(view.row).not.toHaveClass('stack');
+    await view.rerender({ isMobile: true });
+    expect(view.row).not.toHaveClass('gives');
+    expect(view.row).not.toHaveClass('stack');
+    await view.rerender({ stack: true });
+    expect(view.row).toHaveClass('stack');
+    expect(view.row).not.toHaveClass('gives');
+    await view.rerender({ isMobile: false });
+    expect(view.row).toHaveClass('gives');
+    await view.rerender({ controls: undefined });
+    expect(view.row).not.toHaveClass('gives');
+  });
+
+  it('breaks a long address or command beside its button, not what else a value says', async () => {
+    const view = row({ val: 'http://mail.internal:8080', valStyle: 'mono' });
+    expect(view.row).not.toHaveClass('gives');
+    await view.rerender({ valStyle: 'code' });
+    expect(view.row).not.toHaveClass('gives');
+    await view.rerender({ val: '1.5.0', valStyle: 'plain' });
+    expect(view.row).toHaveClass('gives');
+  });
+});
+
+describe('SettingsHero’s title', () => {
+  const title = (text: string) =>
+    render(SettingsHero, {
+      id: 'person',
+      eyebrowLogo: BOARD,
+      eyebrow: 'Invitation',
+      title: text,
+      text: 'Invitation pending',
+      isMobile: true,
+    }).container.querySelector('#st-g-person')!;
+
+  it('gives an address places to break at, which leave its text as it is', () => {
+    const address = title('casey.new@example.com');
+    expect(address.textContent).toBe('casey.new@example.com');
+    for (const wbr of address.querySelectorAll('wbr[aria-hidden="true"]')) wbr.replaceWith('|');
+    expect(address.textContent).toBe('casey.|new@|example.|com');
+  });
+
+  it('gives a name none', () => {
+    const name = title('Alex Example-Smith Jr.');
+    expect(name.querySelector('wbr')).toBeNull();
+    expect(name.textContent).toBe('Alex Example-Smith Jr.');
   });
 });
 

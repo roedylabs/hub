@@ -15,6 +15,7 @@
  */
 import { MOBILE_BP } from '@roedy/tokens';
 import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
+import { rectOf, zoomOf } from '@roedy/ui/zoom';
 
 /** Distance of the panel from the edge of the window, in px. */
 const EDGE = 12;
@@ -76,6 +77,8 @@ export class Layer {
   #pressing = false;
   /** What opened the panel through `show(opener)`: Escape returns the focus there instead of to the button. */
   #opener: HTMLElement | null = null;
+  /** The page behind the open panel is laid out anew without another window: its zoom changed ("Font size"). */
+  readonly #page = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.place()) : null;
 
   constructor(options: LayerOptions) {
     this.#o = options;
@@ -168,6 +171,7 @@ export class Layer {
     panel.scrollTop = body.scrollTop = 0;
     enter();
     addEventListener('scroll', this.place, { passive: true, capture: true });
+    this.#page?.observe(host.ownerDocument.body);
     host.ownerDocument.addEventListener('pointerdown', this.#onOutside, true);
     host.dispatchEvent(new Event('toggle'));
     return true;
@@ -187,6 +191,7 @@ export class Layer {
     }
     button.setAttribute('aria-expanded', 'false');
     removeEventListener('scroll', this.place, true);
+    this.#page?.disconnect();
     host.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
     closed?.();
     host.dispatchEvent(new Event('toggle'));
@@ -205,9 +210,29 @@ export class Layer {
     closeSheet(this.sheet ? this.#o.panel : null, this.#scrim, this.#motion(), this.dismiss);
   }
 
-  /** Without animations nothing pops in or glides (`.still`). */
+  /** Before the panel shows, or a message without it. Without animations nothing pops in or glides (`.still`). */
   still(): void {
     this.#o.root.classList.toggle('still', !this.#motion());
+    this.#zoomed();
+  }
+
+  /**
+   * How much the page is zoomed, or the part of it that holds the frame. The frame is as large as what is around it,
+   * only the phone's insets are the window's (`--_zoom` in the style sheets). Enlarged, a message that does not fit one
+   * line takes more (`.large`, as the toast of `@roedy/ui`).
+   */
+  #zoomed(): number {
+    const { host, root } = this.#o;
+    const zoom = zoomOf(host);
+    root.style.setProperty('--_zoom', String(zoom));
+    root.classList.toggle('large', zoom > 1);
+    return zoom;
+  }
+
+  /** The window's width, without a scrollbar that takes room. */
+  #width(): number {
+    const { documentElement: page, defaultView: view } = this.#o.host.ownerDocument;
+    return page.clientWidth || view?.innerWidth || 0;
   }
 
   /**
@@ -228,28 +253,32 @@ export class Layer {
     const view = host.ownerDocument.defaultView;
     if (!this.open || !view) return;
     this.#measure();
+    // All of this is in the panel's own pixels.
+    const zoom = this.#zoomed();
     const { style } = panel;
     if (this.sheet) {
       for (const name of ['left', 'top', 'bottom', 'max-height', 'transform-origin']) style.removeProperty(name);
       return;
     }
-    const at = (this.#o.at ?? button).getBoundingClientRect();
+    const at = rectOf(this.#o.at ?? button);
     const width = panel.offsetWidth;
-    const viewWidth = host.ownerDocument.documentElement.clientWidth || view.innerWidth;
-    const viewHeight = view.innerHeight;
+    const viewWidth = this.#width() / zoom;
+    const viewHeight = view.innerHeight / zoom;
     const start = host.getAttribute('align') === 'start';
     const wanted = start ? at.left - over : at.right + over - width;
     const left = Math.max(EDGE, Math.min(wanted, viewWidth - width - EDGE));
     const below = viewHeight - at.bottom - gap - EDGE;
     const above = at.top - gap - EDGE;
     const up = height() > below && above > below;
-    style.setProperty('left', `${Math.round(left)}px`);
+    // Whole pixels. On a zoomed page they are not whole on the screen, and it lies exactly where the hub's menus do.
+    const px = (value: number) => `${zoom === 1 ? Math.round(value) : value}px`;
+    style.setProperty('left', px(left));
     style.setProperty('max-height', `${Math.max(0, Math.floor(up ? above : below))}px`);
     if (up) {
       style.setProperty('top', 'auto');
-      style.setProperty('bottom', `${Math.round(viewHeight - at.top + gap)}px`);
+      style.setProperty('bottom', px(viewHeight - at.top + gap));
     } else {
-      style.setProperty('top', `${Math.round(at.bottom + gap)}px`);
+      style.setProperty('top', px(at.bottom + gap));
       style.setProperty('bottom', 'auto');
     }
     style.setProperty('transform-origin', `${up ? 'bottom' : 'top'} ${start ? 'left' : 'right'}`);
@@ -263,9 +292,8 @@ export class Layer {
 
   /** Panel or sheet by the window's width; the scrim shows only under the sheet. */
   #measure(): void {
-    const { host, panel, turned } = this.#o;
-    const { documentElement: page, defaultView: view } = host.ownerDocument;
-    const width = page.clientWidth || view?.innerWidth || 0;
+    const { panel, turned } = this.#o;
+    const width = this.#width();
     const sheet = width > 0 && width < MOBILE_BP;
     if (sheet === this.sheet) return;
     this.sheet = sheet;

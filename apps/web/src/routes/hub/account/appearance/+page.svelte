@@ -13,6 +13,7 @@
   choose: every area has its fixed colour.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import {
     Icon,
     radiogroup,
@@ -27,6 +28,7 @@
     type ModeName,
     type SettingsCardSlot,
   } from '@roedy/ui';
+  import { rectOf, zoomOf } from '@roedy/ui/zoom';
   import { appearanceValues } from '#lib/appearance.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
@@ -48,6 +50,52 @@
     if (await prefs.save(patch)) ui.toasts.show(m.appearance_saved());
   }
 
+  /** The font size the page shows. */
+  let size: FontSize = prefs.values.font_size;
+  /** How far the page had been scrolled for the sizes chosen here when it last showed each, until they are saved. */
+  const UNSCROLLED: Record<FontSize, number> = { small: 0, medium: 0, large: 0 };
+  let scrolled = UNSCROLLED;
+  /**
+   * What the page scrolls in, and how far it is by the events. Another size changes `scrollTop` itself at once: a page
+   * that gets lower ends further up, and Firefox keeps the distance in the window's pixels, not in the page's.
+   */
+  let main: HTMLElement | null | undefined;
+  let scrollTop = 0;
+
+  function noteScroll({ target }: Event) {
+    if (main && target === main) scrollTop = main.scrollTop;
+  }
+
+  /**
+   * The font size shows the whole page larger or smaller at once, the choice with it: it stays where it is in the
+   * window as far as the page scrolls, so that the pointer is still on it.
+   */
+  async function setSize(font_size: FontSize) {
+    const choice = document.querySelector('[role="radiogroup"][aria-labelledby="st-l-size"]');
+    main = choice?.closest('main');
+    const before = choice ? rectOf(choice).top * zoomOf(choice) : 0;
+    const from = (main?.scrollTop ?? 0) - scrolled[size];
+    size = font_size;
+    const saved = set({ font_size });
+    await tick();
+    if (!choice || !main) return;
+    main.scrollTop += rectOf(choice).top - before / zoomOf(choice);
+    scrollTop = main.scrollTop;
+    scrolled = { ...scrolled, [font_size]: scrollTop - from };
+    await saved;
+    // Saved or gone back by now: if the size changes later, it was chosen in another tab, and the page stays.
+    scrolled = UNSCROLLED;
+  }
+
+  // A size that is not saved goes back, and the page to where it was with the size that is left. At once: `save()` answers
+  // only when all that was changed since is sent, too.
+  $effect(() => {
+    const { font_size } = values;
+    const back = scrolled[font_size] - scrolled[size];
+    size = font_size;
+    if (main && back) main.scrollTop = scrollTop + back;
+  });
+
   const cards: SettingsCardSlot[] = [
     { key: 'scheme', col: 'L', card: scheme },
     { key: 'text', col: 'L', card: text },
@@ -55,9 +103,18 @@
   ];
 </script>
 
+<svelte:document onscrollcapture={noteScroll} />
+
 {#snippet scheme()}
   <SettingsCard id="scheme" title={m.appearance_tab_mode()} desc={m.appearance_mode_desc()} index={0} {isMobile}>
-    <div class="modes" class:mob={isMobile} role="radiogroup" aria-labelledby="st-g-scheme" use:radiogroup>
+    <div
+      class="modes"
+      class:mob={isMobile}
+      class:tight={ui.isTight && !ui.isWide}
+      role="radiogroup"
+      aria-labelledby="st-g-scheme"
+      use:radiogroup
+    >
       {#each v.modeCards as c (c.name)}
         <button
           type="button"
@@ -102,7 +159,7 @@
           options={v.fontOpts}
           value={values.font_size}
           wide={isMobile}
-          onchange={(font_size: string) => void set({ font_size: font_size as FontSize })}
+          onchange={(font_size: string) => void setSize(font_size as FontSize)}
         />
       {/snippet}
     </SettingsRow>
@@ -157,6 +214,11 @@
     padding: 10px;
   }
 
+  .modes.tight {
+    gap: 6px;
+    padding: 8px;
+  }
+
   .mode {
     min-width: 0;
     display: flex;
@@ -175,6 +237,10 @@
 
   .mob .mode {
     background: var(--surface2);
+  }
+
+  .tight .mode {
+    padding-inline: 6px;
   }
 
   .mode.on {
@@ -259,10 +325,22 @@
     padding: 0 4px;
   }
 
-  /* The phone: the dot and the name alone and closer, so that "System" and "Dunkel" fit whole from 360 px on */
+  /* The phone: the dot and the name alone and closer, so that "System" and "Dunkel" fit whole from 360 px on, and with
+     less room around them (`ui.isTight`) at 360 px with a large font too */
   .mob .foot {
     gap: 6px;
     padding: 0;
+  }
+
+  .tight .foot {
+    gap: 5px;
+    padding: 0;
+  }
+
+  .tight .check {
+    width: 18px;
+    height: 18px;
+    font-size: 12px;
   }
 
   .check {

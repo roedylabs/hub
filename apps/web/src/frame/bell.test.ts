@@ -441,14 +441,21 @@ describe('<roedy-notification-bell>', () => {
     beforeEach(() => {
       watched = [];
       class Sizes {
+        readonly #resized: () => void;
+        #dialogs: Element[] = [];
         constructor(callback: () => void) {
-          resized = callback;
+          this.#resized = callback;
         }
         observe(element: Element) {
-          watched.push(element);
+          // The page itself is watched for the panel's place.
+          if (element === document.body) return;
+          this.#dialogs.push(element);
+          watched = this.#dialogs;
+          resized = this.#resized;
         }
         disconnect() {
-          watched = [];
+          if (watched === this.#dialogs) watched = [];
+          this.#dialogs = [];
         }
       }
       vi.stubGlobal('ResizeObserver', Sizes);

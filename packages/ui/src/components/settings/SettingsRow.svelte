@@ -17,8 +17,10 @@
   the ones not chosen are dimmed. An option may be a card of its own
   (`radio.card`: the role in "Invite people"; the page lays the cards out).
   On the phone, `stack` puts the controls under the text, with `always` on
-  the desktop as well. `off` dims a row whose setting has no effect right now
-  (how often the hub backs up, while it doesn't by itself).
+  the desktop as well. With a large font they go there by themselves where a
+  word would break beside them, except with `never`. `off` dims a row whose
+  setting has no effect right now (how often the hub backs up, while it doesn't
+  by itself).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -88,9 +90,10 @@
     /**
      * Phone: the controls under the text – at their own width (buttons), or `wide` across the row and closer to the
      * text (segments, menus, swatches). `always`: like buttons on the phone, and on the desktop under the text as well,
-     * at the row's end (two buttons that would leave a long text no room beside them).
+     * at the row's end (two buttons that would leave a long text no room beside them). `never`: beside the text at
+     * every font size (boxes in columns, under their heads).
      */
-    stack?: boolean | 'wide' | 'always' | undefined;
+    stack?: boolean | 'wide' | 'always' | 'never' | undefined;
     /** The setting has no effect right now: dimmed and announced as unavailable; its controls are locked by the page. */
     off?: boolean | undefined;
     /** Hide the row's own line (only the editor shows: the log's search). */
@@ -141,6 +144,9 @@
   const lid = $derived(`st-l-${id}`);
   const did = $derived(`st-d-${id}`);
   const valued = $derived(variant !== 'plain');
+  /** The controls under the text, and the ones that go there with a large font where a word would break beside them. */
+  const stacked = $derived(isMobile ? !!stack && stack !== 'never' : stack === 'always');
+  const gives = $derived(!!controls && !stacked && stack !== 'never' && !/mono|code/.test(val ? valStyle : ''));
   /** The chosen option of a radio group: the tilted accent tile. */
   const chosen = $derived(!!radio?.checked);
   const t = $derived(
@@ -171,7 +177,8 @@
   class:first
   class:last
   class:mob={isMobile}
-  class:stack={isMobile ? !!stack : stack === 'always'}
+  class:stack={stacked}
+  class:gives
   class:wide={isMobile && stack === 'wide'}
   class:end={!isMobile && stack === 'always'}
   class:nav={!!nav || !!radio}
@@ -538,6 +545,30 @@
   .end .ctl {
     align-self: flex-end;
     justify-content: flex-end;
+  }
+
+  /* With a large font the controls go under the text where one of its words would break beside them, or where it had
+     less than 90 px there; on the desktop to the row's end. A long address or command breaks beside its button. */
+  :global([data-font-size='large']) .gives .main {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+
+  :global([data-font-size='large']) .gives .lead {
+    flex-basis: min-content;
+  }
+
+  :global([data-font-size='large']) .gives .text {
+    min-width: 90px;
+  }
+
+  :global([data-font-size='large']) .gives :is(.lbl, .desc, .desc2) {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  :global([data-font-size='large']) .gives:not(.mob) .ctl {
+    margin-left: auto;
   }
 
   .go {

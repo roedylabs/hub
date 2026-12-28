@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { zoomPage } from '@roedy/ui/testing';
 import { keepPlace } from '#lib/keep-place.ts';
 
 const ROW = 80;
 
-/** A scrolling `main` with a list of rows of `ROW` px, laid out as a browser would (jsdom has no layout). */
-function listOf(ids: string[], scrollTop = 0) {
+/**
+ * A scrolling `main` with a list of rows of `ROW` px, laid out as a browser would (jsdom has no layout); on a page with
+ * a `zoom` all of it is that much larger on the screen.
+ */
+function listOf(ids: string[], scrollTop = 0, zoom = 1) {
   const main = document.body.appendChild(document.createElement('main'));
   const list = main.appendChild(document.createElement('div'));
   main.scrollTop = scrollTop;
@@ -19,7 +23,7 @@ function listOf(ids: string[], scrollTop = 0) {
         row.innerHTML = `<a href="/${id}">${id}</a><button>Remove ${id}</button>`;
         row.getBoundingClientRect = () => {
           const top = [...list.children].indexOf(row) * ROW - main.scrollTop;
-          return { top, bottom: top + ROW } as DOMRect;
+          return { top: top * zoom, bottom: (top + ROW) * zoom } as DOMRect;
         };
         return row;
       }),
@@ -49,6 +53,23 @@ describe('keepPlace', () => {
     draw(['a', 'c', 'd']);
     settle();
     expect(row('c').getBoundingClientRect().top).toBe(next);
+  });
+
+  it('scrolls by the pixels of a zoomed page', () => {
+    const unzoom = zoomPage(1.25);
+    const { main, list, draw } = listOf(['a', 'b', 'c', 'd'], 100, 1.25);
+    let settle = keepPlace(list, { hold: true });
+    draw(['new', 'a', 'b', 'c', 'd']);
+    settle();
+    expect(main.scrollTop).toBe(180);
+    // A head over the first 56 px, 70 on the screen, leaves 4 px of `b`: what comes after it moves nothing.
+    const head = document.createElement('div');
+    head.getBoundingClientRect = () => ({ bottom: 70 }) as DOMRect;
+    settle = keepPlace(list, { head, hold: true });
+    draw(['new', 'a', 'b', 'next', 'c', 'd']);
+    settle();
+    unzoom();
+    expect(main.scrollTop).toBe(180);
   });
 
   it('reckons with a head that covers the first rows', () => {

@@ -7,6 +7,8 @@
  * empty list is marked `data-empty` and can take it (`tabindex="-1"`).
  */
 
+import { rectOf } from '@roedy/ui/zoom';
+
 export interface PlaceOptions {
   /** A head that stays at the top while the rows scroll under it: what it covers is not on screen. */
   head?: HTMLElement | null | undefined;
@@ -27,9 +29,9 @@ export function keepPlace(list: HTMLElement, { head, hold }: PlaceOptions): () =
 
   const places: { id: string | undefined; top: number }[] = [];
   if (hold && scroller && scroller.scrollTop > 0) {
-    const edge = Math.max(scroller.getBoundingClientRect().top, head?.getBoundingClientRect().bottom ?? -Infinity);
+    const edge = Math.max(rectOf(scroller).top, head ? rectOf(head).bottom : -Infinity);
     for (const row of before) {
-      const { top, bottom } = row.getBoundingClientRect();
+      const { top, bottom } = rectOf(row);
       if (bottom > edge) places.push({ id: row.dataset.row, top });
     }
   }
@@ -44,7 +46,7 @@ export function keepPlace(list: HTMLElement, { head, hold }: PlaceOptions): () =
     // The first row that was on screen and is still there goes back to where it was.
     const place = places.find(({ id }) => after.has(id));
     const row = place && after.get(place.id);
-    if (scroller && place && row) scroller.scrollTop += row.getBoundingClientRect().top - place.top;
+    if (scroller && place && row) scroller.scrollTop += rectOf(row).top - place.top;
 
     if (!focused || focused.isConnected) return;
     // The same row if it only moved, else the next one, else the one before, else the first or what stands for none.

@@ -17,12 +17,13 @@
  * Edge to edge (viewport-fit=cover): the page draws behind the phone's navigation bar, so its canvas colours
  * that bar too. Full-height layouts end above it (--sab) and keep clear of a top cutout (--sat) and of side
  * cutouts in landscape (--sal, --sar); all are 0 without insets. The body's canvas fills the strips around.
+ * They are the window's own, so divided by the page's zoom like its size (--window-w, --window-h).
  */
 :root {
-  --sat: env(safe-area-inset-top, 0px);
-  --sab: env(safe-area-inset-bottom, 0px);
-  --sal: env(safe-area-inset-left, 0px);
-  --sar: env(safe-area-inset-right, 0px);
+  --sat: calc(env(safe-area-inset-top, 0px) / var(--zoom));
+  --sab: calc(env(safe-area-inset-bottom, 0px) / var(--zoom));
+  --sal: calc(env(safe-area-inset-left, 0px) / var(--zoom));
+  --sar: calc(env(safe-area-inset-right, 0px) / var(--zoom));
 }
 
 html,

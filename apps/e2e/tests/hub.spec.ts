@@ -597,7 +597,9 @@ test('the app switcher in the example app, under its strict CSP', async ({ brows
   );
 });
 
-test('the account menu in the example app: sign-in, colour scheme and language, sign-out', async ({ browser }) => {
+test('the account menu in the example app: sign-in, colour scheme, language and font size, sign-out', async ({
+  browser,
+}) => {
   // A session of its own, since the test ends it. Signed out, the menu leads to the sign-in and back.
   const context = await newContext(browser, { view: 'desktop', theme: 'light' });
   const page = await newPage(context);
@@ -683,6 +685,23 @@ test('the account menu in the example app: sign-in, colour scheme and language, 
   await hub.getByRole('radio', { name: 'System' }).click();
   await expect(menu.getByRole('radio', { name: 'Light' })).toBeChecked();
   await expect(pop).toHaveCSS('background-color', 'rgb(255, 253, 250)');
+
+  // The font size zooms the app's page and the open menu with it, which stays under the avatar.
+  const rect = (part: typeof pop) => part.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
+  const placed = async () => {
+    const [at, box] = [await rect(avatar), await rect(pop)];
+    return { width: box.width, gap: box.top - at.bottom };
+  };
+  const medium = await placed();
+  await hub.getByRole('radio', { name: 'Large' }).click();
+  for (const tab of [page, other]) await expect(tab.locator('body')).toHaveCSS('zoom', '1.1');
+  await expect(async () => {
+    const { width, gap } = await placed();
+    expect(width).toBeCloseTo(medium.width * 1.1, 0);
+    expect(Math.abs(gap - medium.gap * 1.1)).toBeLessThanOrEqual(1);
+  }).toPass();
+  await hub.getByRole('radio', { name: 'Medium' }).click();
+  await expect(page.locator('body')).toHaveCSS('zoom', '1');
 
   const loggedOut = page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/logout'));
   await menu.getByRole('button', { name: 'Sign out' }).click();

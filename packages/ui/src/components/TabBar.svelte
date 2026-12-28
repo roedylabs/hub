@@ -3,7 +3,9 @@
   label; the current tab's tile in the accent, tilted (`aria-current="page"`).
   A count shows on the tile's corner, and what it counts in the name
   ("Notifications 3 unread"). The bar has no ground of its own: it lies on the
-  canvas under the page's panel, as Roedy Mail's.
+  canvas under the page's panel, as Roedy Mail's. The tabs are equally wide;
+  with little room (`ui.isTight`) a long label takes what it needs from the
+  others instead of running into its neighbour's.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/TabBar.svelte`),
   in the design of the hub's home page (canvas "Startseite").
@@ -12,6 +14,7 @@
   import Icon from './Icon.svelte';
   import type { IconName } from '../icons.ts';
   import type { SettingsNavBadge } from '../settings-frame.ts';
+  import { ui } from '../state/ui.svelte.ts';
 
   export interface Tab {
     id: string;
@@ -26,7 +29,7 @@
   let { label, tabs }: { label: string; tabs: Tab[] } = $props();
 </script>
 
-<nav aria-label={label}>
+<nav aria-label={label} class:tight={ui.isTight}>
   {#each tabs as tab (tab.id)}
     <button type="button" class:on={tab.current} aria-current={tab.current ? 'page' : undefined} onclick={tab.onClick}>
       <span class="tile">
@@ -60,6 +63,10 @@
     font-size: 11.5px;
     font-weight: 600;
     transition: color var(--dur, 220ms);
+  }
+
+  .tight button {
+    min-width: min-content;
   }
 
   button.on {

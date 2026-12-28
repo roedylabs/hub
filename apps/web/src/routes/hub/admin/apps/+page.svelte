@@ -10,9 +10,9 @@
   events wait), the switch "Switched on" (off asks first) and "Move up" and
   "Move down" – buttons, so the keyboard and screen readers move an app too:
   the new position is announced, the row lights up and the focus stays. A
-  row opens its page, the hub's as an app's. On the phone the status stands
-  in the app's lines, the switch with its label and the two buttons in a line
-  of their own.
+  row opens its page, the hub's as an app's. On the phone, and in a small
+  window with a large font, the status stands in the app's lines, the switch
+  with its label and the two buttons in a line of their own.
 
   "Add app" is the page's main action (`ui.pageAction`), not while the list
   failed to load. Its dialog turns into the app's pairing code, shown this
@@ -55,10 +55,15 @@
   import AddressField from '#lib/components/AddressField.svelte';
   import PairingCode from '#lib/components/PairingCode.svelte';
   import { m } from '#lib/paraglide/messages.js';
+  import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
   const p = new AppsPage();
   const isMobile = $derived(ui.isMobile);
+  /** The rows as on the phone: in a small window with a large font, too, there is no room for the desktop's columns. */
+  const folded = $derived(isMobile || (ui.isNarrow && ui.isTight));
+  /** Only a large font gives the columns less room than drawn: then what does not fit one line takes two. */
+  const large = $derived(prefs.values.font_size === 'large');
   const failed = $derived(p.status === 'failed');
   /** Clock for the status details (pairing code validity, last contact), every 30 seconds and with a new code. */
   let now = $state(Date.now());
@@ -235,7 +240,7 @@
 
 <!-- The phone: a line with the dot, under the entries. -->
 {#snippet statusLine(r: Lines)}
-  {#if isMobile}
+  {#if folded}
     <span class="sline">
       <span class="dot" aria-hidden="true"></span>
       <span class="cut">{r.status.label}</span>
@@ -246,7 +251,7 @@
 
 <!-- The desktop: a pill, under it what the status means. -->
 {#snippet statusCell(r: Lines)}
-  {#if !isMobile}
+  {#if !folded}
     <span class="status">
       <span class="pill"><span class="dot" aria-hidden="true"></span><span class="cut">{r.status.label}</span></span>
       <span class="detail">
@@ -258,12 +263,12 @@
 {/snippet}
 
 {#snippet chevron()}
-  {#if !isMobile}<span class="chev" aria-hidden="true"><Icon name="ti-chevron-right" /></span>{/if}
+  {#if !folded}<span class="chev" aria-hidden="true"><Icon name="ti-chevron-right" /></span>{/if}
 {/snippet}
 
 {#snippet hubCard()}
   <SettingsCard id="hubapp" labelledby="ap-hub" pad="none" {isMobile}>
-    <div class="apps" class:mob={isMobile}>
+    <div class="apps" class:mob={folded} class:large>
       <div class="row st-hub">
         <a class="go" href={resolve('/hub/admin/apps/hub')} aria-label={linkName(hub)}></a>
         <span class="logo" aria-hidden="true"><AppIcon logo={LOGOS.hub} size={44} /></span>
@@ -339,7 +344,7 @@
         onchange={() => p.setEnabled(r.slug, !r.on)}
       />
     </span>
-    {#if isMobile}
+    {#if folded}
       <span class="line" aria-hidden="true"></span>
       <span class="swtext" aria-hidden="true">{onText}</span>
     {/if}
@@ -350,7 +355,7 @@
 
 {#snippet listCard()}
   <SettingsCard id="applist" labelledby="st-h1" pad="none" {isMobile}>
-    <div class="apps" class:mob={isMobile}>
+    <div class="apps" class:mob={folded} class:large>
       <p class="hint"><Icon name="ti-home" /><span>{m.apps_order_hint()}</span></p>
       <ol aria-label={m.apps_list_label()}>
         {#each rows as r (r.slug)}
@@ -518,6 +523,14 @@
     .row {
       grid-template-columns: 44px minmax(0, 1.1fr) minmax(0, 1fr) 54px 88px 20px;
       column-gap: 12px;
+    }
+  }
+
+  /* Still less room with a large font: closer, and the texts in two lines (below). */
+  @container (width < 600px) {
+    .large:not(.mob) .row {
+      grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.35fr) 54px 88px 20px;
+      column-gap: 6px;
     }
   }
 
@@ -832,6 +845,11 @@
     color: var(--mfg);
   }
 
+  /* With a large font the column takes its word's width. */
+  .large .swtext {
+    overflow: visible;
+  }
+
   .moves {
     position: relative;
     z-index: 2;
@@ -894,6 +912,31 @@
     .mv:not([aria-disabled]):hover {
       background: var(--hov);
       color: var(--fg);
+    }
+  }
+
+  /* The desktop's columns with little room: the address and the status wrap instead of being cut off. */
+  @container (width < 600px) {
+    .large:not(.mob) :is(.sub, .pill .cut) {
+      white-space: normal;
+      text-wrap: balance;
+    }
+
+    .large:not(.mob) .pill {
+      height: auto;
+      min-height: 26px;
+      gap: 5px;
+      padding: 4px 9px 4px 8px;
+      line-height: 1.25;
+    }
+
+    .large:not(.mob) .upd {
+      flex-shrink: 1;
+      height: auto;
+      min-height: 22px;
+      padding-block: 3px;
+      line-height: 1.2;
+      white-space: normal;
     }
   }
 </style>

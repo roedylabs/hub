@@ -9,11 +9,12 @@
   (or a click) chooses, Escape closes back to the button, Tab or a click
   elsewhere closes it. One app: the app as a fixed value. Locked (a running
   lock): disabled and faded like the boxes; while a code is checked the
-  menu does not open.
+  menu does not open. When the app was last used keeps to one line; with
+  little room (`ui.isTight`) it takes a second one.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
-  import { Icon } from '@roedy/ui';
+  import { Icon, ui } from '@roedy/ui';
 
   /** An app as the field shows it: its name and when it was last used. */
   export interface AppOption {
@@ -123,7 +124,13 @@
   }
 </script>
 
-<div class="fld" class:mobile style:--app-h={mobile ? '52px' : '58px'} style:--app-op={locked ? 0.45 : 1}>
+<div
+  class="fld"
+  class:mobile
+  class:tight={ui.isTight}
+  style:--app-h={mobile ? '52px' : '58px'}
+  style:--app-op={locked ? 0.45 : 1}
+>
   <span id="si-app-l" class="lbl">{label}</span>
   {#if apps.length > 1}
     <div class="pop" class:open {onfocusout}>
@@ -335,6 +342,16 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .tight :is(.pick, .one) {
+    height: auto;
+    min-height: var(--app-h);
+    padding-block: 4px;
+  }
+
+  .tight .sub {
+    white-space: normal;
   }
 
   .sel {

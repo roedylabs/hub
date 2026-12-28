@@ -1,5 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { zoomPage } from './testing/index.ts';
 import {
   BAR_STUCK_MAX,
   bottomBar,
@@ -25,16 +26,18 @@ function bar(top: number | (() => number), height: number): HTMLElement {
 /**
  * The row of buttons of a sheet as laid out: `bottom` px above the lower edge of a window `viewport` px high, in a
  * dialog that starts at `sheetTop` in its backdrop. On the screen the dialog is still under the window, as while the
- * sheet glides in, and its rectangles are a little off.
+ * sheet glides in, and its rectangles are a little off; on a page with a `zoom` they are that much larger.
  */
-function row(viewport: number, bottom: number, height: number, sheetTop = 200): HTMLElement {
+function row(viewport: number, bottom: number, height: number, sheetTop = 200, zoom = 1): HTMLElement {
   const layer = document.createElement('div');
   const dialog = layer.appendChild(document.createElement('div'));
   const el = dialog.appendChild(document.createElement('div'));
   document.body.append(layer);
   const lay = (node: HTMLElement, parent: HTMLElement | null, top: number, shown: number, height: number) => {
     Object.defineProperties(node, { offsetParent: { value: parent }, offsetTop: { value: Math.round(top) } });
-    vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ y: shown, width: 360, height }));
+    vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ y: shown * zoom, width: 360 * zoom, height: height * zoom }),
+    );
   };
   const inside = viewport - sheetTop - bottom - height;
   lay(layer, null, 0, 0, viewport);
@@ -49,7 +52,6 @@ const leave = (cleanup: void | (() => void)) => {
 
 afterEach(() => {
   document.body.replaceChildren();
-  document.documentElement.style.removeProperty('--sab');
   vi.unstubAllGlobals();
 });
 
@@ -156,13 +158,37 @@ describe('toastLift', () => {
     expect(toastLift.bottom).toBeNull();
   });
 
-  it('measures from the edge of the shell, which ends above the phone’s navigation bar', () => {
+  /** A toast in the shell, whose lower edge is at `bottom` in the window. */
+  function toastIn(bottom: number): HTMLElement {
+    const el = document.body.appendChild(document.createElement('div'));
+    Object.defineProperty(el, 'offsetParent', { value: bar(0, bottom) });
+    return el;
+  }
+
+  it('measures from the edge of the shell the toast lies in, which ends above the phone’s navigation bar', () => {
     vi.stubGlobal('innerHeight', 844);
-    document.documentElement.style.setProperty('--sab', '34px');
     // 12 px above the shell's edge, that is 46 px above the window's.
     const unsaved = unsavedBar(bar(844 - 34 - 12 - 60, 60));
+    const gone = toastLift.addToast(toastIn(844 - 34));
+    expect(toastLift.bottom).toBe(84);
+    gone();
+    // A shell that ends below the window, as `innerHeight` is rounded down.
+    const other = toastLift.addToast(toastIn(844.4));
+    expect(toastLift.bottom).toBe(118);
+    other();
+    leave(unsaved);
+  });
+
+  it('measures in the pixels of a zoomed page: 12 of them above the bar', () => {
+    const unzoom = zoomPage(1.25);
+    vi.stubGlobal('innerHeight', 1000);
+    // A window 800 px high in the page's own; the shell ends 40 px above it, the bar, 60 px high, 12 px further up.
+    const gone = toastLift.addToast(toastIn(1.25 * 760));
+    const unsaved = unsavedBar(bar(1.25 * 688, 1.25 * 60));
     expect(toastLift.bottom).toBe(84);
     leave(unsaved);
+    gone();
+    unzoom();
   });
 
   describe('over a sheet', () => {
@@ -176,6 +202,15 @@ describe('toastLift', () => {
       const both = sheetButtons(true)(row(780, 22, 50));
       expect(toastLift.bottom).toBe(84);
       leave(both);
+    });
+
+    it('sits as many of its own pixels above them on a zoomed page', () => {
+      const unzoom = zoomPage(1.25);
+      vi.stubGlobal('innerHeight', 1.25 * 780);
+      const done = sheetButtons(true)(row(780, 0, 94, 200, 1.25));
+      expect(toastLift.bottom).toBe(106);
+      leave(done);
+      unzoom();
     });
 
     it('is not a pixel off where the sheet starts between two pixels', () => {

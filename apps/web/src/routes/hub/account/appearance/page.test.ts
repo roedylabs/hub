@@ -1,9 +1,11 @@
 // Account › Appearance on the frame's cards: the colour scheme as three cards, Text & motion and Layout as rows,
 // every choice saved through `PUT settings`, "Saved" once the server saved font size, animations or density.
 import { fireEvent, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
 import { ui } from '@roedy/ui';
+import { zoomPage } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
@@ -13,6 +15,7 @@ const STORED: { version: number; settings: Partial<Settings> } = { version: 3, s
 const saved = (version: number, settings: Record<string, unknown>) => ({
   body: { version, settings: { ...STORED.settings, ...settings } },
 });
+const NOT_SAVED = { status: 500, body: { error: 'internal' } };
 
 function group(name: string) {
   return within(screen.getByRole('radiogroup', { name }));
@@ -27,6 +30,27 @@ async function loaded(api: ApiRoutes = {}, stored = STORED) {
   const view = renderSignedIn(Page, { role: 'user', api: { 'GET settings': [{ body: stored }], ...api } });
   await prefs.load();
   return view;
+}
+
+/**
+ * The page in the layout's `main`, scrolled to its end, 200 px, with the font size's row 500 px down it. With a smaller
+ * font the end is further up: the browser moves the page there before anything else can. With another size Firefox keeps
+ * how far it is scrolled in the window's pixels, the other browsers in the page's.
+ */
+function atEnd(view: { container: HTMLElement }, firefox = false) {
+  const main = document.body.appendChild(document.createElement('main'));
+  main.append(view.container);
+  const ends = { small: 130, medium: 200, large: 272 };
+  const zooms = { small: 0.92, medium: 1, large: 1.1 };
+  const kept = () => (firefox ? zooms[prefs.values.font_size] : 1);
+  let top = 200;
+  Object.defineProperty(main, 'scrollTop', {
+    get: () => (top = Math.min(top, ends[prefs.values.font_size] * kept())) / kept(),
+    set: (to: number) => (top = Math.min(to, ends[prefs.values.font_size]) * kept()),
+  });
+  screen.getByRole('radiogroup', { name: 'Font size' }).getBoundingClientRect = () =>
+    new DOMRect(0, (500 - main.scrollTop) * zooms[prefs.values.font_size], 240, 44);
+  return main;
 }
 
 const puts = (view: { calls: { method: string; body?: unknown }[] }) =>
@@ -82,6 +106,22 @@ describe('Appearance page', () => {
     // Below it the dot, the scheme's symbol and its name.
     expect(light.querySelector('.foot .check')).not.toBeNull();
     expect(light.querySelector('.foot .icon .tabler-icon-sun')).not.toBeNull();
+  });
+
+  it('sets the cards closer where a large font leaves less room than drawn, not beside a second column', async () => {
+    prefs.set({ font_size: 'large' });
+    setPhone(true);
+    renderSignedIn(Page);
+    const cards = screen.getByRole('radiogroup', { name: 'Color scheme' });
+    expect(cards).toHaveClass('mob', 'tight');
+    prefs.set({ font_size: 'medium' });
+    await tick();
+    expect(cards).not.toHaveClass('tight');
+    prefs.set({ font_size: 'large' });
+    vi.stubGlobal('innerWidth', 1440);
+    window.dispatchEvent(new Event('resize'));
+    await tick();
+    expect(cards).not.toHaveClass('tight');
   });
 
   it('has no accent to choose and nothing set by an administrator', () => {
@@ -161,6 +201,208 @@ describe('Appearance page', () => {
       { version: 4, settings: { animations: false } },
       { version: 5, settings: { density: 'compact' } },
     ]);
+  });
+
+  it('keeps the font size’s row where it is in the window while the page grows and shrinks, and the focus', async () => {
+    const view = await loaded({
+      'PUT settings': [saved(4, { font_size: 'large' }), saved(5, { font_size: 'small' })],
+    });
+    // The page scrolls in the layout's `main`, as here; the row is 500 px down it.
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const zoom = () => ({ small: 0.92, medium: 1, large: 1.1 })[prefs.values.font_size];
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () => new DOMRect(0, (500 - main.scrollTop) * zoom(), 240, 44);
+    for (const [name, size] of [
+      ['Large', 1.1],
+      ['Small', 0.92],
+    ] as const) {
+      const unzoom = zoomPage(size);
+      const button = group('Font size').getByRole('radio', { name });
+      button.focus();
+      await fireEvent.click(button);
+      await vi.waitFor(() => expect(row.getBoundingClientRect().top).toBeCloseTo(300));
+      // Saved, it stays there.
+      await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+      ui.toasts.dismiss();
+      await new Promise((resolve) => setTimeout(resolve));
+      unzoom();
+      expect(main.scrollTop).toBeCloseTo(500 - 300 / size);
+      expect(button).toHaveFocus();
+    }
+    main.remove();
+  });
+
+  it('keeps it there also where the browser has no `currentCSSZoom` and gives the page’s own pixels', async () => {
+    const view = await loaded({ 'PUT settings': [saved(4, { font_size: 'large' })] });
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const zoom = () => (prefs.values.font_size === 'large' ? 1.1 : 1);
+    const style = window.getComputedStyle.bind(window);
+    const styles = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockImplementation((el, pseudo) =>
+        el === document.body ? ({ zoom: String(zoom()) } as unknown as CSSStyleDeclaration) : style(el, pseudo),
+      );
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () => new DOMRect(0, 500 - main.scrollTop, 240, 44);
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    // 300 px down the window before and after.
+    await vi.waitFor(() => expect(row.getBoundingClientRect().top * zoom()).toBeCloseTo(300));
+    styles.mockRestore();
+    main.remove();
+  });
+
+  it('scrolls back when a font size is not saved and goes back', async () => {
+    const view = await loaded({ 'PUT settings': [{ status: 500, body: { error: 'internal' } }] });
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () =>
+      new DOMRect(0, (500 - main.scrollTop) * (prefs.values.font_size === 'large' ? 1.1 : 1), 240, 44);
+    const unzoom = zoomPage(1.1);
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(500 - 300 / 1.1));
+    unzoom();
+    await vi.waitFor(() => expect(prefs.values.font_size).toBe('medium'));
+    await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(200));
+    main.remove();
+  });
+
+  it.each([
+    { browser: 'Chrome', name: 'Large', waits: false, chosen: 500 - 300 / 1.1, back: 200 },
+    { browser: 'Chrome', name: 'Small', waits: false, chosen: 130, back: 200 },
+    { browser: 'Chrome', name: 'Large', waits: true, chosen: 500 - 300 / 1.1, back: 150 },
+    { browser: 'Chrome', name: 'Small', waits: true, chosen: 130, back: 150 },
+    { browser: 'Firefox', name: 'Large', waits: true, chosen: 500 - 300 / 1.1, back: 150 },
+    { browser: 'Firefox', name: 'Small', waits: true, chosen: 130, back: 150 },
+  ])('goes back to the end of the page at once in $browser: $name, scrolled and more to save: $waits', async (one) => {
+    const { browser, name, waits, chosen, back } = one;
+    let fail = (): void => {};
+    const view = await loaded({
+      'PUT settings': [
+        () => new Promise<typeof NOT_SAVED>((resolve) => (fail = () => resolve(NOT_SAVED))),
+        () => new Promise<never>(() => {}),
+      ],
+    });
+    const main = atEnd(view, browser === 'Firefox');
+    const unzoom = zoomPage(name === 'Large' ? 1.1 : 0.92);
+    await fireEvent.click(group('Font size').getByRole('radio', { name }));
+    await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(chosen));
+    unzoom();
+    if (waits) {
+      await fireEvent.click(group('Density').getByRole('radio', { name: 'Compact' }));
+      main.scrollTop -= 50;
+      await fireEvent.scroll(main);
+    }
+    fail();
+    await vi.waitFor(() => expect(prefs.values.font_size).toBe('medium'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(main.scrollTop).toBeCloseTo(back);
+    main.remove();
+  });
+
+  it('stays where it is when another tab changes the size once the one chosen here is saved', async () => {
+    const view = await loaded({
+      'GET settings': [{ body: STORED }, saved(5, { font_size: 'medium' })],
+      'PUT settings': [saved(4, { font_size: 'small' })],
+    });
+    const main = atEnd(view);
+    const unzoom = zoomPage(0.92);
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Small' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    unzoom();
+    expect(main.scrollTop).toBe(130);
+    main.scrollTop = 0;
+    await fireEvent.scroll(main);
+    await prefs.follow();
+    await tick();
+    expect(checked('Font size')).toHaveTextContent('Medium');
+    expect(main.scrollTop).toBe(0);
+    main.remove();
+  });
+
+  // The first answer comes once the sizes are chosen. Those that waited for it are sent as one, the last.
+  it.each([
+    {
+      when: 'something else before two sizes is not saved',
+      before: 'Compact',
+      choices: ['Large', 'Small'],
+      answers: [NOT_SAVED, saved(4, { font_size: 'small' })],
+      left: 'small',
+    },
+    {
+      when: 'the size left is one chosen twice',
+      before: 'Compact',
+      choices: ['Large', 'Small', 'Large'],
+      answers: [NOT_SAVED, saved(4, { font_size: 'large' })],
+      left: 'large',
+    },
+    {
+      when: 'only the first of two sizes is saved',
+      before: null,
+      choices: ['Large', 'Small'],
+      answers: [saved(4, { font_size: 'large' }), NOT_SAVED],
+      left: 'large',
+    },
+  ] as const)('stays where the size that is left was chosen: $when', async ({ before, choices, answers, left }) => {
+    let answer = (): void => {};
+    const first = new Promise<(typeof answers)[0]>((resolve) => (answer = () => resolve(answers[0])));
+    const view = await loaded({ 'PUT settings': [() => first, answers[1]] });
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const zooms = { small: 0.92, medium: 1, large: 1.1 };
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () => new DOMRect(0, (500 - main.scrollTop) * zooms[prefs.values.font_size], 240, 44);
+    if (before) await fireEvent.click(group('Density').getByRole('radio', { name: before }));
+    let unzoom = (): void => {};
+    for (const name of choices) {
+      const zoom = name === 'Large' ? zooms.large : zooms.small;
+      unzoom = zoomPage(zoom);
+      await fireEvent.click(group('Font size').getByRole('radio', { name }));
+      await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(500 - 300 / zoom));
+    }
+    answer();
+    await prefs.settled();
+    await new Promise((resolve) => setTimeout(resolve));
+    unzoom();
+    expect(prefs.values).toMatchObject({ font_size: left, density: 'normal' });
+    expect(main.scrollTop).toBeCloseTo(500 - 300 / zooms[left]);
+    main.remove();
+  });
+
+  it('does not scroll the next page when a font size is not saved after this one was left', async () => {
+    let fail = (): void => {};
+    const view = await loaded({
+      'PUT settings': [
+        () =>
+          new Promise<{ status: number; body: unknown }>((resolve) => {
+            fail = () => resolve({ status: 500, body: { error: 'internal' } });
+          }),
+      ],
+    });
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () =>
+      new DOMRect(0, (500 - main.scrollTop) * (prefs.values.font_size === 'small' ? 0.92 : 1), 240, 44);
+    const unzoom = zoomPage(0.92);
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Small' }));
+    await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(500 - 300 / 0.92));
+    unzoom();
+    // The layout keeps its `main` for the next page, which starts at the top.
+    view.unmount();
+    main.scrollTop = 0;
+    fail();
+    await vi.waitFor(() => expect(prefs.values.font_size).toBe('medium'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(main.scrollTop).toBe(0);
+    main.remove();
   });
 
   it('says "Saved" only once the server answered', async () => {

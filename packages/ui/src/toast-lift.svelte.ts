@@ -8,10 +8,13 @@
  * fixed sizes: the bar (`DirtyBar`) registers with
  * `{@attach unsavedBar}`, `toastLift.bottom` is then its distance from the
  * bottom edge of the shell plus its height plus 12 px. The toast sits in
- * `.app` (100dvh) or `.layer` (fixed), both end at the bottom edge of the
- * window or, on phones with one, above the navigation bar (`--sab`). It is
+ * `.app` (as high as the window) or `.layer` (fixed), both end at the bottom
+ * edge of the window or, on phones with one, above the navigation bar: where
+ * the shell ends is measured too. It is
  * measured again on size changes of bar, page and window, on
- * scrolling (the bar is `sticky`) and at the end of its fade-in.
+ * scrolling (the bar is `sticky`) and at the end of its fade-in. All of it is
+ * in the page's own pixels, which "Font size" makes larger or smaller than
+ * the window's (`./zoom.ts`).
  *
  * Any other bar over the bottom of a page registers the same way
  * (`{@attach bottomBar}`: the bar of a selection, canvas "Administration" ›
@@ -31,6 +34,7 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.svelte.ts`).
  */
 import type { Attachment } from 'svelte/attachments';
+import { rectOf, zoomOf } from './zoom.ts';
 
 /** Distance between bar and toast. */
 export const TOAST_GAP = 12;
@@ -86,10 +90,10 @@ function laidOut(el: Element | null, side: 'offsetLeft' | 'offsetTop'): number {
  * (474.50003), hence the thousandths.
  */
 function placeOf(el: HTMLElement): Place & Pick<DOMRect, 'left' | 'right'> {
-  const shown = el.getBoundingClientRect();
+  const shown = rectOf(el);
   const dialog = el.offsetParent;
   if (!dialog) return shown;
-  const around = dialog.getBoundingClientRect();
+  const around = rectOf(dialog);
   // `matrix(0.94, 0, 0, 0.94, 0, 10)`; without a transform, or one that only moves it, 1.
   const scale = Number(/^matrix\(([^,]+)/.exec(getComputedStyle(dialog).transform)?.[1] ?? 1);
   const inside = (distance: number) => Math.round((distance / scale) * 1000) / 1000;
@@ -99,8 +103,14 @@ function placeOf(el: HTMLElement): Place & Pick<DOMRect, 'left' | 'right'> {
   return { left, right: left + width, top, bottom: top + height, height };
 }
 
-/** How far the shell, and with it the toast's bottom edge, ends above the window's: the phone's navigation bar. */
-const inset = (): number => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sab')) || 0;
+/** The window's height in the pixels of `el`, like everything that is measured and set here: the page may be zoomed. */
+const windowHeight = (el: Element): number => window.innerHeight / zoomOf(el);
+
+/** How far the shell a toast lies in ends above the window: the phone's navigation bar. */
+function inset(toast: HTMLElement | undefined): number {
+  const shell = toast?.offsetParent;
+  return shell ? Math.max(0, windowHeight(shell) - rectOf(shell).bottom) : 0;
+}
 
 const nextFrame = (run: () => void): void => {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
@@ -136,26 +146,26 @@ class ToastLift {
   measure(): void {
     let best: number | null = null;
     const row = this.#front();
-    if (row && this.#sheets.has(row)) best = this.#sheets.get(row) ? liftOf(placeOf(row), window.innerHeight) : null;
+    const toast = [...this.#toasts].at(-1);
+    const edge = inset(toast);
+    if (row && this.#sheets.has(row)) best = this.#sheets.get(row) ? liftOf(placeOf(row), windowHeight(row)) : null;
     else {
       for (const bar of this.#bars) {
-        const lift = liftOf(bar.getBoundingClientRect(), window.innerHeight);
+        const lift = liftOf(rectOf(bar), windowHeight(bar));
         if (lift !== null && (best === null || lift > best)) best = lift;
       }
-      if (row && this.#touches(row, best ?? TOAST_BOTTOM + inset()))
-        best = above(placeOf(row), window.innerHeight) ?? best;
+      if (row && toast && this.#touches(row, toast, best ?? TOAST_BOTTOM + edge))
+        best = above(placeOf(row), windowHeight(row)) ?? best;
     }
-    this.bottom = best === null ? null : best - inset();
+    this.bottom = best === null ? null : Math.round(best - edge);
   }
 
   /**
-   * Whether the toast, `lift` px above the window's bottom edge, would touch a button of this row or the field above
+   * Whether `toast`, `lift` px above the window's bottom edge, would touch a button of this row or the field above
    * them: over a page's bar it can be past the buttons of a dialog that fills a low window.
    */
-  #touches(row: HTMLElement, lift: number): boolean {
-    const toast = [...this.#toasts].at(-1);
-    if (!toast) return false;
-    const bottom = window.innerHeight - lift;
+  #touches(row: HTMLElement, toast: HTMLElement, lift: number): boolean {
+    const bottom = windowHeight(toast) - lift;
     const top = bottom - toast.offsetHeight;
     // It is laid out from the middle of the shell and moved to the left by half its width.
     const left = laidOut(toast, 'offsetLeft') - toast.offsetWidth / 2;

@@ -240,6 +240,37 @@ describe('root layout', () => {
     expect(document.documentElement.dataset).toMatchObject({ fontSize: 'medium', density: 'normal' });
   });
 
+  it('shows the first page with the font size the session names, not the stored one until the settings are there', async () => {
+    localStorage.setItem('roedy.hub.prefs', JSON.stringify({ font_size: 'small' }));
+    prefs.reset();
+    const size = () => document.documentElement.dataset.fontSize;
+    let shown: string | undefined;
+    const first = createRawSnippet(() => ({
+      render: () => '<p>Page content</p>',
+      setup: () => void (shown = size()),
+    }));
+    let answer = () => {};
+    // The settings have the last word: changed on another device meanwhile.
+    const settings = new Promise<{ body: unknown }>((resolve) => {
+      answer = () => resolve({ body: { version: 2, settings: { lang: 'en', font_size: 'medium' } } });
+    });
+    const { view } = renderAt(
+      '/hub/start',
+      true,
+      {},
+      {
+        'GET session': [{ body: { ...SESSION, prefs: { ...SESSION.prefs, font_size: 'large' } } }],
+        'GET settings': [() => settings],
+      },
+      first,
+    );
+    expect(await view.findByText('Page content')).toBeInTheDocument();
+    expect([shown, size(), prefs.remote]).toEqual(['large', 'large', false]);
+    answer();
+    await vi.waitFor(() => expect(prefs.remote).toBe(true));
+    await vi.waitFor(() => expect(size()).toBe('medium'));
+  });
+
   it.each([
     ['/login', false],
     ['/hub/start', true],
@@ -2251,6 +2282,33 @@ describe('shell of settings and administration (narrow desktop)', () => {
     expect(side).toHaveClass('rail');
     expect(view.getByRole('button', { name: 'Expand sidebar' })).toHaveFocus();
     expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
+  });
+
+  it.each([
+    ['shows the brand’s name in the smallest window', 'medium', false],
+    ['leaves the search the room of the brand’s name there with a large font', 'large', true],
+  ])('%s', async (_, font_size, plateOnly) => {
+    const { view } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', font_size } } }],
+    });
+    setNarrow(true);
+    await vi.waitFor(() => expect(document.documentElement.dataset.fontSize).toBe(font_size));
+    const brand = within(view.getByRole('banner')).getByRole('link', { name: 'Roedy Account' });
+    const name = within(brand).getByText('Roedy Account');
+    expect(name).not.toHaveClass('sr-only');
+    Object.defineProperty(window, 'innerWidth', { value: 660, configurable: true });
+    await fireEvent(window, new Event('resize'));
+    expect(name.classList.contains('sr-only')).toBe(plateOnly);
+    // Out of sight it is the link's name all the same, and its tooltip.
+    expect(brand).toHaveAccessibleName('Roedy Account');
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      ui.tip = null;
+      vi.useRealTimers();
+    });
+    await fireEvent.pointerEnter(brand, { pointerType: 'mouse' });
+    vi.runOnlyPendingTimers();
+    expect(ui.tip?.text).toBe(plateOnly ? 'Roedy Account' : undefined);
   });
 
   it('shows the administration as the rail with the count on the tile of "Updates"', async () => {

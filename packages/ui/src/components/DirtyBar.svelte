@@ -253,6 +253,12 @@
     text-overflow: ellipsis;
   }
 
+  /* With a large font the text takes two lines rather than ending in "…" */
+  :global([data-font-size='large']) .pill .dirty-words {
+    line-height: 1.2;
+    white-space: normal;
+  }
+
   .pill .dirty-discard,
   .pill .dirty-save {
     flex: 0 0 auto;

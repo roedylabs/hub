@@ -1,7 +1,7 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/swipe.test.ts`), trimmed to dragging sheets and dialogs and swiping
 // the toast; `toastSwipe` from Mail's layout.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pointer } from './testing/pointer.ts';
+import { pointer, zoomPage } from './testing/index.ts';
 import {
   closeSheet,
   dragSheet,
@@ -138,6 +138,33 @@ describe('dragSheet', () => {
     vi.advanceTimersByTime(20);
     expect(el.style.translate).toBe('');
     expect(scrim.style.opacity).toBe('');
+  });
+
+  it('stays under the finger on a zoomed page, whose pixels are larger than the ones the finger counts in', () => {
+    vi.useFakeTimers();
+    const unzoom = zoomPage(1.25);
+    const slow = sheet();
+    pointer('pointerdown', 100, 100, slow.el);
+    pointer('pointermove', 100, 110);
+    // 200 px on the screen; the sheet is 400 of its own px high.
+    pointer('pointermove', 100, 310);
+    expect(slow.el.style.translate).toBe('0px 160px');
+    expect(slow.scrim.style.opacity).toBe('0.6');
+    pointer('pointercancel', 100, 310);
+    vi.advanceTimersByTime(500);
+
+    const flung = sheet({ animations: true });
+    pointer('pointerdown', 100, 100, flung.el);
+    pointer('pointermove', 100, 110);
+    vi.advanceTimersByTime(10);
+    pointer('pointermove', 100, 125);
+    vi.advanceTimersByTime(10);
+    pointer('pointerup', 100, 125);
+    unzoom();
+    window.dispatchEvent(new MouseEvent('click'));
+    // Flung down at 2.5 px/ms on the screen, 2 of its own: 400 px in 200 ms.
+    expect(flung.el.style.transition).toBe('translate 200ms cubic-bezier(0.3, 0.6, 0.4, 1)');
+    vi.advanceTimersByTime(500);
   });
 
   it('slides out at the speed of the release', () => {
@@ -733,6 +760,18 @@ describe('swipeToast', () => {
     vi.advanceTimersByTime(0);
     expect(o.away).toHaveBeenCalled();
     expect(o.back).not.toHaveBeenCalled();
+  });
+
+  it('stays under the finger on a zoomed page', () => {
+    vi.useFakeTimers();
+    const unzoom = zoomPage(1.25);
+    const { el } = toast();
+    pointer('pointerdown', 100, 100, el);
+    pointer('pointermove', 100, 110);
+    pointer('pointermove', 100, 180);
+    expect(el.style.translate).toBe('0px 56px');
+    pointer('pointercancel', 100, 180);
+    unzoom();
   });
 
   it('springs back when dragged briefly and keeps running', () => {

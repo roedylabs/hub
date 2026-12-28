@@ -223,6 +223,11 @@ describe('toast', () => {
     expect(container.querySelector('.tile.err')).not.toBeNull();
   });
 
+  it('takes one line, with a large font up to four', () => {
+    expect(rule('.text')).toMatch(/white-space: nowrap;.*text-overflow: ellipsis;/s);
+    expect(rule(":global([data-font-size='large']) .text")).toMatch(/-webkit-line-clamp: 4;.*white-space: normal;/s);
+  });
+
   it('can be swiped (`data-g="toast"`)', () => {
     const { getByRole } = render(Toast, { toast: withUndo, isMobile: true, swipe });
     expect(getByRole('status')).toHaveAttribute('data-g', 'toast');
