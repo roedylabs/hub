@@ -204,6 +204,14 @@ export const ZOOM = { small: 0.92, medium: 1, large: 1.1 } as const;
 export type FontSizeName = keyof typeof ZOOM;
 export const DEFAULT_FONT_SIZE: FontSizeName = 'medium';
 
+/**
+ * How wide the focus ring (`--ring`) is on a page zoomed by `zoom`, in the page's pixels: `--ring-w` around a control,
+ * `--ring-w-l` around a tile or a row that is one link. On the screen at least 2 and 3 px: a browser drops what a line
+ * has beyond whole pixels, so 2 px at 0.92 would leave one. Whole numbers, since WebKit drops it before it zooms, too.
+ */
+export const ringWidths = (zoom: number) =>
+  ({ '--ring-w': `${Math.ceil(2 / zoom)}px`, '--ring-w-l': `${Math.ceil(3 / zoom)}px` }) as const satisfies CssVars;
+
 /** List row height in px per density, as `--rowh`. */
 export const DENSITY = { compact: 40, normal: 46, comfortable: 52 } as const;
 export type DensityName = keyof typeof DENSITY;
@@ -350,11 +358,19 @@ const mixCss = (mix: AccentMix) =>
   mix ? `color-mix(in oklab, var(--acc) ${mix.share}%, ${mix.toward})` : 'var(--acc)';
 
 /**
+ * The focus ring's colour, one of the accent's per mode: on every surface it
+ * stands out by 3:1. On `--ink` neither does; a bar there sets `--ring` to
+ * `--toastacc` for what stands on it.
+ */
+export const RING = { dark: '--acc', light: '--deep' } as const satisfies Record<ModeName, '--acc' | '--deep'>;
+
+/**
  * Colours derived from accent and mode. They refer to
  * `var(--acc)` so that in CSS they follow the active accent: `--accsoft` mixes
  * with `--surface`, `--deep` and `--toastacc` follow `ACCENT_TEXT`; each with
  * the app's own `shares` where it has some. The shares are plain numbers here;
- * `tokens.css` reads them from variables (`accentVars()`).
+ * `tokens.css` reads them from variables (`accentVars()`). `--ring` is one of
+ * them (`RING`).
  */
 export function derivedAccentVars(mode: ModeName, shares?: AccentShares): CssVars {
   const text = accentText(mode, shares);
@@ -362,6 +378,7 @@ export function derivedAccentVars(mode: ModeName, shares?: AccentShares): CssVar
     '--accsoft': `color-mix(in oklab, var(--acc) ${shares?.[mode]?.['--accsoft'] ?? ACCSOFT_SHARE[mode]}%, var(--surface))`,
     '--deep': mixCss(text['--deep']),
     '--toastacc': mixCss(text['--toastacc']),
+    '--ring': `var(${RING[mode]})`,
   };
 }
 

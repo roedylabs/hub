@@ -21,6 +21,7 @@ import {
   PALETTE,
   RADII,
   renderTokensCss,
+  ringWidths,
   SHEET_VARS,
   SIZES,
   SMALL_PHONE,
@@ -28,22 +29,22 @@ import {
   type Accent,
 } from './index.ts';
 
-/** The custom properties that the hub's web app and `@roedy/ui` read with `var(…)`, by the pattern of their names. */
-function usedVars(names: string): Set<string> {
-  const used = new Set<string>();
+/** What the sources of the hub's web app and of `@roedy/ui` match `pattern` with (its first group), by file. */
+function inSources(pattern: RegExp): [file: string, found: string][] {
+  const found: [string, string][] = [];
   for (const dir of ['../../../apps/web/src', '../../ui/src']) {
     const root = fileURLToPath(new URL(dir, import.meta.url));
     for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
       if (!/\.(svelte|ts|css)$/.test(file)) continue;
-      for (const [, name] of readFileSync(join(root, file), 'utf8').matchAll(
-        new RegExp(`var\\((--(?:${names}))\\s*[,)]`, 'g'),
-      )) {
-        used.add(name!);
-      }
+      for (const [, name] of readFileSync(join(root, file), 'utf8').matchAll(pattern)) found.push([file, name!]);
     }
   }
-  return used;
+  return found;
 }
+
+/** The custom properties that the hub's web app and `@roedy/ui` read with `var(…)`, by the pattern of their names. */
+const usedVars = (names: string) =>
+  new Set(inSources(new RegExp(`var\\((--(?:${names}))\\s*[,)]`, 'g')).map(([, name]) => name));
 
 /** A light colour of an app, with shares of its own in two of the tones derived from it. */
 const LIGHT: Accent = {
@@ -97,7 +98,7 @@ describe('tokens.css', () => {
     const css = renderTokensCss();
     expect(css.match(/--zoom: .*;/g)).toEqual(['--zoom: 1;', '--zoom: 0.92;', '--zoom: 1.1;']);
     for (const [size, zoom] of [['small', 0.92] as const, ['large', 1.1] as const])
-      expect(css).toContain(`:root[data-font-size='${size}'] {\n  --zoom: ${zoom};\n}\n`);
+      expect(css).toContain(`:root[data-font-size='${size}'] {\n  --zoom: ${zoom};\n`);
     expect(css).toContain('\nbody {\n  zoom: var(--zoom);\n}\n');
     expect(css).toContain('--window-w: calc(100vw / var(--zoom));\n  --window-h: calc(100dvh / var(--zoom));');
     // The text keeps the sizes it is drawn in: nothing else grows with the choice.
@@ -257,9 +258,10 @@ describe('shadow tokens', () => {
   });
 });
 
+const px = (value: string) => Number(value.replace(/px$/, ''));
+
 describe('layout tokens', () => {
   const LAYOUT = { ...SIZES, ...RADII, ...EASINGS, ...LAYERS };
-  const px = (value: string) => Number(value.replace(/px$/, ''));
 
   it('defines sizes, radii, easings and layers once, whatever the mode, the density and the animations', () => {
     const css = renderTokensCss();
@@ -312,6 +314,61 @@ describe('layout tokens', () => {
     for (const name of usedVars(['radius-[\\w-]+', 'ease-[\\w-]+', 'z-[\\w-]+', ...sizes].join('|'))) {
       expect(LAYOUT, name).toHaveProperty([name]);
     }
+  });
+});
+
+describe('focus ring', () => {
+  it('has the tone of the accent that stands out: --deep in light, the accent itself in dark', () => {
+    expect(derivedAccentVars('light')['--ring']).toBe('var(--deep)');
+    expect(derivedAccentVars('dark')['--ring']).toBe('var(--acc)');
+    const css = renderTokensCss();
+    // default mode (dark), explicit light mode and the system-mode media query
+    expect(css.split('--ring: var(--acc);')).toHaveLength(2);
+    expect(css.split('--ring: var(--deep);')).toHaveLength(3);
+  });
+
+  it('takes 2 px of the screen at every font size, 3 px around a tile or a row', () => {
+    const css = renderTokensCss();
+    for (const [size, zoom] of Object.entries(ZOOM)) {
+      const widths = ringWidths(zoom);
+      for (const [name, least] of [['--ring-w', 2] as const, ['--ring-w-l', 3] as const]) {
+        const width = px(widths[name]);
+        // What is left of it once the browser has dropped the fractions, before it zooms and after.
+        expect(Math.floor(Math.floor(width) * zoom), `${name} at ${size}`).toBeGreaterThanOrEqual(least);
+        // No thicker than it has to be.
+        expect((width - 1) * zoom, `${name} at ${size}`).toBeLessThan(least);
+      }
+      expect(css).toContain(
+        `--zoom: ${zoom};\n  --ring-w: ${widths['--ring-w']};\n  --ring-w-l: ${widths['--ring-w-l']};\n`,
+      );
+    }
+    expect(ringWidths(1)).toEqual({ '--ring-w': '2px', '--ring-w-l': '3px' });
+  });
+
+  it('is drawn in one place: no component has a ring of its own, only its width, its offset and none', () => {
+    const outlines = inSources(/\boutline:\s*([^;}`]+)/g).filter(([file]) => !/\.test\.ts$/.test(file));
+    expect(outlines.length).toBeGreaterThan(0);
+    // The dashed one is a border: of a row that adds something, and of an app that waits.
+    const other = outlines.filter(
+      ([, value]) => !/^(none|1\.5px dashed .*|var\(--_?ring-w(-l)?\) solid .*)$/.test(value),
+    );
+    expect(other).toEqual([]);
+    for (const name of usedVars('ring(?:-[\\w-]+)?')) expect(['--ring', '--ring-w', '--ring-w-l']).toContain(name);
+  });
+
+  it('changes its colour only on --ink: a variable of that name for anything else would take it from all inside', () => {
+    const set = inSources(/(?<![\w-])--ring:\s*([^;}]+)/g);
+    expect(set.map(([file]) => file.split('/').at(-1)).sort()).toEqual([
+      'DirtyBar.svelte',
+      'SettingsSelectionBar.svelte',
+      'Toast.svelte',
+    ]);
+    expect(new Set(set.map(([, value]) => value))).toEqual(new Set(['var(--toastacc)']));
+  });
+
+  it('is in the text’s colour on what is off or busy, which fades: `base.css` says so, and the bar on --ink', () => {
+    const set = inSources(/:focus-visible[^{}]*\{\s*outline-color:\s*([^;}]+)/g);
+    expect(set.map(([file, value]) => [file.split('/').at(-1), value])).toEqual([['DirtyBar.svelte', 'var(--inkfg)']]);
   });
 });
 
