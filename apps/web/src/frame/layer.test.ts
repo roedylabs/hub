@@ -118,7 +118,7 @@ describe('the panel of the frame on a zoomed page', () => {
     expect(root.style.getPropertyValue('--_zoom')).toBe('1.25');
   });
 
-  it('lets a message take more lines on a phone with little room by a large font, also without its panel', () => {
+  it('lets a message take more lines where the zoom leaves little room, also without its panel', () => {
     const { layer, root, zoom } = frame();
     const width = vi.spyOn(document.documentElement, 'clientWidth', 'get');
     const tight = (at: number) => {
@@ -132,6 +132,9 @@ describe('the panel of the frame on a zoomed page', () => {
     zoom(1.1);
     expect([350, 395, 396, 640].map(tight)).toEqual([true, true, false, false]);
     expect(root.style.getPropertyValue('--_zoom')).toBe('1.1');
+    // An app that zooms more leaves as little in a larger window.
+    zoom(2);
+    expect([700, 720].map(tight)).toEqual([true, false]);
     zoom(0.92);
     expect(tight(320)).toBe(false);
     expect(ACCOUNT_CSS).toMatch(/\.tight \.toast \.text\{[^}]*white-space:normal/);

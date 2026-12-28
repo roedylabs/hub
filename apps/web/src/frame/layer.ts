@@ -218,14 +218,14 @@ export class Layer {
 
   /**
    * How much the page is zoomed, or the part of it that holds the frame. The frame is as large as what is around it,
-   * only the phone's insets are the window's (`--_zoom` in the style sheets). Where a large font leaves a phone less
-   * room than the hub is drawn for, a message takes more than one line (`.tight`, as `ui.isTight` of `@roedy/ui`).
+   * only the phone's insets are the window's (`--_zoom` in the style sheets). Where the zoom leaves less room than on
+   * the smallest phone, a message takes more than one line (`.tight`, as `ui.isTight` of `@roedy/ui`).
    */
   #zoomed(): number {
     const { host, root } = this.#o;
     const zoom = zoomOf(host);
     root.style.setProperty('--_zoom', String(zoom));
-    root.classList.toggle('tight', this.sheet && zoom > 1 && Math.round(this.#width() / zoom) < MIN_PHONE);
+    root.classList.toggle('tight', zoom > 1 && Math.round(this.#width() / zoom) < MIN_PHONE);
     return zoom;
   }
 
@@ -270,7 +270,7 @@ export class Layer {
     const below = viewHeight - at.bottom - gap - EDGE;
     const above = at.top - gap - EDGE;
     const up = height() > below && above > below;
-    // On whole pixels, which those of a zoomed page are not on the screen: there exactly where the hub's own menus lie.
+    // Whole pixels. On a zoomed page they are not whole on the screen, and it lies exactly where the hub's menus do.
     const px = (value: number) => `${zoom === 1 ? Math.round(value) : value}px`;
     style.setProperty('left', px(left));
     style.setProperty('max-height', `${Math.max(0, Math.floor(up ? above : below))}px`);
