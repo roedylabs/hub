@@ -113,6 +113,15 @@ async fn administrators_set_and_test_the_sending_account() {
         .await;
     assert_eq!(reply.status, StatusCode::FORBIDDEN);
 
+    // Without an account there is nothing to test.
+    let test =
+        |body: Value| env.as_user(&admin, Method::POST, "/admin/system-mail/test", Some(body));
+    for body in [json!({}), json!({ "to": "anna@example.com" })] {
+        let reply = test(body).await;
+        assert_eq!(reply.status, StatusCode::BAD_GATEWAY);
+        assert_eq!(reply.json(), json!({ "error": "mail_failed" }));
+    }
+
     // A wrong password is stored, but checked right away.
     let put = |body: Value| env.as_user(&admin, Method::PUT, "/admin/system-mail", Some(body));
     let reply = put(json!({
@@ -123,6 +132,10 @@ async fn administrators_set_and_test_the_sending_account() {
     assert_eq!(reply.json()["status"], "err");
     assert_eq!(reply.json()["reason"], "auth_failed");
     assert!(!reply.body.contains("wrong"));
+    let reply = test(json!({ "to": "anna@example.com" })).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reply.error(), "mail_failed");
+    assert_eq!(reply.json()["reason"], "auth_failed");
 
     let reply = put(json!({ "app_password": MAIL_PASSWORD, "server_url": fake.url })).await;
     let view = reply.json();
@@ -152,22 +165,17 @@ async fn administrators_set_and_test_the_sending_account() {
         );
     }
 
-    // Test without saving, then a test email.
-    let test =
-        |body: Value| env.as_user(&admin, Method::POST, "/admin/system-mail/test", Some(body));
+    // The connection alone, then a test email.
     let reply = test(json!({})).await;
     assert_eq!(reply.json()["sent"], false, "{}", reply.body);
     let reply = test(json!({ "to": "anna@example.com" })).await;
     assert_eq!(reply.json()["sent"], true, "{}", reply.body);
     mail(&fake, "anna@example.com", "Test email from Roedy Hub").await;
-    // A draft with a wrong password is reported, the stored one stays.
+    // The test takes no account of its own, saving no recipient.
     let reply = test(json!({ "app_password": "wrong", "server_url": fake.url })).await;
-    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(reply.json()["reason"], "auth_failed");
-    let shown = env
-        .as_user(&admin, Method::GET, "/admin/system-mail", None)
-        .await;
-    assert_eq!(shown.json()["status"], "ok");
+    assert_eq!(reply.error(), "bad_request");
+    let reply = put(json!({ "to": "anna@example.com" })).await;
+    assert_eq!(reply.error(), "bad_request");
 
     // Saving without `X-Requested-With` is a CSRF error.
     let reply = env
@@ -185,6 +193,44 @@ async fn administrators_set_and_test_the_sending_account() {
             .await
             .contains(&"system_mail.update".to_owned())
     );
+}
+
+/// "Test connection" keeps its result as the account's status.
+#[tokio::test]
+async fn testing_the_account_updates_its_status() {
+    let (env, fake) = with_mail().await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let admin = env.session_for("anna@example.com").await;
+    // The mail about the sign-in updates the status too: once it is out, the
+    // account is stored anew, unchecked.
+    mail(&fake, "anna@example.com", NEW_SIGN_IN).await;
+    env.configure_mail(&fake.url, MAIL_USER, MAIL_PASSWORD)
+        .await;
+    let status = async || {
+        let shown = env
+            .as_user(&admin, Method::GET, "/admin/system-mail", None)
+            .await
+            .json();
+        (shown["status"].clone(), shown["reason"].clone())
+    };
+    let test = async || {
+        env.as_user(
+            &admin,
+            Method::POST,
+            "/admin/system-mail/test",
+            Some(json!({})),
+        )
+        .await
+    };
+    assert_eq!(status().await, (json!("unchecked"), Value::Null));
+    let reply = test().await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(status().await, (json!("ok"), Value::Null));
+    fake.stop().await;
+    let reply = test().await;
+    assert_eq!(reply.status, StatusCode::BAD_GATEWAY, "{}", reply.body);
+    assert_eq!(reply.json()["reason"], "unreachable");
+    assert_eq!(status().await, (json!("err"), json!("unreachable")));
 }
 
 #[tokio::test]
