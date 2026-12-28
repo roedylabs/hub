@@ -62,7 +62,7 @@ is taller than the window at 1.1. Take the window's size in the page's pixels
 instead, `--window-h` and `--window-w`, and divide `env(safe-area-inset-…)` by
 `--zoom`; `100%` of what fills the window is right as it is. Media queries go by
 the window at every size, container queries by the room there is. A script that
-measures converts with `zoomOf()` and `rectOf()` of `@roedy/ui`.
+measures converts with `zoomOf()` and `rectOf()` from `@roedy/ui/zoom`.
 
 ## Colours
 
