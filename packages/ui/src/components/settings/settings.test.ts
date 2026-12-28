@@ -717,11 +717,10 @@ describe('SettingsIndex', () => {
     const view = render(SettingsIndex, { label: 'Account', groups: [{ rows }] });
     setWidth(390);
     await tick();
-    expect(view.getByText('Ada Example · ada@example.com')).not.toHaveClass('wrap');
+    expect(view.container.querySelector('.index')).not.toHaveClass('tight');
     connectSettings({ fontSize: () => 'large' });
-    setWidth(391);
     await tick();
-    expect(view.getByText('Ada Example · ada@example.com')).toHaveClass('wrap');
+    expect(view.container.querySelector('.index')).toHaveClass('tight');
   });
 
   it('keeps the line of a value free until it is known, and leaves it out when there is none', () => {

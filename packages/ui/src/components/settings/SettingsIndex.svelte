@@ -7,9 +7,10 @@
   attention) – and at the bottom the hub's version. What is set keeps to one
   line, which stays free while it is not known yet, so that the name does not
   move; what a page is for (`wrap`) and a warning take a second one when they
-  need it, and with little room (`ui.isTight`) so does what is set. A group may
-  come without a label. The heading is for screen readers;
-  the bar above names the area ("Account", "Administration").
+  need it, and with little room (`ui.isTight`) so does what is set; only then a
+  long word breaks at its soft hyphens. A group may come without a label. The
+  heading is for screen readers; the bar above names the area ("Account",
+  "Administration").
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -39,7 +40,7 @@
   let { label, account = null, groups, version }: Props = $props();
 </script>
 
-<div class="index">
+<div class="index" class:tight={ui.isTight}>
   <h1 class="sr-only">{label}</h1>
   {#if account}
     <a class="acct" href={account.href} onclick={account.onclick}>
@@ -63,7 +64,7 @@
             <span class="text">
               <span class="lbl">{row.label}</span>
               {#if row.sub}
-                <span class="sub" class:wrap={row.wrap || row.warn || ui.isTight}>{row.sub}</span>
+                <span class="sub" class:wrap={row.wrap || row.warn}>{row.sub}</span>
               {:else if row.sub === null}
                 <span class="sub" aria-hidden="true">&nbsp;</span>
               {/if}
@@ -257,10 +258,16 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    hyphens: none;
+  }
+
+  .tight .sub {
+    hyphens: manual;
   }
 
   /* What a page is for, or a warning: read in full, also on a narrow phone, to the hook of a "j" that starts a line */
-  .sub.wrap {
+  .sub.wrap,
+  .tight .sub {
     overflow: visible;
     white-space: normal;
     overflow-wrap: break-word;
