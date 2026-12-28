@@ -2,13 +2,14 @@
   Toast: notice at the bottom center, with "Undo" for actions with deferred
   execution (`../undo.ts`). One line, as in the settings' design: a tilted
   tile with the symbol of what happened (`ToastItem.icon`, the check without
-  one), a longer text ends in "…". The error toast shows a warning icon and announces itself as `alert`, the others as
-  `status`. Swiping sideways or down closes it and sends a pending action
-  immediately, a short drag springs back; only where the app passes `swipe`
-  (in the shell on mobile and on tablets, `toastSwipe()`), not in the desktop
-  layout. If the page shows the bar "Unsaved changes", it sits 12 px above it
-  (`lift`, `toast-lift.svelte.ts`), and above the buttons of a dialog that it
-  would touch; the change glides with `--dur`.
+  one), a longer text ends in "…", with a large font not before the end of a
+  fourth line. The error toast shows a warning icon and
+  announces itself as `alert`, the others as `status`. Swiping sideways or down
+  closes it and sends a pending action immediately, a short drag springs back;
+  only where the app passes `swipe` (in the shell on mobile and on tablets,
+  `toastSwipe()`), not in the desktop layout. If the page shows the bar "Unsaved
+  changes", it sits 12 px above it (`lift`, `toast-lift.svelte.ts`), and above
+  the buttons of a dialog that it would touch; the change glides with `--dur`.
 
   It lies above every dialog (`--z-toast`): it often says what became of the
   dialog's action. A press on it then reaches neither the backdrop nor the
@@ -147,6 +148,16 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  :global([data-font-size='large']) .text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    line-height: 1.3;
+    white-space: normal;
+    text-wrap: balance;
   }
 
   .undo {

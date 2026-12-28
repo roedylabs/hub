@@ -1,8 +1,10 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/actions/scrollbar.test.ts`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { zoomPage } from '../testing/index.ts';
 import { OverlayScrollbar, SCROLLBAR, type ScrollbarProfile } from './scrollbar.ts';
 
 let bars: OverlayScrollbar[] = [];
+let unzoom = () => {};
 
 interface Area {
   /** Scroll area: 400 × 300 px at (20, 30), content `height` px tall. */
@@ -77,6 +79,8 @@ beforeEach(() => {
 afterEach(() => {
   for (const bar of bars) bar.destroy();
   bars = [];
+  unzoom();
+  unzoom = () => {};
   document.body.innerHTML = '';
   vi.useRealTimers();
 });
@@ -90,6 +94,16 @@ describe('OverlayScrollbar', () => {
     expect(bar.el.style).toMatchObject({ left: '20px', top: '30px', width: '400px', height: '300px' });
     bar.destroy();
     expect(bar.el.isConnected).toBe(false);
+  });
+
+  it('does not reach past the area on a zoomed page, whose edges lie between whole numbers', () => {
+    // From 29.6 to 329.2 px, say, which the browser gives as 300 px from 30 px on.
+    unzoom = zoomPage(1.1);
+    const { bar } = area();
+    expect(bar.el.style).toMatchObject({ left: '20px', top: '30px', width: '399px', height: '299px' });
+    unzoom();
+    bar.layout();
+    expect(bar.el.style).toMatchObject({ width: '400px', height: '300px' });
   });
 
   it('only appears when the content overflows and the track is long enough', () => {
@@ -109,6 +123,21 @@ describe('OverlayScrollbar', () => {
     expect(rail.style.top).toBe('27px');
     expect(rail.style.height).toBe('246px');
     expect(area().bar.el.firstElementChild).toHaveProperty('style.top', '10px');
+  });
+
+  it('insets it by the radius of a card the area fills but for 2 px, those of a zoomed page', () => {
+    unzoom = zoomPage(1.25);
+    const { c, bar } = area();
+    const card = c.parentElement as HTMLElement;
+    card.style.borderTopRightRadius = card.style.borderBottomRightRadius = '32px';
+    const shows = (el: HTMLElement, width: number) => {
+      el.getBoundingClientRect = () => new DOMRect(1.25 * 20, 1.25 * 30, 1.25 * width, 1.25 * 300);
+    };
+    shows(c, 400);
+    // 2.25 px on the screen.
+    shows(card, 401.8);
+    bar.layout();
+    expect(bar.el.firstElementChild).toHaveProperty('style.top', '27px');
   });
 
   it('shows a 5 px thumb on hover over the area and the minimum length of 48 px', () => {
@@ -222,6 +251,42 @@ describe('OverlayScrollbar', () => {
     const event = wheel(bar.zone, 100);
     expect(event.defaultPrevented).toBe(true);
     expect(c.scrollTop).toBe(100);
+  });
+
+  it('follows the pointer and the wheel, which count in pixels of the window, on a zoomed page', () => {
+    unzoom = zoomPage(1.25);
+    const { c, bar } = area({ headings: ['Profile', 'Security'] });
+    // As in the tests of the click, the thumb and the wheel above, everything 1.25 times as large on the screen and the
+    // track 1 px shorter.
+    pointer('pointerdown', bar.zone, 1.25 * (12 + 137.5));
+    expect(c.scrollTop).toBe(450);
+    pointer('pointerup', bar.zone, 0);
+    c.scrollTop = 0;
+    c.dispatchEvent(new Event('scroll'));
+    pointer('pointerdown', bar.hit, 1.25 * (12 + 10));
+    pointer('pointermove', bar.hit, 1.25 * (12 + 10 + 103.125));
+    expect(c.scrollTop).toBeCloseTo(450);
+    pointer('pointerup', bar.hit, 0);
+    c.scrollTop = 0;
+    wheel(bar.zone, 100);
+    expect(c.scrollTop).toBe(80);
+    // Three lines of 16 px, then a page, which is the area's height.
+    const by = (deltaMode: number, deltaY: number) =>
+      bar.zone.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY, deltaMode }));
+    by(WheelEvent.DOM_DELTA_LINE, 3);
+    expect(c.scrollTop).toBeCloseTo(80 + 38.4);
+    by(WheelEvent.DOM_DELTA_PAGE, 1);
+    expect(c.scrollTop).toBeCloseTo(80 + 38.4 + 300);
+  });
+
+  it('names the section by its place in the pixels of a zoomed page', () => {
+    unzoom = zoomPage(1.25);
+    const { c, bar } = area({ headings: ['Profile', 'Security'] });
+    // 88 px down the area, above 30 % of its 300 px; 110 px on the screen.
+    const second = c.querySelectorAll('h2')[1] as HTMLElement;
+    second.getBoundingClientRect = () => DOMRect.fromRect({ y: 110, height: 25 });
+    pointer('pointerdown', bar.hit, 20);
+    expect(bar.label.textContent).toBe('Security');
   });
 
   it('leaves Ctrl + wheel over the bar to the browser zoom', () => {

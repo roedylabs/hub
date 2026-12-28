@@ -102,7 +102,8 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
 
   const stop = root
     ? $effect.root(() => {
-        $effect(() => {
+        // Before the page renders, first and after every change: what measures itself there sees the new font size.
+        $effect.pre(() => {
           const { font_size, density, animations } = state.prefs;
           applyDisplay(root, { fontSize: font_size, density, animations });
         });

@@ -1,6 +1,8 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/state/ui.test.ts`), trimmed to menus, confirmation, toasts and loading;
 // the undo delay is `ui.undoMs` instead of Mail's setting `gUndo`.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FontSize } from '../prefs.ts';
+import { connectSettings } from '../settings.svelte.ts';
 import { devLog } from './devlog.svelte.ts';
 import { Loading, SKELETON_DELAY, Ui } from './ui.svelte.ts';
 
@@ -25,6 +27,32 @@ describe('ui', () => {
     ui.menu = 'account';
     ui.closeMenu();
     expect(ui.menu).toBeNull();
+  });
+
+  it('counts the room in the pixels of the page, which the font size zooms, and takes the layout from the window', () => {
+    vi.stubGlobal('innerHeight', 880);
+    const at = (width: number, fontSize: FontSize) => {
+      vi.stubGlobal('innerWidth', width);
+      connectSettings({ fontSize: () => fontSize });
+      return new Ui();
+    };
+    expect(at(430, 'medium')).toMatchObject({ width: 430, height: 880, isSmallPhone: false });
+    expect(at(430, 'large')).toMatchObject({ width: 391, height: 800, isSmallPhone: true });
+    expect(at(412, 'medium')).toMatchObject({ width: 412, isSmallPhone: true });
+    expect(at(412, 'small')).toMatchObject({ width: 448, height: 957, isSmallPhone: false });
+    // The phone's layout ends at 640 px, the narrow desktop at 1000 and two columns start at 1440, whatever fits there.
+    for (const size of ['small', 'medium', 'large'] as const) {
+      expect([639, 640].map((w) => at(w, size).isMobile)).toEqual([true, false]);
+      expect([999, 1000].map((w) => at(w, size).isNarrow)).toEqual([true, false]);
+      expect([1439, 1440].map((w) => at(w, size).isWide)).toEqual([false, true]);
+    }
+    // Less room than each layout is drawn for, by a large font alone: not in a window that is that small by itself.
+    const tight = (size: FontSize) =>
+      [359, 390, 640, 703, 704, 1000, 1200, 1440, 1583, 1584].map((w) => at(w, size).isTight);
+    expect(tight('large')).toEqual([true, true, true, true, false, true, false, true, true, false]);
+    expect([...tight('medium'), ...tight('small')]).not.toContain(true);
+    connectSettings({});
+    vi.unstubAllGlobals();
   });
 });
 

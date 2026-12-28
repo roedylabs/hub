@@ -355,6 +355,11 @@
   });
 
   const BELL_T = $derived(BELL_MESSAGES[prefs.lang === 'de' ? 'de' : 'en']);
+
+  /** With a large font the long German word in it may break. */
+  const failedTitle = $derived(
+    prefs.values.font_size === 'large' ? m.nt_load_failed() : m.nt_load_failed().replaceAll('\u00AD', ''),
+  );
 </script>
 
 {#snippet failed()}
@@ -363,7 +368,7 @@
     <SettingsEmpty
       icon="ti-cloud-off"
       tone="var(--danger)"
-      title={m.nt_load_failed()}
+      title={failedTitle}
       titleId="st-err-title"
       text={topics.failure || m.prof_load_failed_text()}
       alert
@@ -761,6 +766,7 @@
               shadow: locked ? 'none' : 'var(--sh1)',
             }
           : null}
+        stack="never"
         {isMobile}
       >
         {#snippet controls()}

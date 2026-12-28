@@ -19,6 +19,7 @@
 import type { Attachment } from 'svelte/attachments';
 import { untrack } from 'svelte';
 import { ui } from '../state/ui.svelte.ts';
+import { rectOf, zoomOf } from '../zoom.ts';
 
 export type ScrollbarProfile = 'desk' | 'tab' | 'mob';
 
@@ -80,10 +81,10 @@ function radii(c: HTMLElement): [number, number] {
   const cs = getComputedStyle(c);
   let rt = parseFloat(cs.borderTopRightRadius) || 0;
   let rb = parseFloat(cs.borderBottomRightRadius) || 0;
-  const cr = c.getBoundingClientRect();
-  const tol = 2 * (cr.width / c.offsetWidth || 1);
+  const cr = rectOf(c);
+  const tol = 2;
   for (let a = c.parentElement, n = 0; a && n < 6 && (!rt || !rb); a = a.parentElement, n++) {
-    const ar = a.getBoundingClientRect();
+    const ar = rectOf(a);
     if (ar.right - cr.right > tol) break;
     if (Math.abs(ar.right - cr.right) > tol) continue;
     const as = getComputedStyle(a);
@@ -217,7 +218,8 @@ export class OverlayScrollbar {
         if (e.ctrlKey) return;
         e.preventDefault();
         this.#edge(e.deltaY);
-        c.scrollTop += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? c.clientHeight : 1);
+        // Pixels and lines (16 px) of the window, pages of the area.
+        c.scrollTop += e.deltaY * (e.deltaMode === 2 ? c.clientHeight : (e.deltaMode === 1 ? 16 : 1) / zoomOf(c));
       },
       { passive: false },
     );
@@ -302,8 +304,11 @@ export class OverlayScrollbar {
     if (this.el.parentNode !== c.parentNode) c.after(this.el);
     this.profile = this.#env.profile();
     const cfg = this.#cfg;
-    const W = c.offsetWidth;
-    const H = c.offsetHeight;
+    // Whole numbers, while the edges of a zoomed page lie between them: 1 px less, or the bar reaches past the end of
+    // the area, and a page that fills the window scrolls.
+    const less = zoomOf(c) === 1 ? 0 : 1;
+    const W = c.offsetWidth - less;
+    const H = c.offsetHeight - less;
     const [r1, r2] = radii(c);
     const yS = Math.round(Math.max(10, r1 * 0.85));
     const yE = H - Math.round(Math.max(10, r2 * 0.85));
@@ -357,12 +362,11 @@ export class OverlayScrollbar {
     const g = this.#g;
     const hs = [...c.querySelectorAll('h1,h2')];
     if (!hs.length || !g) return;
-    const cr = c.getBoundingClientRect();
-    const k = cr.height / c.offsetHeight || 1;
+    const top = rectOf(c).top;
     const atEnd = c.scrollTop >= c.scrollHeight - c.clientHeight - 2;
     const line = c.scrollTop + c.clientHeight * 0.3;
     let cur = hs[0] as Element;
-    for (const h of hs) if ((h.getBoundingClientRect().top - cr.top) / k + c.scrollTop <= line) cur = h;
+    for (const h of hs) if (rectOf(h).top - top + c.scrollTop <= line) cur = h;
     if (atEnd) cur = hs[hs.length - 1] as Element;
     const text = cur.textContent?.trim() ?? '';
     if (text !== this.#lbl) {
@@ -419,11 +423,11 @@ export class OverlayScrollbar {
     if (!onHit && e.target !== this.zone) return;
     e.preventDefault();
     e.stopPropagation();
-    const r = this.el.getBoundingClientRect();
-    const k = r.height / this.el.offsetHeight || 1;
+    const { top } = rectOf(this.el);
+    const zoom = zoomOf(this.el);
     // Track and thumb from the current layout: a resize during the drag replaces both together.
     const geo = () => this.#g ?? g;
-    const sAt = (ev: PointerEvent) => Math.min(Math.max((ev.clientY - r.top) / k - geo().yS - 2, 0), geo().L);
+    const sAt = (ev: PointerEvent) => Math.min(Math.max(ev.clientY / zoom - top - geo().yS - 2, 0), geo().L);
     const s0 = sAt(e);
     const off = onHit ? Math.min(Math.max(s0 - this.#s, 0), this.#tL) : this.#tL / 2;
     const go = (sv: number) => {

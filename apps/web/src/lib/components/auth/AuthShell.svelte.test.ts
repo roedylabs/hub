@@ -6,6 +6,7 @@ import { AuthFit } from '#lib/auth-fit.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { fitLang, prefs } from '#lib/state/prefs.svelte.ts';
 import { ui } from '@roedy/ui';
+import { zoomPage } from '@roedy/ui/testing';
 import AuthShell from '#lib/components/auth/AuthShell.svelte';
 import { guest } from '#lib/state/guest.svelte.ts';
 
@@ -54,6 +55,31 @@ describe('AuthShell', () => {
     expect(view.queryByRole('img')).toBeNull();
     expect(view.getByRole('button', { name: 'EN Auf Deutsch umstellen' })).toBeInTheDocument();
     expect(view.getAllByRole('button', { name: /theme/ }).length).toBeGreaterThan(0);
+  });
+
+  it('brings the focused field into view on the phone, to a third of the panel, also on a zoomed page', async () => {
+    const view = shell();
+    const field = view.getByLabelText('Field');
+    const card = view.container.querySelector<HTMLElement>('.card')!;
+    const scrollTo = vi.fn<(to: ScrollToOptions) => void>();
+    card.scrollTo = scrollTo as typeof card.scrollTo;
+    const at = (zoom: number) => {
+      vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 80 * zoom, 390 * zoom, 400 * zoom));
+      vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 480 * zoom, 340 * zoom, 49 * zoom));
+    };
+    const top = async () => {
+      scrollTo.mockClear();
+      field.blur();
+      field.focus();
+      await vi.waitFor(() => expect(scrollTo).toHaveBeenCalled());
+      return Math.round(scrollTo.mock.lastCall![0].top!);
+    };
+    at(1);
+    expect(await top()).toBe(283);
+    const unzoom = zoomPage(1.25);
+    at(1.25);
+    expect(await top()).toBe(283);
+    unzoom();
   });
 
   it('switches between light and dark with the button in the brand row', async () => {

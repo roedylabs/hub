@@ -86,6 +86,9 @@
     actions,
     isMobile,
   }: Props = $props();
+
+  /** An address as the title: its parts, between which it breaks with a large font instead of inside a word. */
+  const parts = $derived(title.includes('@') ? title.split(/(?<=[@._-])/) : [title]);
 </script>
 
 <div class="hero" class:mob={isMobile}>
@@ -117,7 +120,10 @@
     <span class="eyebrow">
       <AppIcon logo={eyebrowLogo} size={16} bare />{eyebrow}
     </span>
-    <span id="st-g-{id}" class="title" role={status ? 'status' : undefined}>{title}</span>
+    <span id="st-g-{id}" class="title" role={status ? 'status' : undefined}>
+      <!-- Hidden from screen readers: the name of the section would have a space at each -->
+      {#each parts as part, i (i)}{#if i}<wbr aria-hidden="true" />{/if}{part}{/each}
+    </span>
     <span class="line">{text}</span>
     {#if facts.length}
       <div class="facts">
@@ -297,6 +303,14 @@
     font-size: 29px;
   }
 
+  .title wbr {
+    display: none;
+  }
+
+  :global([data-font-size='large']) .title wbr {
+    display: inline;
+  }
+
   .line {
     max-width: 100%;
     font-size: 15.5px;
@@ -338,6 +352,15 @@
     font-weight: 800;
     white-space: nowrap;
     box-shadow: var(--sh1);
+  }
+
+  /* With a large font a long fact takes two lines rather than leaving the banner */
+  :global([data-font-size='large']) .fact {
+    height: auto;
+    min-height: 32px;
+    padding-block: 5px;
+    white-space: normal;
+    text-wrap: balance;
   }
 
   .fico {

@@ -275,8 +275,18 @@
     applyTheme(document.documentElement, themeOf(prefs.values, ui.systemDark.current, accent));
   });
 
-  // Font size, density and animations on `<html>` (`@roedy/tokens`).
-  $effect(() => {
+  // The first page shows as soon as the session is there, with the font size that the session names: not with the one
+  // this browser has stored, if any, until the settings follow and the whole page changes its size.
+  $effect.pre(() => {
+    const { fontSize } = session;
+    untrack(() => {
+      if (fontSize && !prefs.remote) prefs.values.font_size = fontSize;
+    });
+  });
+
+  // Font size, density and animations on `<html>` (`@roedy/tokens`), before anything is drawn or measured: the size
+  // zooms the whole page.
+  $effect.pre(() => {
     const { font_size, density, animations } = prefs.values;
     applyDisplay(document.documentElement, { fontSize: font_size, density, animations });
   });
@@ -1103,7 +1113,7 @@
 <style>
   /* Reserves the insets itself: a page taller than the window (its own minimum height) still scrolls clear of them */
   .page {
-    min-height: 100dvh;
+    min-height: var(--window-h);
     padding: var(--sat) var(--sar) var(--sab) var(--sal);
     display: flex;
     flex-direction: column;
@@ -1124,7 +1134,7 @@
   /* The shell fills the window inside its insets; the panel scrolls. */
   .app {
     position: relative;
-    height: calc(100dvh - var(--sat) - var(--sab));
+    height: calc(var(--window-h) - var(--sat) - var(--sab));
     margin: var(--sat) var(--sar) 0 var(--sal);
     display: flex;
     flex-direction: column;

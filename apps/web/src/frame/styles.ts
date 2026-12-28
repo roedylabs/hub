@@ -72,7 +72,7 @@ export function frameCss(used: readonly Token[]): string {
   const all = [...LAYER_USED, ...used];
   return `:host{display:inline-block;vertical-align:middle;line-height:normal}
 :host([hidden]){display:none}
-.root{${modeVars('light', all)}--_acc:var(--acc,${acc});--_accink:var(--accink,${accink});--_dur:var(--dur,220ms);--_glide:var(--ease-glide,${EASINGS['--ease-glide']});--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
+.root{${modeVars('light', all)}--_acc:var(--acc,${acc});--_accink:var(--accink,${accink});--_dur:var(--dur,220ms);--_glide:var(--ease-glide,${EASINGS['--ease-glide']});--_serif:var(--font-serif,${FONT_SERIF});--_sans:var(--font-sans,${FONT_SANS});--_zoom:1;color-scheme:light;color:var(--_fg);font-family:var(--_sans);font-size:16px;-webkit-font-smoothing:antialiased}
 .root.dark{${modeVars('dark', all)}color-scheme:dark}
 *,*::before,*::after{box-sizing:border-box}
 button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -80,6 +80,12 @@ button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:
 :focus{outline:none}
 :focus-visible{outline:2px solid var(--_acc);outline-offset:2px}`;
 }
+
+/**
+ * What the phone keeps free at the bottom (the home indicator), in the element's own pixels: the browser gives it in the
+ * window's, which a zoomed page makes larger. `Layer` sets `--_zoom` with every panel it opens.
+ */
+export const BOTTOM_INSET = 'env(safe-area-inset-bottom,0px)/var(--_zoom)';
 
 /** Text for screen readers alone. */
 export const SR = `.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}`;
@@ -111,7 +117,7 @@ export function layerCss(...popping: string[]): string {
 .grip{display:none}
 .sheet .grip{display:grid;place-items:center;flex-shrink:0;align-self:stretch;height:24px;margin:0 0 4px;touch-action:none;cursor:grab}
 .grip::before{content:'';width:36px;height:5px;border-radius:9999px;background:var(--_grab)}
-.sheet .body{display:block;flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:0 10px calc(28px + env(safe-area-inset-bottom,0px))}
+.sheet .body{display:block;flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:0 10px calc(28px + ${BOTTOM_INSET})}
 @keyframes snPop{${KEYFRAMES.snPop}}
 @keyframes snFade{${KEYFRAMES.snFade}}
 @keyframes glide{from{transform:translateY(100%)}to{transform:none}}
@@ -142,7 +148,7 @@ ${frameCss(USED)}
 ${TOGGLE}
 
 ${layerCss()}
-.pop{padding:18px;width:min(300px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;border-radius:28px}
+.pop{padding:18px;width:min(300px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;overscroll-behavior:contain;border-radius:28px}
 .body{display:contents}
 
 .title{font-family:var(--_serif);font-size:18px;padding:0 4px 14px}

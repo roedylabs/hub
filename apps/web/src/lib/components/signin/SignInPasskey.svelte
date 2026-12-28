@@ -10,7 +10,7 @@
 <script lang="ts">
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import { Icon } from '@roedy/ui';
+  import { Icon, ui } from '@roedy/ui';
   import type { LoginFlow } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
 
@@ -44,7 +44,7 @@
 <svelte:window {onkeydown} />
 
 {#if flow.pkSupported}
-  <div class="pk {look}" class:mobile>
+  <div class="pk {look}" class:mobile class:tight={ui.isTight}>
     {#if look === 'pill'}
       <div class="or" aria-hidden="true">
         <span class="line"></span><span>{m.login_or()}</span><span class="line"></span>
@@ -203,6 +203,16 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* With little room by a large font the text takes the room beside it first, then a second line */
+  .tight .btn {
+    padding-inline: 6px;
+  }
+
+  .tight .ell {
+    white-space: normal;
+    text-wrap: balance;
   }
 
   .spin {

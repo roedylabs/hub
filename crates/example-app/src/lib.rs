@@ -15,7 +15,7 @@
 //! |---|---|
 //! | `/<slug>` | Redirects to `/<slug>/` |
 //! | `/<slug>/` | A small page with the frame (notice bar, bell, app switcher, account menu), the signed-in user, their time zone and formats from the users endpoint, the link to the hub and "Send a test notification" |
-//! | `/<slug>/app.js` | The page's script: it follows the user's colour scheme and language |
+//! | `/<slug>/app.js` | The page's script: it follows the user's colour scheme, font size and language |
 //! | `/<slug>/healthz`, `/<slug>/readyz` | `200` while running; `readyz` only once paired and while [`Example::set_ready`] allows it |
 //! | `/<slug>/whoami` | The verified identity, otherwise `401` |
 //! | `/<slug>/notify` | `POST` from the page: a notification of the topic `greetings` to the signed-in user, then back to the page |
@@ -772,21 +772,24 @@ async fn home(State(example): State<Example>, headers: HeaderMap) -> Response {
     ([(header::CONTENT_SECURITY_POLICY, CSP)], Html(page)).into_response()
 }
 
-/// The page's script: the user's colour scheme and language (contract § 6.1)
-/// from the browser's copy at once, then from the hub, and after that whenever
-/// another tab or the page's own account menu changes them. The page is in
-/// English alone, so the language goes to the parts of the frame only.
+/// The page's script: the user's colour scheme, font size and language
+/// (contract § 6.1) from the browser's copy at once, then from the hub, and
+/// after that whenever another tab or the page's own account menu changes them.
+/// The page is in English alone, so the language goes to the parts of the frame
+/// only; the font size zooms the page, and the frame with it.
 const SCRIPT: &str = r"const KEY = 'roedy.hub.prefs';
 const parts = document.querySelectorAll(
   'roedy-notice-bar, roedy-notification-bell, roedy-app-switcher, roedy-account-menu',
 );
+const ZOOM = { small: 0.92, medium: 1, large: 1.1 };
 let changed = false;
 
 // Follows the scheme as the browser's own background does, which axe takes for white.
 document.documentElement.style.backgroundColor = 'Canvas';
 
-function apply({ theme = 'system', language = 'system' }) {
+function apply({ theme = 'system', language = 'system', font_size = 'medium' }) {
   document.documentElement.style.colorScheme = theme === 'system' ? 'light dark' : theme;
+  document.body.style.zoom = ZOOM[font_size] ?? 1;
   for (const part of parts) {
     if (theme === 'system') part.removeAttribute('theme');
     else part.setAttribute('theme', theme);
@@ -1458,6 +1461,9 @@ mod tests {
             assert!(page.contains(&format!("<{part}></{part}>")), "{part}");
             assert!(script.contains(part), "{part} in the script");
         }
+        // The font size of the shared settings, as the contract gives it (§ 6.1).
+        assert!(script.contains("{ small: 0.92, medium: 1, large: 1.1 }"));
+        assert!(script.contains("document.body.style.zoom"));
         // The policy allows no inline script: each one has an address.
         assert_eq!(page.matches("<script").count(), 2);
         for src in ["/example/app.js", FRAME] {

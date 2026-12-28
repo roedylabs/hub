@@ -5,7 +5,7 @@
  * Controlled by attributes on <html>:
  *   data-mode       light | dark | system   (no attribute: dark)
  *   data-density    compact | normal | comfortable   (none: normal)
- *   data-font-size  small | medium | large   (none: browser default)
+ *   data-font-size  small | medium | large   (none: medium)
  *   data-animations off   (also prefers-reduced-motion: reduce)
  *
  * The app sets its own colour on :root, in its style sheet or by script:
@@ -19,6 +19,9 @@
   --font-serif: 'Young Serif', Georgia, serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --rowh: 46px;
+  --zoom: 1;
+  --window-w: calc(100vw / var(--zoom));
+  --window-h: calc(100dvh / var(--zoom));
   --control-h: 44px;
   --control-h-l: 56px;
   --header-h: 76px;
@@ -211,15 +214,15 @@
 }
 
 :root[data-font-size='small'] {
-  font-size: 14px;
-}
-
-:root[data-font-size='medium'] {
-  font-size: 16px;
+  --zoom: 0.92;
 }
 
 :root[data-font-size='large'] {
-  font-size: 18px;
+  --zoom: 1.1;
+}
+
+body {
+  zoom: var(--zoom);
 }
 
 :root[data-animations='off'] {

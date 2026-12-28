@@ -1,10 +1,10 @@
 import {
   DEFAULT_ACCENT,
   DEFAULT_DENSITY,
+  DEFAULT_FONT_SIZE,
   DEFAULT_MODE,
   DENSITY,
   EASINGS,
-  FONT_PX,
   FONT_SANS,
   FONT_MONO,
   FONT_SERIF,
@@ -15,6 +15,8 @@ import {
   MOTION,
   RADII,
   SIZES,
+  WINDOW,
+  ZOOM,
   derivedAccentVars,
   type CssVars,
   type ModeName,
@@ -27,7 +29,7 @@ const HEADER = `/*
  * Controlled by attributes on <html>:
  *   data-mode       light | dark | system   (no attribute: ${DEFAULT_MODE})
  *   data-density    ${Object.keys(DENSITY).join(' | ')}   (none: ${DEFAULT_DENSITY})
- *   data-font-size  ${Object.keys(FONT_PX).join(' | ')}   (none: browser default)
+ *   data-font-size  ${Object.keys(ZOOM).join(' | ')}   (none: ${DEFAULT_FONT_SIZE})
  *   data-animations off   (also prefers-reduced-motion: reduce)
  *
  * The app sets its own colour on :root, in its style sheet or by script:
@@ -78,6 +80,8 @@ export function renderTokensCss(): string {
         '--font-serif': FONT_SERIF,
         '--font-mono': FONT_MONO,
         '--rowh': `${DENSITY[DEFAULT_DENSITY]}px`,
+        '--zoom': `${ZOOM[DEFAULT_FONT_SIZE]}`,
+        ...WINDOW,
         ...SIZES,
         ...RADII,
         ...MOTION.on,
@@ -99,7 +103,10 @@ export function renderTokensCss(): string {
     ...Object.entries(DENSITY)
       .filter(([name]) => name !== DEFAULT_DENSITY)
       .map(([name, px]) => rule(`:root[data-density='${name}']`, declarations({ '--rowh': `${px}px` }))),
-    ...Object.entries(FONT_PX).map(([name, px]) => rule(`:root[data-font-size='${name}']`, `  font-size: ${px};`)),
+    ...Object.entries(ZOOM)
+      .filter(([name]) => name !== DEFAULT_FONT_SIZE)
+      .map(([name, zoom]) => rule(`:root[data-font-size='${name}']`, declarations({ '--zoom': `${zoom}` }))),
+    rule('body', '  zoom: var(--zoom);'),
     rule(`:root[data-animations='off']`, declarations(MOTION.off)),
     // Without animations this applies to all keyframes and transitions, not only those controlled via --dur/--shim/--spin.
     rule(everything(":root[data-animations='off']"), STILL),

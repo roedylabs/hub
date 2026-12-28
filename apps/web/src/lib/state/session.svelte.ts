@@ -9,7 +9,7 @@
  * and the polling of the configuration; the account comes from `GET session`
  * instead of `GET auth/me`.
  */
-import { api, ApiError, type ApiOptions, type AvatarValues, type HubPrefs } from '@roedy/ui';
+import { api, ApiError, type ApiOptions, type AvatarValues, type FontSize, type HubPrefs, knownPrefs } from '@roedy/ui';
 import { initialsOf } from '#lib/initials.ts';
 import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -66,6 +66,8 @@ export class Session {
   current = $state<SessionInfo['session'] | null>(null);
   /** The hub's version (the phone's list of settings shows it). */
   version = $state('');
+  /** The account's font size, which `GET session` names a request before the settings are there (`prefs`). */
+  fontSize = $state<FontSize | null>(null);
   status = $state<SessionStatus>('idle');
   /** Loading failed (`status` `error`): "offline" without a server response, otherwise "500". */
   failure = $state<'offline' | '500' | null>(null);
@@ -210,6 +212,7 @@ export class Session {
     this.#meSeq++;
     this.user = null;
     this.current = null;
+    this.fontSize = null;
   }
 
   /**
@@ -232,6 +235,7 @@ export class Session {
   #settle(info: SessionInfo | null): void {
     const user = info?.user ?? null;
     this.current = info?.session ?? null;
+    this.fontSize = knownPrefs(info?.prefs).font_size ?? null;
     if (info) this.version = info.hub.version;
     const before = this.user?.id;
     if (before === undefined || before === user?.id) {

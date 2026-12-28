@@ -17,6 +17,9 @@
   apps menu come as popovers and follow the disclosure and the menu button
   pattern: toggle with `aria-expanded`, Escape in the popup puts focus back on
   the toggle before the layout closes it; the focus going on from it closes it.
+  On the smallest desktop a large font leaves the search no room beside the
+  brand's name: there it is the plate alone, the name its tooltip and for
+  screen readers.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`),
   its sidebar toggle included (`data-sb-toggle`: the sidebar finds it by
@@ -34,6 +37,7 @@
   import { texts } from '../i18n.ts';
   import { plainClick } from '../links.ts';
   import type { HeaderActions, HeaderValues } from '../shell.ts';
+  import { ui } from '../state/ui.svelte.ts';
 
   const t = texts({
     en: {
@@ -64,6 +68,8 @@
   const accountId = `${uid}-account`;
   const appsId = `${uid}-apps`;
   let appsButton = $state<HTMLButtonElement>();
+  /** The brand without its name in sight: beside it the search had no room for what is typed. */
+  const plateOnly = $derived(!!props.search && ui.isNarrow && ui.isTight);
 
   /**
    * Escape in an open popup: focus first back to its toggle, then the
@@ -104,11 +110,23 @@
 {#snippet brand(size: 'desk' | 'mobile')}
   {#if props.brand.href}
     <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the app resolves its brand's address itself -->
-    <a class="brand {size}" href={props.brand.href} onclick={plainClick(props.brand.open)}>
+    <a
+      class="brand {size}"
+      class:plate-only={plateOnly}
+      href={props.brand.href}
+      onclick={plainClick(props.brand.open)}
+      use:tooltip={plateOnly ? props.brand.name : undefined}
+    >
       {@render plate()}
     </a>
   {:else}
-    <button type="button" class="brand {size}" onclick={props.brand.open}>
+    <button
+      type="button"
+      class="brand {size}"
+      class:plate-only={plateOnly}
+      onclick={props.brand.open}
+      use:tooltip={plateOnly ? props.brand.name : undefined}
+    >
       {@render plate()}
     </button>
   {/if}
@@ -116,7 +134,7 @@
 
 {#snippet plate()}
   <span class="logo plate"><AppIcon logo={props.brand.logo} fill /></span>
-  <span class="name">{props.brand.name}</span>
+  <span class="name" class:sr-only={plateOnly}>{props.brand.name}</span>
 {/snippet}
 
 {#if !props.isMobile}
@@ -329,6 +347,10 @@
 
   .brand.desk:active {
     background: var(--hov);
+  }
+
+  .brand.plate-only {
+    padding-right: 4px;
   }
 
   .brand.mobile {

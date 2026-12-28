@@ -134,7 +134,7 @@
     top: calc(100% + 12px);
     z-index: 60;
     width: 340px;
-    max-width: calc(100vw - 24px);
+    max-width: calc(var(--window-w) - 24px);
     border-radius: 30px;
     background: var(--pop);
     box-shadow:

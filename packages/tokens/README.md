@@ -49,6 +49,21 @@ Use a token where a component would write the number:
 `border-radius: var(--radius-box)`, `z-index: var(--z-dialog)`,
 `transition: transform var(--dur) var(--ease-spring)`.
 
+## Font size
+
+"Font size" of the shared settings shows the page as a whole larger or smaller –
+text, icons and spacing alike – not its text alone. `data-font-size` on `<html>`
+(`connectHub()` of `@roedy/ui` sets it) switches `--zoom`, which `tokens.css`
+sets as the `zoom` of `<body>`: 0.92, 1 or 1.1 (`ZOOM`). Components keep the
+sizes they are drawn in; nothing needs `rem`.
+
+Lengths of the window grow with the page like every other: a page `100dvh` high
+is taller than the window at 1.1. Take the window's size in the page's pixels
+instead, `--window-h` and `--window-w`, and divide `env(safe-area-inset-…)` by
+`--zoom`; `100%` of what fills the window is right as it is. Media queries go by
+the window at every size, container queries by the room there is. A script that
+measures converts with `zoomOf()` and `rectOf()` from `@roedy/ui/zoom`.
+
 ## Colours
 
 `PALETTE` names the colours a person picks from for their initials, the same in
@@ -63,6 +78,10 @@ every app and in light and dark; `tokens.css` sets each as `--<name>` with
 | `sky` | `#82bbec` | `#0b2a47` |
 | `rose` | `#f097ad` | `#4a0f20` |
 | `honey` | `#f2c46b` | `#3d2a00` |
+
+`avatarColors(color, dark)` gives an avatar its colours from the one a person
+picked: the fill and its ink, and the soft pair of the header's round avatar.
+Until one is picked it is `AVATAR_DEFAULT` (apricot), in every app alike.
 
 ## An app's colour
 
@@ -134,9 +153,9 @@ What stays different, and why:
 - **One `--rowh`,** switched by `data-density`; no `--rowh-kompakt` and
   `--rowh-komfortabel`. A page only needs the height of the density in use;
   `DENSITY` has all three.
-- **The breakpoints are constants only** (`SMALL_PHONE`, `MOBILE_BP`,
-  `NARROW`, `COLS2`), not `--mobile-bp` and `--narrow`: a media query cannot
-  read a custom property, and the apps switch by script.
+- **The breakpoints are constants only** (`MIN_PHONE`, `SMALL_PHONE`,
+  `MOBILE_BP`, `NARROW`, `COLS2`), not `--mobile-bp` and `--narrow`: a media
+  query cannot read a custom property, and the apps switch by script.
 - **Colours derived from the accent stay formulas:** `--accsoft`, `--deep`,
   `--toastacc` and `--errsoft` are `color-mix()` over the accent in use. The
   snapshot gives the colours they yield for Apricot.

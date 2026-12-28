@@ -1,6 +1,8 @@
 import { fireEvent, render } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { SettingsNavBadge } from '../settings-frame.ts';
+import { connectSettings } from '../settings.svelte.ts';
 import { violations } from '../testing/axe.ts';
 import TabBar from './TabBar.svelte';
 
@@ -28,6 +30,17 @@ describe('tab bar', () => {
     await fireEvent.click(bell);
     expect(list[1]!.onClick).toHaveBeenCalledOnce();
     expect(await violations(view)).toEqual([]);
+  });
+
+  it('gives a long label the room it needs where a large font leaves less than drawn', async () => {
+    vi.stubGlobal('innerWidth', 390);
+    const bar = render(TabBar, { label: 'Navigation', tabs: tabs() }).getByRole('navigation');
+    expect(bar).not.toHaveClass('tight');
+    connectSettings({ fontSize: () => 'large' });
+    await tick();
+    expect(bar).toHaveClass('tight');
+    connectSettings({});
+    vi.unstubAllGlobals();
   });
 
   it('shows a count on the tile and reads it as what it counts', () => {

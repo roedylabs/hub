@@ -13,6 +13,7 @@ import {
   FONT_MONO,
   INK_SHADOWS,
   LAYERS,
+  MIN_PHONE,
   MOBILE_BP,
   MODE_PREV,
   MODES,
@@ -23,6 +24,7 @@ import {
   SHEET_VARS,
   SIZES,
   SMALL_PHONE,
+  ZOOM,
   type Accent,
 } from './index.ts';
 
@@ -88,6 +90,18 @@ describe('tokens.css', () => {
   it('applies the defaults without an attribute on <html>', () => {
     const css = renderTokensCss();
     expect(css).toContain(`:root,\n:root[data-mode='${DEFAULT_MODE}'] {\n  --cnv: ${MODES[DEFAULT_MODE]['--cnv']};`);
+  });
+
+  it('zooms the whole page by the font size, `<body>` alone, and gives the window’s size in its pixels', () => {
+    expect(ZOOM).toEqual({ small: 0.92, medium: 1, large: 1.1 });
+    const css = renderTokensCss();
+    expect(css.match(/--zoom: .*;/g)).toEqual(['--zoom: 1;', '--zoom: 0.92;', '--zoom: 1.1;']);
+    for (const [size, zoom] of [['small', 0.92] as const, ['large', 1.1] as const])
+      expect(css).toContain(`:root[data-font-size='${size}'] {\n  --zoom: ${zoom};\n}\n`);
+    expect(css).toContain('\nbody {\n  zoom: var(--zoom);\n}\n');
+    expect(css).toContain('--window-w: calc(100vw / var(--zoom));\n  --window-h: calc(100dvh / var(--zoom));');
+    // The text keeps the sizes it is drawn in: nothing else grows with the choice.
+    expect(css).not.toContain('font-size: 1');
   });
 
   it('sets apricot as the accent once, in a rule without weight: every `:root` of an app wins', () => {
@@ -340,6 +354,7 @@ describe('constants', () => {
   });
 
   it('order the window’s widths: a small phone is a phone, the two columns start above the narrow desktop', () => {
+    expect(MIN_PHONE).toBeLessThan(SMALL_PHONE);
     expect(SMALL_PHONE).toBeLessThan(MOBILE_BP);
     expect(MOBILE_BP).toBeLessThan(NARROW);
     expect(NARROW).toBeLessThan(COLS2);
