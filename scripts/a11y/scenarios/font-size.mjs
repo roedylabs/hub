@@ -13,6 +13,7 @@ import maintenance from './maintenance.mjs';
 import notifications from './notifications.mjs';
 import search from './search.mjs';
 import security from './security.mjs';
+import sheets from './sheets.mjs';
 import signIn from './sign-in.mjs';
 import toasts from './toasts.mjs';
 import users from './users.mjs';
@@ -179,6 +180,7 @@ export default (helpers) => {
     notifications,
     search,
     security,
+    sheets,
     signIn,
     toasts,
     users,
@@ -349,6 +351,15 @@ export default (helpers) => {
         views: PHONES,
         prepare: there(m.nt_push_denied),
         place: wrapped(saying(m.nt_push_denied)),
+      },
+      'bell of a phone': {
+        base: pick('sheet bell'),
+        views: PHONES,
+        prepare: async (page) => {
+          await button(page, m.nt_recent_open);
+          await at('roedy-notification-bell .pop .row')(page).waitFor();
+        },
+        place: sheet(at('roedy-notification-bell .pop')),
       },
       'failed load': { base: pick('notifications load failed'), views: PHONES, prepare: there(m.nt_load_failed) },
       'colours of the banner': { base: pick('banner off'), views: ['desktop'], prepare: there(m.bn_tone_accent) },
