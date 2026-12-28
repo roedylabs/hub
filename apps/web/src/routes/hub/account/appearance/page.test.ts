@@ -201,6 +201,10 @@ describe('Appearance page', () => {
       button.focus();
       await fireEvent.click(button);
       await vi.waitFor(() => expect(row.getBoundingClientRect().top).toBeCloseTo(300));
+      // Saved, it stays there.
+      await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+      ui.toasts.dismiss();
+      await new Promise((resolve) => setTimeout(resolve));
       unzoom();
       expect(main.scrollTop).toBeCloseTo(500 - 300 / size);
       expect(button).toHaveFocus();

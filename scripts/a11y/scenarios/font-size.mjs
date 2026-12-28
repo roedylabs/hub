@@ -17,12 +17,12 @@ import users from './users.mjs';
 
 // The font size ("Large" and "Small" of Appearance), which zooms the whole interface: the home page and its
 // notifications, the phone's list of the settings, Notifications, Security, Users, Banner, a question and a form (as
-// sheets on the phone), the header's menus, tooltips and search, a toast over a form, the sign-in, "No connection", and
-// the hub's frame in the page of an app that zooms as well; then "Large" chosen on Appearance itself. "Large" in
-// German, whose words are the longest, in every window from the desktop to the narrowest phone; "Small" in English on
-// the desktop and the phone. Each looks for what the zoom can break: a text cut off or broken inside a word, a page
-// wider than the window, a layer that leaves it or does not sit where it belongs – a menu under its button, a sheet at
-// the window's bottom edge.
+// sheets on the phone), the header's menus, tooltips and search, a toast over a form and a long one, the sign-in, "No
+// connection", and the hub's frame in the page of an app that zooms as well; then "Large" chosen on Appearance itself.
+// "Large" in German, whose words are the longest, in every window from the desktop to the narrowest phone; "Small" in
+// English on the desktop and the phone. Each looks for what the zoom can break: a text cut off or broken inside a word,
+// a page wider or taller than the window, a layer that leaves it or does not sit where it belongs – a menu under its
+// button, a sheet at the window's bottom edge.
 const ZOOM = { small: 0.92, large: 1.1 };
 const ALL = ['desktop', 'narrow', 'mobile', 'small'];
 const DESKTOPS = ['desktop', 'narrow'];
