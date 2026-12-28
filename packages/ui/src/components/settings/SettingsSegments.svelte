@@ -2,9 +2,10 @@
   Segments of a settings row (canvas "Settings › Account", `seg()`): a pill
   of choices on the sunken ground, the chosen one on the surface with the
   accent's ring. A radio group named by the row's label; arrow keys move and
-  choose (`radiogroup`). On the phone it may fill the row (`wide`). Disabled
-  (`disabled`: the setting it belongs to is off) every option is
-  `aria-disabled`, takes no click and no arrow key, and the group has no tab
+  choose (`radiogroup`). On the phone it may fill the row (`wide`) with options
+  of one width; with little room (`ui.isTight`) a long label takes some of the
+  others'. Disabled (`disabled`: the setting it belongs to is off) every option
+  is `aria-disabled`, takes no click and no arrow key, and the group has no tab
   stop. An option that needs a look (`warn`: a language of the banner with a
   gap) carries a red dot after its label and is named with `warnLabel`
   ("German, text missing") – without one with the package's "needs
@@ -13,6 +14,7 @@
 <script lang="ts">
   import { radiogroup } from '../../actions/radiogroup.ts';
   import { texts } from '../../i18n.ts';
+  import { ui } from '../../state/ui.svelte.ts';
 
   const t = texts({
     en: { warn: 'needs attention' },
@@ -40,7 +42,15 @@
   let { labelledby, options, value, wide = false, disabled = false, warnLabel, onchange }: Props = $props();
 </script>
 
-<div class="seg" class:wide class:off={disabled} role="radiogroup" aria-labelledby={labelledby} use:radiogroup>
+<div
+  class="seg"
+  class:wide
+  class:tight={wide && ui.isTight}
+  class:off={disabled}
+  role="radiogroup"
+  aria-labelledby={labelledby}
+  use:radiogroup
+>
   {#each options as o (o.value)}
     <button
       type="button"
@@ -97,6 +107,11 @@
 
   .wide .opt {
     flex: 1 1 0;
+  }
+
+  .tight .opt {
+    min-width: min-content;
+    padding-inline: 6px;
   }
 
   .opt.on {

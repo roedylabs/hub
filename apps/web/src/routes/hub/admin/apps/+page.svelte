@@ -529,8 +529,8 @@
   /* Still less room with a large font: closer, and the texts in two lines (below). */
   @container (width < 600px) {
     .large:not(.mob) .row {
-      grid-template-columns: 44px repeat(2, minmax(0, 1fr)) 54px 88px 20px;
-      column-gap: 8px;
+      grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.35fr) 54px 88px 20px;
+      column-gap: 6px;
     }
   }
 
@@ -925,8 +925,18 @@
     .large:not(.mob) .pill {
       height: auto;
       min-height: 26px;
-      padding-block: 4px;
+      gap: 5px;
+      padding: 4px 9px 4px 8px;
       line-height: 1.25;
+    }
+
+    .large:not(.mob) .upd {
+      flex-shrink: 1;
+      height: auto;
+      min-height: 22px;
+      padding-block: 3px;
+      line-height: 1.2;
+      white-space: normal;
     }
   }
 </style>

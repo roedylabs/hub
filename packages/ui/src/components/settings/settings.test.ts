@@ -1071,6 +1071,18 @@ describe('SettingsSegments', () => {
     connectSettings({ lang: () => 'de' });
     expect(segments().getByRole('radio', { name: 'German, braucht Aufmerksamkeit' })).toBeInTheDocument();
   });
+
+  it('gives a long label some of the others’ room where a large font leaves less than drawn, across a row', async () => {
+    const view = segments({ wide: true });
+    setWidth(360);
+    await tick();
+    expect(view.getByRole('radiogroup')).not.toHaveClass('tight');
+    connectSettings({ fontSize: () => 'large' });
+    await tick();
+    expect(view.getByRole('radiogroup')).toHaveClass('tight');
+    await view.rerender({ wide: false });
+    expect(view.getByRole('radiogroup')).not.toHaveClass('tight');
+  });
 });
 
 describe('SettingsFilterChips', () => {
@@ -1174,6 +1186,41 @@ describe('SettingsField', () => {
   it('takes the focus as a text area too', () => {
     const view = field({ label: 'Notice', multiline: true, focus: true });
     expect(document.activeElement).toBe(view.getByLabelText('Notice'));
+  });
+});
+
+describe('SettingsRow', () => {
+  const controls = createRawSnippet(() => ({ render: () => '<button type="button">Copy</button>' }));
+  const row = (extra = {}) => {
+    const view = render(SettingsRow, { id: 'r', label: 'Address', controls, isMobile: false, ...extra });
+    return { ...view, row: view.container.querySelector('.row') };
+  };
+
+  it('gives way to a text without room beside the controls, unless they lie under it already or are columns', async () => {
+    const view = row();
+    expect(view.row).toHaveClass('gives');
+    await view.rerender({ stack: 'never' });
+    expect(view.row).not.toHaveClass('gives');
+    expect(view.row).not.toHaveClass('stack');
+    await view.rerender({ isMobile: true });
+    expect(view.row).not.toHaveClass('gives');
+    expect(view.row).not.toHaveClass('stack');
+    await view.rerender({ stack: true });
+    expect(view.row).toHaveClass('stack');
+    expect(view.row).not.toHaveClass('gives');
+    await view.rerender({ isMobile: false });
+    expect(view.row).toHaveClass('gives');
+    await view.rerender({ controls: undefined });
+    expect(view.row).not.toHaveClass('gives');
+  });
+
+  it('breaks a long address or command beside its button, not what else a value says', async () => {
+    const view = row({ val: 'http://mail.internal:8080', valStyle: 'mono' });
+    expect(view.row).not.toHaveClass('gives');
+    await view.rerender({ valStyle: 'code' });
+    expect(view.row).not.toHaveClass('gives');
+    await view.rerender({ val: '1.5.0', valStyle: 'plain' });
+    expect(view.row).toHaveClass('gives');
   });
 });
 

@@ -340,6 +340,15 @@
     box-shadow: var(--sh1);
   }
 
+  /* With a large font a long fact takes two lines rather than leaving the banner */
+  :global([data-font-size='large']) .fact {
+    height: auto;
+    min-height: 32px;
+    padding-block: 5px;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
   .fico {
     display: grid;
     font-size: 16px;

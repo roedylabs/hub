@@ -498,6 +498,13 @@
     gap: 5px;
     font-size: 12.5px;
     font-weight: 700;
+    hyphens: none;
+  }
+
+  /* With a large font a long name takes two lines */
+  :global([data-font-size='large']) .tname {
+    line-height: 1.2;
+    hyphens: manual;
   }
 
   .on .tname {

@@ -8,7 +8,7 @@
 -->
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { SettingsButton, SettingsRow, ui } from '@roedy/ui';
+  import { SettingsButton, SettingsRow } from '@roedy/ui';
   import { HOW_TO_UPDATE } from '#lib/admin-updates.svelte.ts';
   import type { VersionValues } from '#lib/app-page.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -76,7 +76,7 @@
     val={v.newer.version}
     valStyle="plain"
     minHeight={58}
-    stack={ui.isTight ? 'always' : true}
+    stack
     controls={update}
     {isMobile}
   />

@@ -4,12 +4,11 @@ import { derivedAccentVars, MODES, PALETTE, type Accent, type CssVars, type Mode
 import { fireEvent, render } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createRawSnippet, tick } from 'svelte';
+import { createRawSnippet } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SettingsFormDialog from './settings/SettingsFormDialog.svelte';
 import Toast from './Toast.svelte';
 import { TOAST_HOVER } from '../color.ts';
-import { connectSettings } from '../settings.svelte.ts';
 import { ui } from '../state/ui.svelte.ts';
 import { contrast, hex, mixOklab, over, type Rgb } from '../testing/contrast.ts';
 import { violations } from '../testing/axe.ts';
@@ -224,18 +223,9 @@ describe('toast', () => {
     expect(container.querySelector('.tile.err')).not.toBeNull();
   });
 
-  it('takes more than one line on a phone where a large font leaves less room than drawn', async () => {
-    const width = window.innerWidth;
-    vi.stubGlobal('innerWidth', 360);
-    const view = render(Toast, { toast: notice, isMobile: true });
-    expect(view.getByRole('status')).not.toHaveClass('tight');
-    connectSettings({ fontSize: () => 'large' });
-    await tick();
-    expect(view.getByRole('status')).toHaveClass('tight');
-    await view.rerender({ isMobile: false });
-    expect(view.getByRole('status')).not.toHaveClass('tight');
-    connectSettings({});
-    vi.stubGlobal('innerWidth', width);
+  it('takes one line, with a large font up to four', () => {
+    expect(rule('.text')).toMatch(/white-space: nowrap;.*text-overflow: ellipsis;/s);
+    expect(rule(":global([data-font-size='large']) .text")).toMatch(/-webkit-line-clamp: 4;.*white-space: normal;/s);
   });
 
   it('can be swiped (`data-g="toast"`)', () => {

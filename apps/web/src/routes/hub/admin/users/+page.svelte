@@ -248,7 +248,7 @@
 {/snippet}
 
 {#snippet row(r: UserRow)}
-  <li class="row" class:sel={r.sel} class:mob={folded} class:tight={ui.isTight}>
+  <li class="row" class:sel={r.sel} class:mob={folded}>
     <a class="go" href={resolve('/hub/admin/users/[id]', { id: r.id })} aria-label={r.aria}></a>
     {#if !folded}
       <span class="ck">
@@ -1342,7 +1342,7 @@
     text-overflow: ellipsis;
   }
 
-  .tight .mline {
+  .large .mline {
     white-space: normal;
     text-wrap: balance;
   }
