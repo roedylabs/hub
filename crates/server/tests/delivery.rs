@@ -36,7 +36,7 @@ use roedy_hub_server::{
     api::push::test_text,
     app::internal_router,
     db::repo::{notifications::MAX_PER_USER, push_subscriptions, users::Role},
-    jobs::{notification_mailer, push_sender},
+    jobs::{notification_mailer, notification_retention, push_sender},
     notifications::{self, Channel, HubTopic, Notification},
     push::ece,
     settings::Language,
@@ -632,8 +632,8 @@ async fn quiet_hours_and_the_digest_wait() {
     assert_eq!(hub.env.count("notification_deliveries").await, 0);
 }
 
-/// A newer one at the full bell takes nothing out of the digest; the user,
-/// who removes one, does.
+/// Neither a newer one at the full bell nor the daily retention takes
+/// anything out of the digest; the user, who removes one, does.
 #[tokio::test]
 async fn what_leaves_the_full_bell_stays_in_the_digest() {
     let hub = hub().await;
@@ -676,6 +676,8 @@ async fn what_leaves_the_full_bell_stays_in_the_digest() {
         .await;
     let reply = hub.alex(Method::DELETE, &path(&oldest), None).await;
     assert_eq!(reply.status, StatusCode::NOT_FOUND, "no longer at the bell");
+    // Before the times below: the retention goes by the real clock.
+    notification_retention::run(&hub.env.state).await.unwrap();
 
     hub.sent_at(EVENING).await;
     hub.mail_at(MORNING).await;

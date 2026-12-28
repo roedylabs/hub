@@ -1,8 +1,10 @@
 //! Notification retention (daily): deletes notifications older than
 //! [`KEEP_DAYS`], removed ones after [`KEY_DAYS`] (their key no longer
 //! counts) and, per user, those beyond the newest [`MAX_PER_USER`] (one with
-//! a key younger than [`KEY_DAYS`] is only marked removed). The bell does not
-//! wait for it: it holds no more than that at any time
+//! a key younger than [`KEY_DAYS`] is only marked removed). Of the last, those
+//! whose email or push still waits stay for a later run: whoever gets a digest
+//! would otherwise never hear of the oldest of a busy day. The bell does not
+//! wait for the job: it holds no more than that at any time
 //! (`notifications::send`). Open bells of the users affected get the new
 //! count.
 //!

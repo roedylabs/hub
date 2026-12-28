@@ -402,8 +402,8 @@ it was created, and never contains the token. The list shows when a token was la
 
 **Cleanup:** the server deletes expired sessions, links from mails and access tokens that expired more than 30 days
 ago every hour, audit log entries older than the retention chosen under Administration › Audit log (30, 90 or 365
-days, default 90), events for the apps older than 30 days ([Events](#events)) and notifications older than 90 days (at
-most the newest 200 per user) once a day.
+days, default 90), events for the apps older than 30 days ([Events](#events)) and notifications older than 90 days or
+beyond the newest 200 per user (these not before their email or push went out) once a day.
 
 ## TLS
 
