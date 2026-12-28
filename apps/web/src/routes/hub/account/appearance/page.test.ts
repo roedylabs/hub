@@ -229,6 +229,36 @@ describe('Appearance page', () => {
     main.remove();
   });
 
+  it('does not scroll the next page when a font size is not saved after this one was left', async () => {
+    let fail = (): void => {};
+    const view = await loaded({
+      'PUT settings': [
+        () =>
+          new Promise<{ status: number; body: unknown }>((resolve) => {
+            fail = () => resolve({ status: 500, body: { error: 'internal' } });
+          }),
+      ],
+    });
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () =>
+      new DOMRect(0, (500 - main.scrollTop) * (prefs.values.font_size === 'small' ? 0.92 : 1), 240, 44);
+    const unzoom = zoomPage(0.92);
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Small' }));
+    await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(500 - 300 / 0.92));
+    unzoom();
+    // The layout keeps its `main` for the next page, which starts at the top.
+    view.unmount();
+    main.scrollTop = 0;
+    fail();
+    await vi.waitFor(() => expect(prefs.values.font_size).toBe('medium'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(main.scrollTop).toBe(0);
+    main.remove();
+  });
+
   it('says "Saved" only once the server answered', async () => {
     let answer = (): void => {};
     await loaded({

@@ -55,7 +55,7 @@
   /**
    * The font size shows the whole page larger or smaller at once, the choice with it: it stays where it is in the
    * window as far as the page scrolls, so that the pointer is still on it. A size that is not saved goes back, and the
-   * page scrolls back with it.
+   * page scrolls back with it, unless it was left meanwhile: the layout shows the next one in the same `main`.
    */
   async function setSize(font_size: FontSize) {
     const choice = document.querySelector('[role="radiogroup"][aria-labelledby="st-l-size"]');
@@ -69,7 +69,7 @@
     const moved = main.scrollTop - from;
     if ((await saved) || values.font_size === font_size) return;
     await tick();
-    main.scrollTop -= moved;
+    if (choice.isConnected) main.scrollTop -= moved;
   }
 
   const cards: SettingsCardSlot[] = [
