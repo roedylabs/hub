@@ -3,7 +3,7 @@
   execution (`../undo.ts`). One line, as in the settings' design: a tilted
   tile with the symbol of what happened (`ToastItem.icon`, the check without
   one), a longer text ends in "…", on a phone with little room (`ui.isTight`)
-  not before the end of a second line. The error toast shows a warning icon and
+  not before the end of a fourth line. The error toast shows a warning icon and
   announces itself as `alert`, the others as `status`. Swiping sideways or down
   closes it and sends a pending action immediately, a short drag springs back;
   only where the app passes `swipe` (in the shell on mobile and on tablets,
@@ -154,8 +154,8 @@
   .tight .text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
     line-height: 1.3;
     white-space: normal;
     text-wrap: balance;
