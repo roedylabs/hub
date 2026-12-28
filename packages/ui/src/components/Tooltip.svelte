@@ -28,10 +28,13 @@
     onplace({ ...tip, ...placeTip(tip.anchor, size, view, tip.side), ...size, phase: 'show' });
   });
 
-  // Another font size, chosen here or in another tab, lays the page out anew under it: it goes, as on scrolling.
-  const fontSize = settings().fontSize();
+  // Another font size, chosen here or in another tab, lays the page out anew under it: it goes, as on scrolling. The
+  // next one stays, which this component shows as well while the last still fades out.
+  let fontSize = settings().fontSize();
   $effect(() => {
-    if (settings().fontSize() !== fontSize) hideTooltip();
+    if (settings().fontSize() === fontSize) return;
+    fontSize = settings().fontSize();
+    hideTooltip();
   });
 </script>
 

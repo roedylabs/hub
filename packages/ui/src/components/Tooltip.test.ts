@@ -87,5 +87,11 @@ describe('Tooltip', () => {
     expect(ui.tip.phase).toBe('show');
     await change({ density: 'compact', font_size: 'large' });
     expect(ui.tip.phase).toBe('hide');
+    // The next one, which the same component shows while this one still fades out, stays until the size changes again.
+    ui.tip = { ...ui.tip, text: 'Delete', phase: 'show' };
+    await tick();
+    expect(ui.tip.phase).toBe('show');
+    await change({ density: 'compact' });
+    expect(ui.tip.phase).toBe('hide');
   });
 });
