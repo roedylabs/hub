@@ -50,7 +50,8 @@ pub fn policy(scripts: &[String]) -> HeaderValue {
         script_src.push_str(hash);
     }
     // `style-src 'unsafe-inline'`: Svelte sets styles in attributes
-    // (transitions, positions). `img-src data:`: inline icons.
+    // (transitions, positions). `img-src data:`: small images, which Vite
+    // builds into the code.
     let policy = format!(
         "default-src 'self'; script-src {script_src}; style-src 'self' 'unsafe-inline'; \
          img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; \
