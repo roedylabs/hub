@@ -162,6 +162,16 @@ export default (helpers) => {
         return found;
       },
     });
+    /** "Sign out", the last row of the account menu that `base` opens, fails: hardly a message is longer. */
+    const failed = (base) => ({
+      ...base,
+      opts: { ...base.opts, 'POST auth/logout': { status: 502, body: {} } },
+      prepare: async (page) => {
+        await base.prepare(page);
+        await page.locator('button.logout, roedy-account-menu .out').click();
+        await page.getByRole('alert').getByText(m.error_logout, { exact: true }).waitFor();
+      },
+    });
     const frame = (id, tag, over, gap, past) => ({
       base: pick(`frame ${id}${suffix}`),
       app: true,
@@ -231,6 +241,8 @@ export default (helpers) => {
         },
         place: sheet(role('dialog')),
       },
+      // On the phone a message takes more than one line with a large font alone.
+      message: { base: failed(pick(`header start account menu${suffix}`)), long: suffix ? '.desc' : '.desc, .toast' },
       'sign-in': { base: pick(`login password${suffix || ' (laptop)'}`) },
       'sign-in by passkey': {
         base: pick('login passkey waiting'),
@@ -248,6 +260,7 @@ export default (helpers) => {
       'frame switcher': frame('switcher', 'roedy-app-switcher', '.toggle', 14, 6),
       'frame bell': frame('bell', 'roedy-notification-bell', '.toggle', 14, 6),
       'frame account menu': frame('account menu', 'roedy-account-menu', '.me', 12, 0),
+      'frame message': { base: failed(pick(`frame account menu${suffix}`)), app: true, long: suffix ? null : '.toast' },
     };
   };
 
