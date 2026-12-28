@@ -1,0 +1,313 @@
+import de from '../../../apps/web/messages/de.json' with { type: 'json' };
+import en from '../../../apps/web/messages/en.json' with { type: 'json' };
+import accountOffline from './account-offline.mjs';
+import appearance from './appearance.mjs';
+import apps from './apps.mjs';
+import banner from './banner.mjs';
+import header from './header.mjs';
+import home from './home.mjs';
+import inbox from './inbox.mjs';
+import lists from './lists.mjs';
+import notifications from './notifications.mjs';
+import search from './search.mjs';
+import security from './security.mjs';
+import signIn from './sign-in.mjs';
+import toasts from './toasts.mjs';
+import users from './users.mjs';
+
+// The font size ("Large" and "Small" of Appearance), which zooms the whole interface: the home page and its
+// notifications, the phone's list of the settings, Notifications, Security, Users, Banner, a question and a form (as
+// sheets on the phone), the header's menus, tooltips and search, a toast over a form, the sign-in, "No connection", and
+// the hub's frame in the page of an app that zooms as well; then "Large" chosen on Appearance itself. "Large" in
+// German, whose words are the longest, in every window from the desktop to the narrowest phone; "Small" in English on
+// the desktop and the phone. Each looks for what the zoom can break: a text cut off or broken inside a word, a page
+// wider than the window, a layer that leaves it or does not sit where it belongs – a menu under its button, a sheet at
+// the window's bottom edge.
+const ZOOM = { small: 0.92, large: 1.1 };
+const ALL = ['desktop', 'narrow', 'mobile', 'small'];
+const DESKTOPS = ['desktop', 'narrow'];
+const PHONES = ['mobile', 'small'];
+
+/** Runs in the page: what the zoom broke. `long` are the texts of any length that end in "…" at every size. */
+function broken({ zoom, long }) {
+  const found = [];
+  const all = (root) =>
+    [...root.querySelectorAll('*')].flatMap((el) => [el, ...(el.shadowRoot ? all(el.shadowRoot) : [])]);
+  const layers = ':popover-open, .toast, [role="dialog"], [role="alertdialog"], [role="menu"], [role="tooltip"]';
+  if (Math.abs(document.body.currentCSSZoom - zoom) > 0.001)
+    found.push(`the page zooms by ${document.body.currentCSSZoom}`);
+  const { scrollWidth, scrollHeight } = document.documentElement;
+  if (scrollWidth > innerWidth) found.push('the page is wider than the window');
+  // Every page fills the window and scrolls inside.
+  if (scrollHeight > innerHeight) found.push('the page is taller than the window');
+  for (const el of all(document)) {
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || el.closest('svg')) continue;
+    const name = `"${el.textContent.trim().slice(0, 60) || el.tagName}"`;
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    for (const text of el.childNodes) {
+      // The folded sidebar keeps its groups' names, transparent.
+      if (text.nodeType !== Node.TEXT_NODE || !text.data.trim() || style.color === 'rgba(0, 0, 0, 0)') continue;
+      const lines = (start, end) => {
+        const range = document.createRange();
+        range.setStart(text, start);
+        range.setEnd(text, end);
+        return [...range.getClientRects()].filter((r) => r.width > 0.5);
+      };
+      const clipped = style.overflowX !== 'visible' && el.scrollWidth > el.clientWidth;
+      const clamped = style.webkitLineClamp !== 'none' && el.scrollHeight > el.clientHeight + 1;
+      const past = lines(0, text.length).some((r) => r.right > box.right + 1);
+      // A text for screen readers alone lies in a box of one pixel.
+      if (el.clientWidth > 1 && (clipped || clamped || past) && !(long && el.closest(long)))
+        found.push(`${name} is cut off`);
+      // The hyphen at the end of a line belongs to the letter after the soft hyphen.
+      for (const { 0: word, index } of text.data.matchAll(/(?<!\u00ad)[\p{L}\p{N}]{2,}|(?<=\u00ad\p{L})\p{L}+/gu))
+        if (new Set(lines(index, index + word.length).map((r) => Math.round(r.top / 4))).size > 1)
+          found.push(`"${word}" is broken`);
+    }
+    if (!el.matches(layers)) continue;
+    const outside = Math.max(-box.left, -box.top, box.right - innerWidth, box.bottom - innerHeight);
+    if (box.width && outside > 1) found.push(`${name} leaves the window by ${outside} px`);
+  }
+  return [...new Set(found)];
+}
+
+const phone = (page) => page.viewportSize().width < 640;
+const at = (selector) => (page) => page.locator(selector).filter({ visible: true }).first();
+const rect = (locator) => locator.evaluate((el) => el.getBoundingClientRect().toJSON());
+/** What lies more than a pixel beside its place. */
+const beside = (what, distances) =>
+  distances.some((px) => Math.abs(px) > 1) ? [`${what} is off by ${distances.join(' and ')} px`] : [];
+
+/** On the phone the layer is a sheet: as wide as the window and at its bottom edge, at most as high. */
+const sheet = (layer) => async (page) => {
+  if (!phone(page)) return [];
+  const { width, height } = page.viewportSize();
+  const box = await rect(layer(page));
+  return beside('the sheet', [box.left, box.right - width, box.bottom - height, Math.min(0, box.top)]);
+};
+/**
+ * The menu hangs `gap` px of the page under its button, its right edge `over` px past the button's, but 12 px from the
+ * window's; on the phone it is a sheet.
+ */
+const under = (button, layer, gap, over) => async (page, zoom) => {
+  if (phone(page)) return sheet(layer)(page);
+  const { width, height } = page.viewportSize();
+  // The pointer, still on the button, makes the avatar larger.
+  await page.mouse.move(4, height - 4);
+  await page.waitForTimeout(300);
+  const [from, box] = [await rect(button(page)), await rect(layer(page))];
+  const right = Math.min(from.right + over * zoom, width - 12 * zoom);
+  return beside('the menu', [box.right - right, box.top - from.bottom - gap * zoom]);
+};
+/** The layer lies `gap` px of the page under the middle of what it belongs to, but 8 px from the window's edge. */
+const below = (anchor, layer, gap) => async (page, zoom) => {
+  if (phone(page)) return [];
+  const [from, box] = [await rect(anchor(page)), await rect(layer(page))];
+  const middle = (from.left + from.right) / 2;
+  const left = Math.min(middle - box.width / 2, page.viewportSize().width - 8 * zoom - box.width);
+  return beside('the layer', [box.left - left, box.top - from.bottom - gap * zoom]);
+};
+
+export default (helpers) => {
+  const { button, SESSION } = helpers;
+  const others = [
+    accountOffline,
+    appearance,
+    apps,
+    banner,
+    header,
+    home,
+    inbox,
+    lists,
+    notifications,
+    search,
+    security,
+    signIn,
+    toasts,
+    users,
+  ];
+  const known = new Map(others.flatMap((list) => list(helpers)).map((s) => [s.id, s]));
+  const pick = (id) => {
+    if (!known.has(id)) throw new Error(`font-size.mjs: no scenario "${id}"`);
+    return known.get(id);
+  };
+  /** The controls of the header, by a name that is the same in both languages. */
+  const control = (name) => (page) => page.getByRole('button', { name, exact: true }).first();
+  const [switcher, avatar] = [control('Apps'), control(SESSION.user.name)];
+  const role = (name) => (page) => page.getByRole(name).first();
+  /** The switch of the app Mail on Administration › Apps. */
+  const mail = (m) => (page) => page.getByRole('switch', { name: m.apps_switch_label.replace('{name}', 'Mail') });
+
+  /**
+   * The states, each from a scenario of another module in the language of the messages `m`: its `prepare` replaced
+   * where it speaks English only, `place` for where its layer belongs, `long` for the texts of any length on it.
+   */
+  const states = (m, suffix) => {
+    const devices = (page) => page.getByText(m.sec_dev, { exact: true }).first().waitFor();
+    const people = (page) => page.getByText('Jordan Hale').first().waitFor();
+    const tooltip = (over) => ({
+      base: pick(`header start apps menu${suffix}`),
+      views: DESKTOPS,
+      prepare: async (page) => {
+        await over(page).hover();
+        await page.getByRole('tooltip').waitFor();
+      },
+      long: '.desc',
+      place: async (page, zoom) => {
+        const found = await below(over, role('tooltip'), 8)(page, zoom);
+        // axe looks for a landmark around it: gone again, it says no more than its button.
+        await page.mouse.move(4, page.viewportSize().height - 4);
+        await page.getByRole('tooltip').waitFor({ state: 'hidden' });
+        return found;
+      },
+    });
+    const frame = (id, tag, over, gap, past) => ({
+      base: pick(`frame ${id}${suffix}`),
+      app: true,
+      place: under(at(`${tag} ${over}`), at(`${tag} .pop`), gap, past),
+    });
+    return {
+      home: { base: pick(`home${suffix}`), long: '.desc' },
+      inbox: { base: pick(`inbox list${suffix}`) },
+      'settings list': { base: pick(`settings list${suffix}`), views: PHONES },
+      'settings list with a warning': { base: pick(`settings list two codes left${suffix}`), views: PHONES },
+      notifications: { base: pick(suffix ? 'notifications german' : 'notifications') },
+      security: { base: pick('security'), prepare: devices },
+      users: { base: pick('users list'), prepare: people },
+      question: {
+        base: pick('apps switch off'),
+        prepare: async (page) => {
+          await mail(m)(page).dispatchEvent('click');
+          await role('alertdialog')(page).waitFor();
+        },
+        place: sheet(role('alertdialog')),
+      },
+      form: {
+        base: pick('users invite'),
+        prepare: async (page) => {
+          await people(page);
+          await button(page, m.users_invite);
+          await page.getByLabel(m.users_invite_emails).first().fill('jordan@example.com new@example.com broken@ ');
+          await page.locator('#st-pk-fm-mail-b').waitFor();
+        },
+        place: sheet(role('dialog')),
+      },
+      'apps menu': {
+        base: pick(`header start apps menu${suffix}`),
+        views: DESKTOPS,
+        long: '.desc',
+        place: under(switcher, at('header .pop'), 14, 6),
+      },
+      'account menu': {
+        base: pick(`header start account menu${suffix}`),
+        long: '.desc',
+        place: under(avatar, at('header .pop, .sheet'), 12, 0),
+      },
+      bell: {
+        base: pick(`header start bell${suffix}`),
+        views: DESKTOPS,
+        long: '.desc',
+        place: under(at('roedy-notification-bell .toggle'), at('roedy-notification-bell .pop'), 14, 6),
+      },
+      tooltip: tooltip(switcher),
+      'tooltip at the edge': tooltip(avatar),
+      search: {
+        base: pick(`search results of the hub${suffix}`),
+        // What a hit says about itself takes a second line with a large font alone.
+        long: suffix ? '.desc' : '.desc, .meta',
+        place: below(at('header .field'), at('header .pop'), 10),
+      },
+      toast: {
+        base: pick('toast over a form'),
+        prepare: async (page) => {
+          await mail(m)(page).waitFor();
+          await button(page, m.apps_add);
+          await page.locator('#ap-slug:focus').waitFor();
+          await page.locator('#ap-slug').fill('wiki');
+          await page.locator('#ap-int').fill('http://wiki.internal:3000');
+          await page.locator('#st-fm-ok').dispatchEvent('click');
+          await page.locator('.toast').waitFor();
+        },
+        place: sheet(role('dialog')),
+      },
+      'sign-in': { base: pick(`login password${suffix || ' (laptop)'}`) },
+      'sign-in by passkey': {
+        base: pick('login passkey waiting'),
+        prepare: async (page) => {
+          await button(page, m.login_pk_button);
+          await page.getByRole('button', { name: m.login_pk_wait, exact: true }).waitFor();
+        },
+      },
+      'sign-in with a code': { base: pick(`login code two apps${suffix}`) },
+      banner: {
+        base: pick('banner on dark'),
+        prepare: (page) => page.locator('.preview .name').waitFor(),
+      },
+      'no connection': { base: pick(suffix ? 'account no connection german' : 'appearance no connection') },
+      'frame switcher': frame('switcher', 'roedy-app-switcher', '.toggle', 14, 6),
+      'frame bell': frame('bell', 'roedy-notification-bell', '.toggle', 14, 6),
+      'frame account menu': frame('account menu', 'roedy-account-menu', '.me', 12, 0),
+    };
+  };
+
+  /** The state with the font size `size`, looked over once it is there. */
+  const sized = (size, language, name, { base, views = ALL, prepare = base.prepare, app, long, place }) => {
+    const kept = { theme: 'system', language, font_size: size, animations: true };
+    const { settings } = base.opts['GET settings'].body;
+    return {
+      ...base,
+      id: `font size ${size} ${name}`,
+      views: views.filter((view) => size === 'large' || view === 'desktop' || view === 'mobile'),
+      opts: {
+        ...base.opts,
+        'GET settings': { body: { version: 1, settings: { ...settings, lang: language, font_size: size } } },
+      },
+      // The pages without sign-in take it from the browser.
+      before: async (page) => {
+        await base.before?.(page);
+        await page.addInitScript((prefs) => localStorage.setItem('roedy.hub.prefs', prefs), JSON.stringify(kept));
+      },
+      prepare: async (page) => {
+        // As an app without the tokens does it, see the contract.
+        if (app) await page.evaluate((zoom) => (document.body.style.zoom = zoom), ZOOM[size]);
+        await prepare?.(page);
+        // A menu, a sheet and a tooltip come with a short motion.
+        await page.waitForTimeout(400);
+        const found = await page.evaluate(broken, { zoom: ZOOM[size], long });
+        if (place) found.push(...(await place(page, ZOOM[size])));
+        if (found.length) throw new Error(`font-size.mjs: ${found.join('; ')}`);
+      },
+    };
+  };
+
+  /** Chosen on Appearance: the page grows around the choice, which stays under the pointer and keeps the focus. */
+  const chosen = {
+    ...pick('appearance saved'),
+    id: 'font size chosen',
+    views: ALL,
+    prepare: async (page) => {
+      const large = page.getByRole('radio', { name: 'Large', exact: true }).first();
+      await large.scrollIntoViewIfNeeded();
+      const before = await rect(large);
+      await large.click();
+      await page.getByRole('status').filter({ hasText: 'Saved' }).first().waitFor();
+      const [after, focused, end] = [
+        await rect(large),
+        await large.evaluate((el) => el === document.activeElement),
+        await page.locator('main').evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1),
+      ];
+      const found = await page.evaluate(broken, { zoom: ZOOM.large });
+      if (!focused) found.push('the choice lost the focus');
+      // Only as far as the page scrolls.
+      if (!end) found.push(...beside('the choice', [after.top - before.top]));
+      if (found.length) throw new Error(`font-size.mjs: ${found.join('; ')}`);
+    },
+  };
+
+  return [
+    ...Object.entries(states(de, ' (German)')).map(([name, state]) => sized('large', 'de', name, state)),
+    ...Object.entries(states(en, '')).map(([name, state]) => sized('small', 'en', name, state)),
+    chosen,
+  ];
+};
