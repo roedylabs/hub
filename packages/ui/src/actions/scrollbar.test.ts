@@ -131,8 +131,7 @@ describe('OverlayScrollbar', () => {
     const card = c.parentElement as HTMLElement;
     card.style.borderTopRightRadius = card.style.borderBottomRightRadius = '32px';
     const shows = (el: HTMLElement, width: number) => {
-      const [x, y, w, h] = [20, 30, width, 300].map((px) => 1.25 * px);
-      el.getBoundingClientRect = () => DOMRect.fromRect({ x, y, width: w, height: h });
+      el.getBoundingClientRect = () => new DOMRect(1.25 * 20, 1.25 * 30, 1.25 * width, 1.25 * 300);
     };
     shows(c, 400);
     // 2.25 px on the screen.
