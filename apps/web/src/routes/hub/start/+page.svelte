@@ -304,13 +304,15 @@
   }
 
   .tile:has(.name:focus-visible) {
-    box-shadow: 0 0 0 3px var(--acc);
+    outline: var(--ring-w-l) solid var(--ring);
   }
 
   .name {
     color: inherit;
     text-decoration: none;
     outline: none;
+    /* The tile around it: the icon above, the description below */
+    scroll-margin: 100px 0;
     font-size: 17px;
     font-weight: 800;
   }

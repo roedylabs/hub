@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PREFS } from '@roedy/ui';
-import { violations } from '@roedy/ui/testing';
+import { violations, zoomPage } from '@roedy/ui/testing';
 import { writeSharedPrefs } from '#lib/shared-prefs.ts';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
@@ -206,6 +206,10 @@ describe('frame', () => {
     const rules = NOTICE_CSS.replace(/--_[a-z0-9]+:var\(--[a-z0-9-]+,/g, '');
     expect(rules).not.toMatch(/var\(--(?!_|n-)/);
   });
+
+  it('rings what the keyboard has reached in the colour of the text: it stands out in every tone', () => {
+    expect(NOTICE_CSS.match(/outline:[^;}]+/g)).toEqual(['outline:none', 'outline:var(--_ring-w) solid currentColor']);
+  });
 });
 
 describe('look', () => {
@@ -227,6 +231,26 @@ describe('look', () => {
 });
 
 describe('<roedy-notice-bar>', () => {
+  it('keeps the focus ring at 2 px of the screen where the page is zoomed, with the tokens or without', async () => {
+    mockNotices({ body: { maintenance: null, banner: BANNER } });
+    const element = await mount();
+    const link = shadow(element).querySelector('a')!;
+    const width = () => shadow(element).querySelector<HTMLElement>('.root')!.style.getPropertyValue('--_ring-w');
+    // Until something has the focus, the style sheet's.
+    expect(width()).toBe('');
+    for (const [zoom, wanted] of [
+      [0.92, '3px'],
+      [1, '2px'],
+      [1.1, '2px'],
+    ] as const) {
+      const unzoom = zoomPage(zoom);
+      link.focus();
+      expect(width(), String(zoom)).toBe(wanted);
+      link.blur();
+      unzoom();
+    }
+  });
+
   it('is empty without notices, and a labelled region with them', async () => {
     const reply: { body: unknown } = { body: { maintenance: null, banner: null } };
     mockNotices(reply);

@@ -296,7 +296,6 @@
   h1 {
     max-width: 100%;
     margin: 0;
-    outline: none;
     font-family: var(--font-serif);
     font-weight: 400;
     line-height: 1.1;

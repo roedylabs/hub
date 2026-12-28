@@ -155,6 +155,11 @@
     font-size: 22px;
   }
 
+  /* Its ring over the glow of the field beside it */
+  .back:focus-visible {
+    z-index: 1;
+  }
+
   .back:active {
     background: var(--hov);
   }
@@ -171,7 +176,7 @@
     width: 100%;
     height: 50px;
     border-radius: 9999px;
-    border: 1.5px solid var(--acc);
+    border: 1.5px solid var(--deep);
     outline: none;
     padding: 0 20px;
     font: inherit;
@@ -216,16 +221,16 @@
     font-size: 18px;
   }
 
-  .back:focus-visible,
-  .clear:focus-visible {
-    outline: 2px solid var(--acc);
-    outline-offset: 2px;
-  }
-
   .scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     padding: 0 10px 16px;
+  }
+
+  /* Room for the focus ring of the scopes at its top */
+  .scroll:has(:focus-visible) {
+    margin-top: -2px;
+    padding-top: 2px;
   }
 </style>

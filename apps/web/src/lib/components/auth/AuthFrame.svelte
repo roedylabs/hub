@@ -411,7 +411,6 @@
     gap: 16px;
     overflow-x: hidden;
     overflow-y: auto;
-    outline: none;
     scrollbar-width: none;
     background: var(--cnv);
     color: var(--fg);

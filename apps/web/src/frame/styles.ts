@@ -50,7 +50,8 @@ export const owned = (value: string) => value.replace(/var\(--([\w-]+)\)/g, 'var
 
 /**
  * The page's token if it sets one, else the tokens' value for `mode`, under
- * private names: the `used` tokens of the mode plus the accent's mixes.
+ * private names: the `used` tokens of the mode plus the accent's mixes and
+ * the focus ring's colour, which is one of the accent's (`--_ring`).
  */
 export function modeVars(mode: ModeName, used: readonly Token[]): string {
   // Tokens made of others (a sheet's shadow from `--fg` and `--pop`) refer to their private names.
@@ -60,8 +61,16 @@ export function modeVars(mode: ModeName, used: readonly Token[]): string {
     // The mixes refer to the private accent and surface.
     vars.push([name, owned(value)]);
   }
-  return vars.map(([name, value]) => `${own(name)}:var(${name},${value});`).join('');
+  return vars.map(([name, value]) => `${own(name)}:${name === '--ring' ? value : `var(${name},${value})`};`).join('');
 }
+
+/**
+ * The focus ring in `colour`, as `@roedy/ui/base.css` draws it: for what the keyboard has reached, nothing else. On a
+ * zoomed page `adoptStyles()` gives it another width.
+ */
+export const ringCss = (colour: string) => `.root{--_ring-w:2px}
+:focus{outline:none}
+:focus-visible{outline:var(--_ring-w) solid ${colour};outline-offset:2px}`;
 
 /**
  * What an element with a panel starts from: its tokens – the panel's and `used` –, its text, no styles of the
@@ -77,8 +86,7 @@ export function frameCss(used: readonly Token[]): string {
 *,*::before,*::after{box-sizing:border-box}
 button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .icon{width:1em;height:1em;flex-shrink:0;display:block}
-:focus{outline:none}
-:focus-visible{outline:2px solid var(--_acc);outline-offset:2px}`;
+${ringCss('var(--_ring)')}`;
 }
 
 /**
@@ -92,6 +100,7 @@ export const SR = `.sr{position:absolute;width:1px;height:1px;margin:-1px;paddin
 
 /** The round button of the bell and the switcher. */
 export const TOGGLE = `.toggle{position:relative;width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;color:var(--_mfg);font-size:20px;transition:background-color var(--_dur),color var(--_dur)}
+.toggle:focus-visible{z-index:1}
 .toggle[aria-expanded="true"]{background:var(--_accsoft);color:var(--_deep)}
 @media (hover:hover){.toggle:hover{background:var(--_hov);color:var(--_fg)}}
 .toggle:active{background:var(--_hov)}`;
@@ -100,13 +109,15 @@ export const TOGGLE = `.toggle{position:relative;width:40px;height:40px;border-r
  * The panel (`layer.ts`): in the top layer with its hairline and shadow, popping in; as the sheet (`.sheet`)
  * Roedy Webmail's: edge to edge over a scrim of its own, square at the bottom, a hairline and its shadow upward and
  * its colour carried on below it (`--sheet-sh`), the grab handle on top and `.body` scrolling below it. An element
- * adds the size of its panel, and where `.body` is only the sheet's, `display:contents` for the desktop.
+ * adds the size of its panel, and where `.body` is only the sheet's, `display:contents` for the desktop. The panel
+ * that takes the focus itself has no ring around all of it, like the hub's dialogs.
  * `popping`: what else pops in with a panel and rests with it when nothing may move.
  */
 export function layerCss(...popping: string[]): string {
   const resting = ['.pop', '.scrim', ...popping];
   return `.pop{position:fixed;inset:auto;margin:0;border:0;background:var(--_pop);color:var(--_fg);box-shadow:0 0 0 1px var(--_bd),var(--_sh3);cursor:default;animation:snPop 260ms cubic-bezier(.2,1.2,.3,1)}
 .pop[hidden]{display:none}
+.pop:focus{outline:none}
 .pop.sheet{left:0;right:0;bottom:0;top:auto;width:auto;max-height:calc(100% - 48px);flex-direction:column;overflow:hidden;border-radius:28px 28px 0 0;padding:0;box-shadow:var(--_sheet-sh);touch-action:pan-y;animation:glide 500ms var(--_glide)}
 .pop.sheet:popover-open{display:flex}
 .pop.sheet:not([popover]):not([hidden]){display:flex}
@@ -156,7 +167,7 @@ ${layerCss()}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .sep{height:1.5px;margin:10px 6px;border-radius:2px;background:var(--_bd)}
 
-.app,.row{outline-offset:-2px}
+.app,.row{outline-offset:calc(-1*var(--_ring-w))}
 .app{position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;gap:8px;border-radius:20px;padding:14px 4px 12px;transition:background-color var(--_dur),transform var(--_dur) cubic-bezier(.3,1.5,.5,1)}
 .app[aria-current="page"]{background:var(--_surface2)}
 @media (hover:hover){${AT_BUTTON} .app:hover{background:var(--_hov);transform:translateY(-2px)}${AT_BUTTON} .app[aria-current="page"]:hover{background:var(--_sunken)}}
