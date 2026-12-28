@@ -148,11 +148,11 @@ const columns = async (page) => {
   const off = (box.left + box.right - head.left - head.right) / 2;
   return beside('the first box', [off, Math.max(0, box.top - text.bottom)]);
 };
-/** The controls of the row that says `said` lie under it: at the row's end on the desktop, at its start on the phone. */
-const wrapped = (said) => async (page) => {
-  const row = page.locator('.row').filter({ has: page.getByText(said, { exact: true }) });
+const saying = (text) => (page) => page.locator('.row').filter({ has: page.getByText(text, { exact: true }) });
+/** The controls of the row lie under its text: at the row's end on the desktop, at its start on the phone. */
+const wrapped = (row) => async (page) => {
   const [main, lead, text, ctl] = await Promise.all(
-    ['.main', '.lead', '.text', '.ctl'].map((part) => rect(row.locator(part).first())),
+    ['.main', '.lead', '.text', '.ctl'].map((part) => rect(row(page).locator(part).first())),
   );
   const side = phone(page) ? ctl.left - lead.left : main.right - ctl.right - (lead.left - main.left);
   return beside('the control', [side, Math.max(0, text.bottom - ctl.top)]);
@@ -335,18 +335,20 @@ export default (helpers) => {
         base: pick('person invitation pending'),
         views: ['desktop'],
         prepare: there(m.users_link),
-        place: wrapped(m.users_link),
+        place: wrapped(saying(m.users_link)),
       },
       'buttons under their text in a small window': {
         base: pick('maintenance off'),
         window: tablet,
         prepare: there(m.mt_bk_now),
+        // The text of this one has room beside them, but hardly any.
+        place: wrapped((page) => page.locator('.list .row').last()),
       },
       'a switch under its text': {
         base: pick('notifications push blocked'),
         views: PHONES,
         prepare: there(m.nt_push_denied),
-        place: wrapped(m.nt_push_denied),
+        place: wrapped(saying(m.nt_push_denied)),
       },
       'failed load': { base: pick('notifications load failed'), views: PHONES, prepare: there(m.nt_load_failed) },
       'colours of the banner': { base: pick('banner off'), views: ['desktop'], prepare: there(m.bn_tone_accent) },
