@@ -1,21 +1,26 @@
 //! Per-user settings: language and appearance (`crate::settings`).
 //!
-//! - `GET settings`: `{version, settings}` with all fields; without stored
-//!   settings the defaults with version 0.
-//! - `PUT settings` (`{version, settings}`): takes over the given fields, the
-//!   others stay. `version` is the version the change is based on; if another
-//!   one applies by now (second tab, other device), 409 `version_conflict`
-//!   with the current state (`version`, `settings`), so the client can apply
-//!   its change to it again. Unknown fields and values the hub does not offer
-//!   are 422 `invalid` with `fields` (`settings.<field>`: `unknown` or
-//!   `invalid`), and nothing changes. If nothing changes, the version stays
-//!   too – unless the stored document contains something this version
-//!   ignores; then it is rewritten. A change is recorded in the audit log
-//!   (`settings.change` with the changed fields as `keys`); changes from the
-//!   same browser within [`MERGE_MINUTES`] of the first merge into its entry,
-//!   so the user's own log shows "Colour scheme changed" once, not for every
-//!   click. A change made with an access token has no browser and is always
-//!   an entry of its own.
+//! - `GET settings`: `{id, version, settings}` with all fields; `id` is the
+//!   account they belong to. Without stored settings the defaults with
+//!   version 0.
+//! - `PUT settings` (`{id, version, settings}`): takes over the given fields,
+//!   the others stay, and answers as `GET`. `id` is the account the change was
+//!   made in: if the session belongs to another one by now (another tab signed
+//!   in someone else), 409 `account_mismatch`, before anything else is looked
+//!   at. Without it the change is for whoever asks, as with an access token,
+//!   which never changes its account. `version` is the version the change is
+//!   based on; if another one applies by now (second tab, other device), 409
+//!   `version_conflict` with the current state (`version`, `settings`), so the
+//!   client can apply its change to it again. Unknown fields and values the
+//!   hub does not offer are 422 `invalid` with `fields` (`settings.<field>`:
+//!   `unknown` or `invalid`), and nothing changes. If nothing changes, the
+//!   version stays too – unless the stored document contains something this
+//!   version ignores; then it is rewritten. A change is recorded in the audit
+//!   log (`settings.change` with the changed fields as `keys`); changes from
+//!   the same browser within [`MERGE_MINUTES`] of the first merge into its
+//!   entry, so the user's own log shows "Colour scheme changed" once, not for
+//!   every click. A change made with an access token has no browser and is
+//!   always an entry of its own.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/settings.rs`) without
 //! the default mail account and "clear local data".
@@ -59,8 +64,10 @@ pub fn routes() -> Router<AppState> {
     Router::new().route("/settings", get(get_settings).put(put_settings))
 }
 
-fn stored_json(stored: &Stored) -> anyhow::Result<Value> {
+/// The settings `stored` of the account `id`, as `GET` and `PUT` answer.
+fn stored_json(id: &str, stored: &Stored) -> anyhow::Result<Value> {
     Ok(json!({
+        "id": id,
         "version": stored.version,
         "settings": serde_json::to_value(&stored.settings)?,
     }))
@@ -70,13 +77,18 @@ async fn get_settings(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
 ) -> Result<Json<Value>, ApiError> {
+    let id = user.id.clone();
     let stored = db::call(&state.db, move |conn| settings::load(conn, &user.id)).await?;
-    Ok(Json(stored_json(&stored)?))
+    Ok(Json(stored_json(&id, &stored)?))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PutBody {
+    /// The account the change was made in (its ID): if the session belongs to
+    /// another account by now – another tab signed in someone else –, nothing
+    /// is stored: 409 `account_mismatch`.
+    id: Option<String>,
     version: i64,
     settings: Map<String, Value>,
 }
@@ -93,6 +105,10 @@ async fn put_settings(
     CurrentUser(user): CurrentUser,
     JsonBody(body): JsonBody<PutBody>,
 ) -> Result<Json<Value>, ApiError> {
+    if body.id.as_ref().is_some_and(|id| *id != user.id) {
+        return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
+    }
+    let id = user.id.clone();
     let outcome = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         // Revoked meanwhile (e.g. "Sign out all others" on another device).
@@ -160,7 +176,7 @@ async fn put_settings(
     })
     .await?;
     match outcome {
-        Outcome::Saved(stored) => Ok(Json(stored_json(&stored)?)),
+        Outcome::Saved(stored) => Ok(Json(stored_json(&id, &stored)?)),
         Outcome::Conflict(current) => {
             let settings = serde_json::to_value(&current.settings).map_err(anyhow::Error::from)?;
             Err(ApiError::rejected(StatusCode::CONFLICT, "version_conflict")

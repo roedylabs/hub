@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { firstDayOfWeek, formatDate, settings, ui } from '@roedy/ui';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { knownSettings, prefs, RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
@@ -1608,9 +1608,223 @@ describe('settings that another tab saved', () => {
   it('leave everything as it is when they do not load, and are read the next time', async () => {
     mockApi({ 'GET settings': [{ body: stored(large) }, fails, { body: stored({ ...large, ...dark }, 2) }] });
     await prefs.load();
-    await prefs.follow();
+    // Everyone who waits for them hears of it.
+    expect(await Promise.all([prefs.follow(), prefs.follow()])).toEqual([false, false]);
     expect([prefs.remote, prefs.values.font_size, prefs.error, ui.toast]).toEqual([true, 'large', null, null]);
-    await prefs.follow();
+    expect(await prefs.follow()).toBe(true);
     expect(prefs.values).toMatchObject({ ...large, ...dark });
+  });
+});
+
+describe('the account that settings belong to', () => {
+  const large = { font_size: 'large' };
+  const mismatch = { status: 409, body: { error: 'account_mismatch' } };
+  /** `GET settings` of an account, as the hub answers it. */
+  const of = (id: string, json: Record<string, unknown> = {}, version = 1) => ({ id, ...stored(json, version) });
+  /** An answer that the test gives when it likes. */
+  function later() {
+    const { promise, resolve: answer } = Promise.withResolvers<{ status?: number; body: unknown }>();
+    return { reply: () => promise, answer };
+  }
+  const rest = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const asked = (calls: Call[]) => calls.map((c) => (c.body ? [c.method, c.body] : [c.method]));
+
+  /** Whose account the page shows, once it knows. */
+  let shown: string | undefined;
+  const mismatched = vi.fn();
+  beforeEach(() => {
+    shown = 'alex';
+    mismatched.mockReset();
+    prefs.onMismatch(() => shown, mismatched);
+  });
+  afterEach(() =>
+    prefs.onMismatch(
+      () => undefined,
+      () => {},
+    ),
+  );
+
+  it('goes out with every change, also again and before the page knows whose it shows', async () => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: of('robin', { lang: 'de' }) }, { body: of('alex') }],
+      'PUT settings': [
+        { status: 409, body: { error: 'version_conflict', ...stored(large, 2) } },
+        { body: of('alex', { ...large, mode: 'dark' }, 3) },
+      ],
+    });
+    // Someone else was signed in here before, and has signed out.
+    shown = 'robin';
+    await prefs.load();
+    prefs.reset();
+    calls.length = 0;
+    shown = undefined;
+    const loading = prefs.load();
+    // Chosen at the sign-in while the settings load: it is for whoever signs in there.
+    const saved = prefs.save({ mode: 'dark' });
+    await loading;
+    expect(await saved).toBe(true);
+    expect(asked(calls)).toEqual([
+      ['GET'],
+      ['PUT', { id: 'alex', version: 1, settings: { mode: 'dark' } }],
+      ['PUT', { id: 'alex', version: 2, settings: { mode: 'dark' } }],
+    ]);
+    expect(mismatched).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, { status?: number; body: unknown }[], Record<string, unknown>]>([
+    ['at once', [mismatch], {}],
+    ['after a conflict', [{ status: 409, body: { error: 'version_conflict', ...stored(large, 2) } }, mismatch], large],
+  ])('has a change refused %s once it is not signed in any more, with all that waits', async (_, answers, before) => {
+    const first = later();
+    const { calls } = mockApi({
+      'GET settings': [{ body: of('alex') }],
+      'PUT settings': [first.reply, ...answers.slice(1)],
+    });
+    await prefs.load();
+    const saves = [prefs.save({ mode: 'dark' }), prefs.save({ density: 'compact' }), prefs.save({ mode: 'light' })];
+    first.answer(answers[0]!);
+    expect(await Promise.all(saves)).toEqual([false, false, false]);
+    await rest();
+    expect(
+      asked(calls)
+        .slice(1)
+        .map(([method]) => method),
+    ).toEqual(answers.map(() => 'PUT'));
+    // As before it, and nobody is told that it failed: whoever looks at the page next is someone else.
+    expect(prefs.values).toEqual({ ...RESET0, ...before });
+    expect(JSON.parse(localStorage.getItem(KEY) ?? '')).toMatchObject({ theme: 'system', density: 'normal' });
+    expect([prefs.error, ui.toast]).toEqual([null, null]);
+    expect(mismatched).toHaveBeenCalledOnce();
+  });
+
+  it('has the time zone refused too that this device reports by itself', async () => {
+    moveTo('Asia/Tokyo');
+    const { calls } = mockApi({ 'GET settings': [{ body: of('alex') }], 'PUT settings': [mismatch] });
+    await prefs.load();
+    await prefs.settled();
+    expect(asked(calls).slice(1)).toEqual([['PUT', { id: 'alex', version: 1, settings: { time_zone: 'Asia/Tokyo' } }]]);
+    expect([prefs.values.time_zone, prefs.error]).toEqual([RESET0.time_zone, null]);
+    expect(mismatched).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['load again', () => prefs.load()],
+    ['are read for another tab', () => prefs.follow()],
+    [
+      'load for the new time zone of the device',
+      () => {
+        moveTo('Asia/Tokyo');
+        return showTab();
+      },
+    ],
+  ])('takes its changes along when someone else’s settings %s', async (_, read) => {
+    const saved = vi.fn();
+    prefs.onSaved(saved);
+    const [theirs, save] = [later(), later()];
+    const robins = { lang: 'de', time_zone_auto: false, time_zone: 'America/New_York' };
+    const { calls } = mockApi({
+      'GET settings': [{ body: of('alex', large) }, theirs.reply],
+      'PUT settings': [save.reply, { body: of('robin', { ...robins, density: 'compact' }, 2) }],
+    });
+    await prefs.load();
+    const reading = read();
+    await rest();
+    // One on its way, one behind it.
+    const saves = [prefs.save({ mode: 'dark' }), prefs.save({ undo_delay: 10 })];
+    shown = 'robin';
+    theirs.answer({ body: of('robin', robins) });
+    await reading;
+    await rest();
+    expect(prefs.values).toEqual({ ...RESET0, ...robins });
+    // Stored before Robin signed in; the answer says nothing about their settings.
+    save.answer({ body: of('alex', { ...large, mode: 'dark' }, 2) });
+    expect(await Promise.all(saves)).toEqual([false, false]);
+    await rest();
+    expect([prefs.values, prefs.version, prefs.error]).toEqual([{ ...RESET0, ...robins }, 1, null]);
+    expect(calls).toHaveLength(3);
+    expect(saved).not.toHaveBeenCalled();
+    // From now on Robin's.
+    expect(await prefs.save({ density: 'compact' })).toBe(true);
+    expect(asked(calls).at(-1)).toEqual(['PUT', { id: 'robin', version: 1, settings: { density: 'compact' } }]);
+    prefs.onSaved(() => {});
+  });
+
+  it('counts before a save that was confirmed meanwhile', async () => {
+    const theirs = later();
+    mockApi({
+      'GET settings': [{ body: of('alex') }, theirs.reply],
+      'PUT settings': [{ body: of('alex', { mode: 'dark' }, 2) }],
+    });
+    await prefs.load();
+    const reading = prefs.follow();
+    await rest();
+    expect(await prefs.save({ mode: 'dark' })).toBe(true);
+    shown = 'robin';
+    theirs.answer({ body: of('robin', large, 5) });
+    await reading;
+    expect([prefs.values, prefs.version]).toEqual([{ ...RESET0, ...large }, 5]);
+  });
+
+  it('keeps everything here until the page shows the same one', async () => {
+    const { calls } = mockApi({
+      'GET settings': [{ body: of('alex', large) }, { body: of('robin') }],
+      'PUT settings': [{ body: of('robin', { mode: 'dark' }, 2) }],
+    });
+    // Robin has signed in between the two answers.
+    shown = 'robin';
+    const early = prefs.load();
+    const chosen = prefs.save({ mode: 'dark' });
+    await early;
+    expect([await chosen, prefs.values.mode, mismatched.mock.calls.length]).toEqual([false, null, 1]);
+    expect(await prefs.save({ mode: 'dark' })).toBe(false);
+    expect([prefs.values.mode, prefs.error, mismatched.mock.calls.length]).toEqual([null, null, 2]);
+    expect(asked(calls)).toEqual([['GET']]);
+    await prefs.follow();
+    expect([prefs.values.font_size, prefs.mismatched]).toEqual([RESET0.font_size, false]);
+    expect(await prefs.save({ mode: 'dark' })).toBe(true);
+    expect(asked(calls).slice(1)).toEqual([['GET'], ['PUT', { id: 'robin', version: 1, settings: { mode: 'dark' } }]]);
+  });
+
+  it.each<[string, () => void]>([
+    ['in whose place they load', () => {}],
+    ['who was signed in before', () => prefs.reset(false)],
+  ])('does not take over, when it is new, the language and theme of someone %s', async (_, leave) => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-GB']);
+    const { calls } = mockApi({
+      'GET settings': [{ body: of('alex', { mode: 'dark', lang: 'de' }) }, { body: of('robin', {}, 0) }],
+      'PUT settings': [{ body: of('robin', { region: 'GB' }) }],
+    });
+    await prefs.load();
+    shown = 'robin';
+    leave();
+    await prefs.load();
+    await prefs.settled();
+    const formats = { date_format: null, time_format: null, week_start: null, number_format: null };
+    expect(asked(calls).slice(2)).toEqual([
+      ['PUT', { id: 'robin', version: 0, settings: { ...formats, region: 'GB' } }],
+    ]);
+    expect([prefs.values.mode, prefs.values.lang]).toEqual([null, RESET0.lang]);
+  });
+
+  it('is still read for another tab when it takes the place of someone else meanwhile', async () => {
+    const theirs = later();
+    const { calls } = mockApi({
+      'GET settings': [
+        { body: of('alex') },
+        theirs.reply,
+        { body: of('robin', large, 2) },
+        { body: of('robin', {}, 3) },
+      ],
+    });
+    await prefs.load();
+    const loading = prefs.load();
+    const following = prefs.follow();
+    shown = 'robin';
+    theirs.answer({ body: of('robin') });
+    await Promise.all([loading, following]);
+    expect([calls.length, prefs.values.font_size]).toEqual([3, 'large']);
+    // And so is the next one.
+    await prefs.follow();
+    expect([calls.length, prefs.version]).toEqual([4, 3]);
   });
 });

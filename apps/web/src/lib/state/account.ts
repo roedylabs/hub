@@ -3,7 +3,8 @@
  * or accepting an invitation, sign out, and a password that the link from the
  * mail has reset (then the server has already ended all sessions). Also what
  * the hub's open tabs tell each other: sign-in, sign-out, saved settings and a
- * change of the account's name, photo or colour.
+ * change of the account's name, photo or colour. A tab that missed another
+ * one's sign-in finds out by itself (`resync`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/account.ts`) without
  * the state of mail accounts; push registers this browser again after every
@@ -18,6 +19,43 @@ import { forgetRecent } from '#lib/search.svelte.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
+
+/** So often in a row `resync` reads: when someone else has signed in once more meanwhile, or the settings did not come. */
+const MAX_ROUNDS = 3;
+/** Someone else is signed in, as this tab has learned, and it has not read yet who and with which settings. */
+let behind = false;
+/** A `resync` runs. */
+let resyncing = false;
+/** The `loadSession`s that run: each reads both itself, and a request for the session beside it would void its answer. */
+let reading = 0;
+
+/** The account, its settings or both are to be read again. */
+const outdated = () => behind || prefs.mismatched;
+
+/**
+ * Someone else has signed in, and this tab learns of it without a word from theirs: the server has refused a change for
+ * the account shown here (409 `account_mismatch`), or the account and the settings that loaded are not the same
+ * person's. Reads both again, the account first: for another one `onEnd` starts afresh. For the same one – it may have
+ * been the settings that were out of date – they follow. Without an answer it waits until the connection is back.
+ */
+export async function resync(): Promise<void> {
+  behind = true;
+  if (resyncing) return;
+  resyncing = true;
+  try {
+    for (let round = 1; outdated() && !reading && session.user && round <= MAX_ROUNDS; round++) {
+      behind = false;
+      const before = session.user.id;
+      await session.refreshUser();
+      if (session.user?.id !== before) return;
+      if (!(await prefs.follow())) behind = true;
+    }
+  } catch {
+    behind = true;
+  } finally {
+    resyncing = false;
+  }
+}
 
 /**
  * Loads the account's settings: at the start, with "Try again", once the hub answers again and once more after a
@@ -47,6 +85,18 @@ export async function loadSignedIn(): Promise<boolean> {
  * meantime), `failed` the account did not load (no answer, server error), so trying again may help.
  */
 export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
+  reading++;
+  behind = false;
+  try {
+    return await readBoth();
+  } finally {
+    reading--;
+    // Someone else signed in between the two answers: the settings are still those of the account before.
+    if (!reading && outdated()) void resync();
+  }
+}
+
+async function readBoth(): Promise<'in' | 'out' | 'failed'> {
   let lost = false;
   try {
     await prefs.load();
@@ -71,7 +121,7 @@ export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
 session.onEnd((next) => {
   // The error message that revealed the end (e.g. 401 on save) stays on the sign-in page.
   const failure = ui.toast?.error ? ui.toast.text : null;
-  forgetAccount();
+  forgetAccount(!next);
   if (failure) ui.toasts.error(failure);
   // A different account: its settings as after sign-in.
   if (next) void loadSignedIn();
@@ -89,15 +139,25 @@ session.onAnnounced(() => {
   // A failure leaves the account as it was here.
   void session.refreshUser().catch(() => {});
 });
+// That someone else has signed in shows here also without a message: from a tab that is closed by then, say, or one that
+// had not read the account yet.
+prefs.onMismatch(
+  () => session.user?.id,
+  () => void resync(),
+);
+network.onReturn(() => {
+  if (outdated()) void resync();
+});
 
 /**
  * Discards the account's state: toasts, settings, the apps, the notifications, the search and its recent searches, and
- * the account.
+ * the account. `signedOut`: the pages without sign-in follow; otherwise another account is signed in already
+ * (`prefs.reset`).
  */
-export function forgetAccount(): void {
+export function forgetAccount(signedOut = true): void {
   ui.reset();
   guest.reset();
-  prefs.reset();
+  prefs.reset(signedOut);
   push.reset();
   myApps.reset();
   inbox.reset();

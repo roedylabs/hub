@@ -37,6 +37,9 @@ export interface Choice {
   lang?: Language;
 }
 
+/** What became of a choice at the hub: `refused` as someone else is signed in by now. */
+type Outcome = 'stored' | 'lost' | 'refused';
+
 export interface Account {
   id: string;
   /** The person's name; the address where there is none. */
@@ -109,11 +112,15 @@ export class AccountState {
   /** The settings whose last choice is lost, of those that are stored one after the other. */
   readonly #lost = new Set<string>();
   #saving: Promise<boolean> | null = null;
+  /** The request of the choice on its way: until the hub has answered it, the sign-out waits. */
+  #sending: Promise<Outcome> | null = null;
   /** The version of the settings that a change names. */
   #version: number | null = null;
   /** How many choices the server has stored, and how many of them everyone was told about. */
   #stored = 0;
   #told = 0;
+  /** One of them is still to be told of on the hub's channel. */
+  #unsaid = false;
   /** How many sessions were ended here. An answer to a request from before then no longer counts. */
   #ended = 0;
   /** Open while the menu is in the page. */
@@ -197,11 +204,7 @@ export class AccountState {
       this.#missed = account || status === 401 ? 0 : this.#missed + 1;
       if (account) {
         // What someone else chose before them is not theirs, nor is it for them to hear that it is lost.
-        if (account.id !== this.#who) {
-          this.#sent = {};
-          this.#next = {};
-          this.#lost.clear();
-        }
+        if (account.id !== this.#who) this.#drop();
         this.#account = account;
         this.#loadedAt = Date.now();
       } else if (status === 401) this.#end();
@@ -217,6 +220,13 @@ export class AccountState {
       }
     }
     this.#loading = null;
+  }
+
+  /** What is chosen and not yet stored is nobody's any more: it does not go out, and nothing is said of it. */
+  #drop(): void {
+    this.#sent = {};
+    this.#next = {};
+    this.#lost.clear();
   }
 
   /** Nobody is signed in any more. */
@@ -250,14 +260,18 @@ export class AccountState {
   }
 
   async #save(): Promise<boolean> {
-    const stored = this.#stored;
     this.#lost.clear();
     while (this.#next.mode ?? this.#next.lang) {
       this.#sent = this.#next;
       this.#next = {};
-      const taken = await this.#put(this.#sent);
+      const outcome = await (this.#sending = this.#put(this.#sent));
+      this.#sending = null;
+      // First who is signed in now: if it is someone else, nothing of this is theirs. Only the sign-out does not wait.
+      if (outcome === 'refused') await this.load();
+      const taken = outcome === 'stored';
       if (taken) {
         this.#stored++;
+        this.#unsaid = true;
         if (this.#account) this.#account = chosen(this.#account, this.#sent);
       }
       for (const setting of Object.keys(this.#sent)) {
@@ -268,7 +282,8 @@ export class AccountState {
       this.#changed();
     }
     this.#saving = null;
-    if (stored !== this.#stored && this.#account) {
+    if (this.#unsaid && this.#account) {
+      this.#unsaid = false;
       this.#announce(this.#account.id);
       this.#read();
     }
@@ -288,25 +303,29 @@ export class AccountState {
   }
 
   /**
-   * Sends a choice; where the settings are newer than their version here, on top of what they are now. Not once someone
-   * else is signed in. The request outlives a navigation that follows (`keepalive`).
+   * Sends a choice; where the settings are newer than their version here, on top of what they are now. It names the
+   * account the menu shows, whoever's the version is: if someone else is signed in by now, the server refuses it (409
+   * `account_mismatch`). The request outlives a navigation that follows (`keepalive`).
    */
-  async #put(settings: Choice): Promise<boolean> {
-    const who = this.#who;
+  async #put(settings: Choice): Promise<Outcome> {
+    const id = this.#who;
+    if (id === null) return 'lost';
     try {
       for (let attempt = 1; attempt <= MAX_CONFLICTS; attempt++) {
         this.#version ??= await this.#fetchVersion();
-        if (this.#version === null || this.#who !== who) return false;
-        const body = JSON.stringify({ version: this.#version, settings });
+        if (this.#version === null || this.#who !== id) return 'lost';
+        const body = JSON.stringify({ id, version: this.#version, settings });
         const response = await this.#settings({ method: 'PUT', body, keepalive: true });
-        if (!response.ok && response.status !== 409) return false;
-        this.#version = versionOf(await response.json());
-        if (response.ok) return true;
+        if (!response.ok && response.status !== 409) return 'lost';
+        const answer: unknown = await response.json();
+        this.#version = versionOf(answer);
+        if (response.ok) return 'stored';
+        if (record(answer).error === 'account_mismatch') return 'refused';
       }
     } catch {
       // Out of reach.
     }
-    return false;
+    return 'lost';
   }
 
   async #fetchVersion(): Promise<number | null> {
@@ -335,7 +354,8 @@ export class AccountState {
    * That it had ended already (401) is as good.
    */
   async signOut(): Promise<boolean> {
-    await this.#saving;
+    // Also for the one that waits behind it, which goes out right after.
+    while (this.#sending) await this.#sending;
     try {
       const { ok, status } = await request(LOGOUT_URL, { method: 'POST' });
       if (!ok && status !== 401) return false;
@@ -345,6 +365,8 @@ export class AccountState {
     // The page goes; if it stays after all, the menu asks who is signed in as soon as it opens.
     this.#loadedAt = 0;
     this.#ended++;
+    this.#drop();
+    this.#unsaid = false;
     trimPrefs();
     this.#announce(null);
     return true;

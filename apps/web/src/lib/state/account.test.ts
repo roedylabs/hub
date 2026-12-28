@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
-import type { SessionInfo } from '#lib/state/session.svelte.ts';
+import { TAB_CHANNEL, type SessionInfo } from '#lib/state/session.svelte.ts';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
@@ -45,64 +45,141 @@ const SESSION: SessionInfo = {
   hub: { start: '/hub/start', account: '/hub/account', admin: null, version: '1.0.0' },
 };
 
-/** The hub with this account and its settings; `asked` lists the requests for them, each with its tab. */
-function hub() {
+const ALEX = SESSION.user.id;
+const ROBIN = '02K';
+const CASEY = '03L';
+
+/**
+ * The hub with three accounts and their settings; Alex is signed in, in every tab, as one browser has one session. `asked`
+ * lists the requests, each with its tab, and `named` whose each change is said to be.
+ */
+function hub(robins: Partial<Settings> = {}, version = 1) {
   const asked: string[] = [];
-  let stored: { version: number; settings: Settings } = { version: 1, settings: { ...RESET0 } };
-  let user = SESSION.user;
-  /** `GET auth/me` of the account as it is now. */
-  const me = () => ({ id: user.id, email: user.email, display_name: user.name, role: user.role, avatar: user.avatar });
-  /** As often as it is asked, with what is to be answered then. */
-  const every = (reply: (call: Call) => { status?: number; body: unknown } | Promise<{ body: unknown }>) =>
-    Array.from({ length: 50 }, () => (call: Call) => {
-      asked.push(`${running.getStore()!.name} ${call.method} ${call.path}`);
-      return reply(call);
+  const named: unknown[] = [];
+  const of = (user: SessionInfo['user'], at: number, settings: Partial<Settings>) => ({
+    user,
+    version: at,
+    settings: { ...RESET0, ...settings },
+  });
+  const alex = of(SESSION.user, 1, {});
+  const robin = of({ ...SESSION.user, id: ROBIN, email: 'robin@example.com', name: 'Robin Example' }, version, robins);
+  const casey = of({ ...SESSION.user, id: CASEY, email: 'casey@example.com', name: 'Casey Example' }, 1, {});
+  let now: typeof alex | undefined = alex;
+  let sessions = 1;
+  /** What happens once the hub has decided on a request (`GET settings`), before the answer arrives: once each. */
+  const after: Record<string, () => void> = {};
+  type Reply = { status?: number; body?: unknown };
+  /** As often as it is asked, for the account of the session then. */
+  const every = (reply: (account: NonNullable<typeof now>, body: unknown) => Reply | Promise<Reply>) =>
+    Array.from({ length: 50 }, () => ({ method, path, body }: Call) => {
+      const what = `${method} ${path}`;
+      asked.push(`${running.getStore()!.name} ${what}`);
+      const id = (body as { id?: string } | undefined)?.id;
+      if (body) named.push(id);
+      const answer = !now
+        ? { status: 401, body: { error: 'unauthorized' } }
+        : id !== undefined && id !== now.user.id
+          ? { status: 409, body: { error: 'account_mismatch' } }
+          : reply(now, body);
+      const then = after[what];
+      delete after[what];
+      then?.();
+      return answer;
     });
+  /** `GET auth/me` of the account as it is now. */
+  const me = ({ user }: NonNullable<typeof now>) => ({
+    id: user.id,
+    email: user.email,
+    display_name: user.name,
+    role: user.role,
+    avatar: user.avatar,
+  });
+  const stored = ({ user, version, settings }: NonNullable<typeof now>) => ({ id: user.id, version, settings });
   mockApi({
     'GET public/config': Array.from({ length: 5 }, () => ({ body: { setup_required: false } })),
     // A moment later than the settings.
-    'GET session': every(async () => {
+    'GET session': every(async ({ user }) => {
+      const body = { ...SESSION, user, session: { id: `s${sessions}`, auth_time: 0 } };
       await new Promise((resolve) => setTimeout(resolve, 2));
-      return { body: { ...SESSION, user } };
+      return { body };
     }),
-    'GET auth/me': every(() => ({ body: me() })),
-    'PATCH auth/me': every(({ body }) => {
-      user = { ...user, name: (body as { display_name: string }).display_name };
-      return { body: { status: 'ok', user: me() } };
+    'GET auth/me': every((account) => ({ body: me(account) })),
+    'PATCH auth/me': every((account, body) => {
+      account.user = { ...account.user, name: (body as { display_name: string }).display_name };
+      return { body: { status: 'ok', user: me(account) } };
     }),
-    'PUT auth/me/avatar/color': every(({ body }) => {
-      user = { ...user, avatar: { ...user.avatar, color: (body as { color: string }).color } };
-      return { body: { avatar: user.avatar } };
+    'PUT auth/me/avatar/color': every((account, body) => {
+      account.user = { ...account.user, avatar: { ...account.user.avatar, color: (body as { color: string }).color } };
+      return { body: { avatar: account.user.avatar } };
     }),
-    'GET settings': every(() => ({ body: stored })),
-    'PUT settings': every(({ body }) => {
-      const { version, settings } = body as typeof stored;
-      if (version !== stored.version) return { status: 409, body: { error: 'version_conflict', ...stored } };
-      stored = { version: version + 1, settings: { ...stored.settings, ...settings } };
-      return { body: stored };
+    'POST auth/logout': every(() => {
+      now = undefined;
+      return { status: 204 };
+    }),
+    'GET settings': every((account) => ({ body: stored(account) })),
+    'PUT settings': every((account, body) => {
+      const { version, settings } = body as { version: number; settings: Partial<Settings> };
+      if (version !== account.version) {
+        return {
+          status: 409,
+          body: { error: 'version_conflict', version: account.version, settings: account.settings },
+        };
+      }
+      account.version++;
+      account.settings = { ...account.settings, ...settings };
+      return { body: stored(account) };
     }),
   });
-  return { asked, settings: () => stored.settings };
+  return {
+    asked,
+    named,
+    after,
+    alex,
+    robin,
+    casey,
+    settings: () => alex.settings,
+    /** In another tab of the browser, which tells this one nothing of it (`tell`). */
+    signIn: (account: typeof alex) => {
+      now = account;
+      sessions++;
+    },
+    /** Likewise. */
+    signOut: () => {
+      now = undefined;
+    },
+  };
+}
+
+/** Another tab, none of those opened here, names the account that is signed in now. */
+function tell(id: string) {
+  running.run({ name: 'other', zone: '' }, () => {
+    const channel = new TabChannel(TAB_CHANNEL);
+    channel.postMessage(id);
+    channel.close();
+  });
 }
 
 /** A tab opens the hub: `signedIn` like the layout does, otherwise it stays at the sign-in. */
 async function openTab(name: string, zone = 'Europe/Berlin', signedIn = true) {
-  const run = <T>(action: () => T): T => running.run({ name, zone }, action);
+  const device = { name, zone };
+  const run = <T>(action: () => T): T => running.run(device, action);
   const tab = await run(async () => {
     vi.resetModules();
+    const { network, ui } = await import('@roedy/ui');
     const { prefs } = await import('#lib/state/prefs.svelte.ts');
     const { session } = await import('#lib/state/session.svelte.ts');
-    const { loadSession, loadSettings } = await import('#lib/state/account.ts');
+    const { loadSession, loadSettings, signOut } = await import('#lib/state/account.ts');
     const { ProfilePage } = await import('#lib/profile.svelte.ts');
     session.watchTabs();
     if (signedIn) {
       await session.load();
       await loadSettings();
     }
-    return { prefs, session, profile: new ProfilePage(), signIn: () => run(loadSession) };
+    const profile = new ProfilePage();
+    return { prefs, session, profile, network, ui, signIn: () => run(loadSession), signOut: () => run(signOut) };
   });
   await rest();
-  return { ...tab, run };
+  return { ...tab, run, device };
 }
 
 /** Everything that follows has happened: many times what a message and its request take. */
@@ -251,5 +328,304 @@ describe('the account changed on Profile in one tab', () => {
     await a.run(() => a.prefs.save({ mode: 'dark' }));
     await rest();
     expect([b.session.user, b.prefs.values.mode]).toEqual([user, 'dark']);
+  });
+});
+
+describe('someone else who has signed in in another tab', () => {
+  type Hub = ReturnType<typeof hub>;
+  type Tab = Awaited<ReturnType<typeof openTab>>;
+  const robins: Partial<Settings> = {
+    font_size: 'large',
+    lang: 'de',
+    time_zone_auto: false,
+    time_zone: 'America/New_York',
+  };
+  /** What a tab asks for once it knows of them: by itself or told by the other tab. */
+  const follows = (tab: string) => [`${tab} GET session`, `${tab} GET settings`, `${tab} GET session`];
+
+  /** The tab is Robin's, with their settings, and says nothing of what it found out. */
+  function isRobins({ session, prefs, ui }: Tab, { robin }: Hub) {
+    expect(session.user).toEqual(robin.user);
+    expect(prefs.values).toEqual(robin.settings);
+    expect([prefs.mismatched, prefs.error, ui.toast]).toEqual([false, null, null]);
+  }
+
+  it.each<[string, (tab: Tab, hub: Hub) => Promise<unknown>, string[]]>([
+    [
+      'a setting',
+      ({ prefs }, mock) => {
+        mock.signIn(mock.robin);
+        return prefs.save({ mode: 'dark' });
+      },
+      ['A PUT settings'],
+    ],
+    [
+      'one that met a newer state first',
+      ({ prefs }, mock) => {
+        mock.alex.version++;
+        mock.after['PUT settings'] = () => mock.signIn(mock.robin);
+        return prefs.save({ mode: 'dark' });
+      },
+      ['A PUT settings', 'A PUT settings'],
+    ],
+    [
+      'one that waits behind another',
+      async ({ prefs }, mock) => {
+        mock.after['PUT settings'] = () => mock.signIn(mock.robin);
+        const [first, second] = [prefs.save({ mode: 'dark' }), prefs.save({ density: 'compact' })];
+        return (await first) || (await second);
+      },
+      ['A PUT settings', 'A PUT settings'],
+    ],
+    [
+      'the time zone that the tab reports by itself',
+      async ({ prefs, device }, mock) => {
+        mock.after['GET settings'] = () => mock.signIn(mock.robin);
+        device.zone = 'Asia/Tokyo';
+        await prefs.followZone();
+        await prefs.settled();
+        return false;
+      },
+      ['A GET settings', 'A PUT settings'],
+    ],
+  ])('gets nothing of what is changed here, and this tab follows without a word: %s', async (_, change, sent) => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    const { version, settings } = mock.robin;
+    mock.asked.length = 0;
+    expect(await a.run(() => change(a, mock))).toBe(false);
+    expect([a.prefs.values.mode, a.prefs.values.density, a.prefs.error]).toEqual([
+      mock.settings().mode,
+      mock.settings().density,
+      null,
+    ]);
+    await rest();
+    isRobins(a, mock);
+    expect(mock.robin).toMatchObject({ version, settings });
+    expect(mock.asked).toEqual([...sent, ...follows('A')]);
+    // Told after all, it reads once more, and that is the end of it.
+    mock.asked.length = 0;
+    tell(ROBIN);
+    await rest();
+    expect(mock.asked).toEqual(heard('A'));
+    expect(await a.run(() => a.prefs.save({ mode: 'light' }))).toBe(true);
+    expect([mock.robin.settings.mode, mock.named.at(-1)]).toEqual(['light', ROBIN]);
+  });
+
+  it.each([
+    ['', 'Europe/Berlin', []],
+    [', also when that has the hub refuse what the tab reports', 'Asia/Tokyo', ['A PUT settings']],
+  ])('while this tab signs in gets their own settings here%s', async (_, zone, reported) => {
+    const mock = hub(robins);
+    const a = await openTab('A', zone, false);
+    mock.after['GET settings'] = () => mock.signIn(mock.robin);
+    expect(await a.signIn()).toBe('in');
+    await rest();
+    isRobins(a, mock);
+    expect(mock.asked).toEqual(['A GET settings', ...reported, 'A GET session', 'A GET session', 'A GET settings']);
+    expect([mock.settings(), mock.robin.version]).toEqual([RESET0, 1]);
+  });
+
+  it('while this tab signs in gets what it knows of the device too, as after a sign-in here', async () => {
+    const mock = hub();
+    const a = await openTab('A', 'Asia/Tokyo', false);
+    mock.after['GET settings'] = () => mock.signIn(mock.robin);
+    await a.signIn();
+    await rest();
+    isRobins(a, mock);
+    expect([mock.settings().time_zone, mock.robin.settings.time_zone]).toEqual([RESET0.time_zone, 'Asia/Tokyo']);
+    // Refused for Alex, then theirs.
+    expect(mock.named).toEqual([ALEX, ROBIN]);
+  });
+
+  it('while this tab signs in and is gone again leaves the settings to be read once more', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A', 'Asia/Tokyo', false);
+    mock.after['GET settings'] = () => mock.signIn(mock.robin);
+    mock.after['PUT settings'] = () => {
+      mock.signIn(mock.alex);
+      mock.alex.settings = { ...RESET0, density: 'compact' };
+    };
+    expect(await a.signIn()).toBe('in');
+    await rest();
+    expect([a.session.user?.id, a.prefs.values.density]).toEqual([ALEX, 'compact']);
+    expect(mock.asked).toEqual(['A GET settings', 'A PUT settings', ...heard('A').slice(0, 1), ...heard('A')]);
+  });
+
+  it('and out again before this tab has their settings leaves nobody signed in here', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A', 'Europe/Berlin', false);
+    mock.after['GET settings'] = () => mock.signIn(mock.robin);
+    // The second time the tab asks for the account, since the settings it has are Alex's.
+    mock.after['GET session'] = () => (mock.after['GET session'] = mock.signOut);
+    await a.signIn();
+    await rest();
+    expect([a.session.user, a.prefs.remote, a.prefs.values]).toEqual([null, false, RESET0]);
+    expect(mock.asked).toEqual(['A GET settings', 'A GET session', ...heard('A'), 'A GET session']);
+  });
+
+  it('is followed once each time when they and the one before take turns', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.asked.length = 0;
+    mock.signIn(mock.robin);
+    mock.after['GET session'] = () => mock.signIn(mock.alex);
+    tell(ROBIN);
+    await rest();
+    expect([a.session.user?.id, a.prefs.values, a.prefs.mismatched]).toEqual([ALEX, RESET0, false]);
+    expect(mock.asked).toEqual([...follows('A'), 'A GET settings', 'A GET session']);
+  });
+
+  it('while this tab opens gets their own account here', async () => {
+    const mock = hub(robins);
+    mock.after['GET session'] = () => mock.signIn(mock.robin);
+    const a = await openTab('A');
+    isRobins(a, mock);
+    expect(mock.asked).toEqual(['A GET session', 'A GET settings', ...follows('A')]);
+  });
+
+  it('gets nothing of the language and theme here when the account is new', async () => {
+    const mock = hub({}, 0);
+    const a = await openTab('A');
+    await a.run(() => a.prefs.save({ lang: 'de', mode: 'dark' }));
+    mock.signIn(mock.robin);
+    tell(ROBIN);
+    await rest();
+    isRobins(a, mock);
+    // The browser's region as ever, and what goes with it.
+    expect(mock.robin.settings).toEqual({ ...RESET0, region: 'US' });
+  });
+
+  it('is nobody else when it is the same person again: what waits is stored', async () => {
+    const mock = hub();
+    const a = await openTab('A');
+    mock.named.length = 0;
+    mock.after['PUT settings'] = () => mock.signIn(mock.alex);
+    const saves = a.run(() => [a.prefs.save({ mode: 'dark' }), a.prefs.save({ density: 'compact' })]);
+    expect(await Promise.all(saves)).toEqual([true, true]);
+    expect(mock.settings()).toMatchObject({ mode: 'dark', density: 'compact' });
+    expect(mock.named).toEqual([ALEX, ALEX]);
+  });
+
+  it('and is gone again by the time this tab asks leaves its account, with the settings as they are stored', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.asked.length = 0;
+    mock.signIn(mock.robin);
+    mock.after['PUT settings'] = () => {
+      mock.signIn(mock.alex);
+      mock.alex.settings = { ...RESET0, density: 'compact' };
+    };
+    expect(await a.run(() => a.prefs.save({ mode: 'dark' }))).toBe(false);
+    await rest();
+    expect([a.session.user?.id, a.prefs.values]).toEqual([ALEX, { ...RESET0, density: 'compact' }]);
+    expect(mock.asked).toEqual(['A PUT settings', ...heard('A')]);
+  });
+
+  it('and is gone again, but the settings cannot be read, leaves those to be read when the connection is back', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.asked.length = 0;
+    mock.signIn(mock.robin);
+    mock.after['PUT settings'] = () => {
+      mock.signIn(mock.alex);
+      mock.alex.settings = { ...RESET0, density: 'compact' };
+      mock.after['GET session'] = () => a.network.simulate(true);
+    };
+    expect(await a.run(() => a.prefs.save({ mode: 'dark' }))).toBe(false);
+    await rest();
+    const first = ['A PUT settings', 'A GET session'];
+    expect([mock.asked, a.session.user?.id, a.prefs.values]).toEqual([first, ALEX, RESET0]);
+    a.run(() => a.network.simulate(false));
+    await rest();
+    expect([a.session.user?.id, a.prefs.values]).toEqual([ALEX, { ...RESET0, density: 'compact' }]);
+    expect(mock.asked).toEqual([...first, ...heard('A')]);
+  });
+
+  it('is not asked for without end: not without a connection, and not when the hub’s answers never fit', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.asked.length = 0;
+    mock.signIn(mock.robin);
+    mock.after['PUT settings'] = () => a.network.simulate(true);
+    expect(await a.run(() => a.prefs.save({ mode: 'dark' }))).toBe(false);
+    await rest();
+    expect([mock.asked, a.session.user?.id]).toEqual([['A PUT settings'], ALEX]);
+    // Once it is back, the tab follows.
+    a.run(() => a.network.simulate(false));
+    await rest();
+    isRobins(a, mock);
+    expect(mock.asked).toEqual(['A PUT settings', ...follows('A')]);
+
+    // Something between the tab and the hub keeps an old answer.
+    vi.spyOn(a.session, 'refreshUser').mockImplementation(() => {
+      mock.asked.push('A GET session');
+      return Promise.resolve();
+    });
+    mock.signIn(mock.alex);
+    mock.asked.length = 0;
+    expect(await a.run(() => a.prefs.save({ mode: 'dark' }))).toBe(false);
+    await rest();
+    expect(mock.asked).toEqual(['A PUT settings', ...heard('A'), ...heard('A'), ...heard('A')]);
+  });
+
+  it('does not hold up the sign-out with a change for the one before', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.signIn(mock.robin);
+    // Who is signed in is asked, but nobody waits for the answer.
+    const asking = vi.spyOn(a.session, 'refreshUser').mockReturnValue(new Promise(() => {}));
+    a.run(() => a.prefs.set({ mode: 'dark' }));
+    expect(await a.signOut()).toBe(true);
+    expect(asking).toHaveBeenCalledOnce();
+    expect([a.session.user, mock.robin.settings.mode]).toEqual([null, null]);
+  });
+
+  it.each<[string, (tab: Tab) => Promise<void>, string]>([
+    [
+      'the name',
+      async ({ profile }) => {
+        profile.editName();
+        profile.setName('Alex Rivera');
+        await profile.saveName();
+        // What is typed stays in its field until the page shows the other account.
+        expect([profile.nameDraft, profile.nameErr, profile.saving]).toEqual(['Alex Rivera', null, false]);
+      },
+      'A PATCH auth/me',
+    ],
+    ['the colour', ({ profile }) => profile.setColor('sky'), 'A PUT auth/me/avatar/color'],
+  ])('keeps their own when the page changes %s, and this tab follows', async (_, change, sent) => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    await a.run(() => a.profile.load());
+    const { user } = mock.robin;
+    mock.asked.length = 0;
+    mock.signIn(mock.robin);
+    await a.run(() => change(a));
+    await rest();
+    expect(mock.robin.user).toEqual(user);
+    isRobins(a, mock);
+    expect(mock.asked).toEqual([sent, ...follows('A')]);
+    // As the page does when its session is another one.
+    a.run(() => a.profile.follow(a.session.user?.id));
+    await rest();
+    expect([a.profile.me?.display_name, a.profile.nameDraft]).toEqual(['Robin Example', null]);
+  });
+
+  it('is found also when the page is behind this tab, which knows only of someone in between', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    await a.run(() => a.profile.load());
+    mock.signIn(mock.casey);
+    tell(CASEY);
+    await rest();
+    // It is the component that has the page follow, so here it is still the one before.
+    expect([a.session.user?.id, a.profile.me?.id]).toEqual([CASEY, ALEX]);
+    mock.signIn(mock.robin);
+    await a.run(() => a.profile.setColor('sky'));
+    await rest();
+    isRobins(a, mock);
+    expect(a.profile.me?.id).toBe(ROBIN);
+    expect([mock.alex, mock.casey, mock.robin].map(({ user }) => user.avatar.color)).toEqual([null, null, null]);
   });
 });

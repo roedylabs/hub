@@ -32,6 +32,14 @@
  * tells of every change the server stored, and a tab that hears of one reads
  * the settings again (`follow()`). `account.ts` connects the two.
  *
+ * What is changed here belongs to the account whose settings these are, and
+ * goes out for that one only (`id`). If another tab has signed in someone else
+ * by then, the server refuses it (409 `account_mismatch`): it goes back, with
+ * all that waits behind it and without an error, and `onMismatch()` has the
+ * settings and the account read again. Until both are the same person's
+ * nothing goes out (`mismatched`). Settings that load for another account than
+ * the one before take its place, with nothing left of that one.
+ *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/prefs.svelte.ts`) with
  * the hub's settings: Mail's own (list design, swipe gestures, external
  * content, start page, notifications) stay with Mail; without a choice the
@@ -39,13 +47,14 @@
  */
 import {
   api,
-  ApiError,
+  type ApiError,
   browserLang,
   connectSettings,
   DATE_FORMATS,
   DEFAULT_PREFS,
   deviceZone,
   effectiveZone,
+  isApiError,
   isRecord,
   knownPrefs,
   MODES,
@@ -210,8 +219,10 @@ export function knownSettings(settings: Partial<Record<keyof Settings, unknown>>
   return known;
 }
 
-/** Response of `GET`/`PUT settings` and body of 409 `version_conflict`. */
+/** Response of `GET`/`PUT settings`; the body of 409 `version_conflict` has the same without `id`. */
 export interface StoredSettings {
+  /** The account they belong to. */
+  id: string;
   version: number;
   settings: Settings;
 }
@@ -292,12 +303,14 @@ export class Prefs {
 
   /** Last state confirmed by the server. */
   #confirmed: Settings = fresh();
+  /** Whose that is, as the server named the account with it. */
+  #account: string | undefined;
   /** Changed, but not sent yet. */
   #pending: Partial<Settings> = {};
   /** Currently in flight. */
   #inflight: Partial<Settings> | null = null;
   #idle: Promise<void> = Promise.resolve();
-  /** Counts `reset()`; responses from an earlier generation (e.g. before sign-out) expire. */
+  /** Counts the accounts (`#leave`); responses from an earlier generation (e.g. before sign-out) expire. */
   #generation = 0;
   /** Counts `load()` and `reset()`: only the newest load counts, the answer of an earlier one may be older. */
   #loads = 0;
@@ -309,9 +322,17 @@ export class Prefs {
    * meanwhile (`followZone`).
    */
   #reports = false;
-  /** A `follow()` waits for its turn: it reads for those that come meanwhile too. */
-  #following = false;
+  /** The `follow()` that waits for its turn: it reads for those that come meanwhile too, and tells them all (`read`). */
+  #following: { read?: Promise<boolean> } | null = null;
   #saved: (() => void) | null = null;
+  /** The account the page shows, once there is one, and what to do when these settings are not its (`onMismatch`). */
+  #shown: () => string | undefined = () => undefined;
+  #mismatch: (() => void) | null = null;
+  /**
+   * Language and theme here are those of the pages without sign-in, which a new account takes over (`#load`). Not once
+   * an account's settings were there, nor when another tab has signed in the next account (`reset`).
+   */
+  #guest = true;
   /**
    * The device's time zone when the settings last loaded, not only for another tab: while the zone is automatic, `#load`
    * reported it then.
@@ -355,19 +376,30 @@ export class Prefs {
     const stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
     // Replaced by a newer load or a sign-out.
     if (run !== this.#loads) return;
-    // A save was confirmed since this was sent and brought the whole state: this answer may be from before. Its version
-    // does not tell: a restored backup takes the server back to an older one. What is to be reported goes by that state.
-    if (this.#confirmed !== confirmed) {
+    if (this.#account !== undefined && stored.id !== this.#account) {
+      // Someone else has signed in since: what is on its way or waits is for the account before. This one gets what the
+      // device knows as at the start, also when the settings were only read for another tab.
+      this.#leave();
+      this.#reports = true;
+    } else if (this.#confirmed !== confirmed) {
+      // A save was confirmed since this was sent and brought the whole state: this answer may be from before. Its version
+      // does not tell: a restored backup takes the server back to an older one. What is to be reported goes by that state.
       if (this.#reports) this.#report();
       return;
     }
     // The language and theme as of now: one chosen while the settings loaded counts, not the one before.
-    const guestLang = this.values.lang;
-    const guestMode = this.values.mode;
+    const guest = this.#guest ? { lang: this.values.lang, mode: this.values.mode } : null;
     // Changes queued behind a running save or made while this loaded stay: `#accept` lays them over the loaded state
     // and they still go out.
     this.#accept(stored);
+    this.#account = stored.id;
+    this.#guest = false;
     this.remote = true;
+    // Not those of the account the page shows, and what was changed while they loaded was changed under that one.
+    if (this.mismatched) {
+      this.#refuse();
+      return;
+    }
     // Only read, for another tab (`follow`). What was changed here meanwhile went out by itself: `remote` was set.
     if (!this.#reports) return;
     const patch: Partial<Settings> = {};
@@ -375,8 +407,8 @@ export class Prefs {
     if (stored.version === 0 && !this.#inflight) {
       // Never saved (new account, such as an accepted invitation): it keeps the language and the theme it signed in
       // with and gets the browser's region.
-      if (guestLang !== this.values.lang) patch.lang = guestLang;
-      if (guestMode !== this.values.mode) patch.mode = guestMode;
+      if (guest && guest.lang !== this.values.lang) patch.lang = guest.lang;
+      if (guest && guest.mode !== this.values.mode) patch.mode = guest.mode;
       const region = regionOfTag(browserTag());
       if (region && this.values.region === null) patch.region = region;
     }
@@ -432,24 +464,58 @@ export class Prefs {
    *
    * What runs comes first. The answer to a save counts over this one's, although it may be from before the other tab's
    * change; a load may be from before it too, and has reports of its own to make. Called again before its turn, one read
-   * is enough for all. If the settings do not load, nothing says so and what is there stays.
+   * is enough for all. If the settings do not load, nothing says so and what is there stays; the answer is `false` then.
    */
-  async follow(): Promise<void> {
-    if (this.#following) return;
-    const generation = this.#generation;
-    this.#following = true;
+  follow(): Promise<boolean> {
+    const turn = (this.#following ??= {});
+    return (turn.read ??= this.#follow(turn));
+  }
+
+  async #follow(turn: object): Promise<boolean> {
+    // Its turn stays when the load it waits for brings another account, but not after a sign-out.
     do {
       if (this.loading) await new Promise<void>((go) => this.#waiting.push(go));
       await this.settled();
-    } while (generation === this.#generation && (this.loading || this.#inflight));
-    if (generation !== this.#generation) return;
-    this.#following = false;
-    if (this.remote) await this.#start(this.#reports).catch(() => {});
+    } while (turn === this.#following && (this.loading || this.#inflight));
+    if (turn !== this.#following) return true;
+    this.#following = null;
+    if (!this.remote) return true;
+    return this.#start(this.#reports).then(
+      () => true,
+      () => false,
+    );
   }
 
   /** Callback after every change the server stored, not after a load: the time to tell the other tabs (`follow`). */
   onSaved(handler: () => void): void {
     this.#saved = handler;
+  }
+
+  /**
+   * `shown` names the account the page shows, once there is one. `handler` runs when these settings are another one's,
+   * and when the server has refused a change because someone else is signed in by now: the time to read both again.
+   */
+  onMismatch(shown: () => string | undefined, handler: () => void): void {
+    this.#shown = shown;
+    this.#mismatch = handler;
+  }
+
+  /** These settings and the account the page shows are not the same person's: one of them is out of date. */
+  get mismatched(): boolean {
+    const shown = this.#shown();
+    return shown !== undefined && this.#account !== undefined && shown !== this.#account;
+  }
+
+  /**
+   * What was changed here is not for the account that is signed in now: it goes back, also what still waits, and nothing
+   * of it is an error. Who is signed in and with which settings is read again.
+   */
+  #refuse(): void {
+    this.#pending = {};
+    this.values = { ...this.#confirmed };
+    this.#reverts++;
+    this.share();
+    this.#mismatch?.();
   }
 
   /** The newest load is over, or a sign-out ended it. */
@@ -459,21 +525,32 @@ export class Prefs {
     for (const go of this.#waiting.splice(0)) go();
   }
 
-  /** Back to the defaults without server (e.g. after sign-out). */
-  reset(): void {
+  /** The account before is gone: nothing it changed goes out any more, and what is on its way for it does not count. */
+  #leave(): void {
     this.#generation++;
-    this.#loads++;
     this.#inflight = null;
     this.#idle = Promise.resolve();
+    this.#pending = {};
+    this.#zoneFailures = 0;
+    this.error = null;
+  }
+
+  /**
+   * Back to the defaults without server (e.g. after sign-out). `guest`: pages without sign-in follow, and a new account
+   * that signs in there takes over their language and theme. Not when another tab has signed in the next account
+   * already: here they are still those of the account before.
+   */
+  reset(guest = true): void {
+    this.#leave();
+    this.#loads++;
     this.values = fresh();
     this.version = 0;
     this.remote = false;
     this.loaded = false;
-    this.error = null;
     this.#confirmed = fresh();
-    this.#pending = {};
-    this.#zoneFailures = 0;
-    this.#following = false;
+    this.#account = undefined;
+    this.#guest = guest;
+    this.#following = null;
     this.#endLoading();
     // The pages without sign-in keep only what they use (colour scheme, language, font size, animations).
     trimSharedPrefs();
@@ -501,7 +578,7 @@ export class Prefs {
    * `set()` for a page that says "Saved": once every change made so far is sent (one made while the settings load,
    * after them) and answered, whether the server stored them all. `false` when a value went back meanwhile, this
    * change's or another one's; when the account's settings did not load, so that the change stays in this browser; and
-   * after a sign-out in between.
+   * after a sign-out in between, or once someone else is signed in.
    */
   async save(change: Partial<Settings>): Promise<boolean> {
     const generation = this.#generation;
@@ -536,6 +613,7 @@ export class Prefs {
     const patch = this.#pending;
     const reported = 'time_zone' in patch && this.#zoneReported;
     let saved = false;
+    let refused = false;
     this.#inflight = patch;
     this.#pending = {};
     try {
@@ -548,11 +626,20 @@ export class Prefs {
           this.share();
         }
         if (Object.keys(patch).length === 0) break;
+        // The page shows someone else: it is not for them to change these settings.
+        refused = this.mismatched;
+        if (refused) break;
         let stored: StoredSettings;
         try {
-          stored = await api<StoredSettings>('PUT', 'settings', { version: this.version, settings: patch });
+          stored = await api<StoredSettings>('PUT', 'settings', {
+            id: this.#account,
+            version: this.version,
+            settings: patch,
+          });
         } catch (error) {
           if (generation !== this.#generation) return;
+          refused = isApiError(error, 409, 'account_mismatch');
+          if (refused) break;
           const conflict = conflictOf(error);
           if (!conflict) throw error;
           // Newer state (other tab or device): take it over and send the own change on top of it again.
@@ -583,6 +670,7 @@ export class Prefs {
     }
     // Not before: an error in the handler would take back in this tab what the server has stored.
     if (saved) this.#saved?.();
+    if (refused) this.#refuse();
     if (generation === this.#generation && Object.keys(this.#pending).length > 0) await this.#flush();
   }
 
@@ -591,7 +679,7 @@ export class Prefs {
    * one was chosen on another device: the server does not get it either (`#flush`). Unless "automatic" was switched on
    * here meanwhile, which it follows.
    */
-  #accept(stored: StoredSettings): void {
+  #accept(stored: Omit<StoredSettings, 'id'>): void {
     this.#confirmed = { ...fresh(), ...knownSettings(stored.settings) };
     if (this.#confirmed.time_zone === this.#loadedZone) this.#zoneFailures = 0;
     this.version = stored.version;
@@ -610,8 +698,8 @@ export class Prefs {
   }
 }
 
-function conflictOf(error: unknown): StoredSettings | null {
-  if (!(error instanceof ApiError) || error.status !== 409 || error.code !== 'version_conflict') return null;
+function conflictOf(error: unknown): Omit<StoredSettings, 'id'> | null {
+  if (!isApiError(error, 409, 'version_conflict')) return null;
   const { version, settings } = error.body;
   return typeof version === 'number' && isRecord(settings)
     ? { version, settings: settings as unknown as Settings }

@@ -635,9 +635,11 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
 - **Signing out** goes as in [§ 5.3](#53-signing-out), once the hub has
   answered a choice still on its way, whether it takes it or not; then the menu
   leads to `/login`. If it fails, the menu stays as it is, and a message says
-  so. The session may have ended all the same, if only the answer was lost;
-  signing out once more is safe either way. An app with something unsaved holds
-  it back, which closes the menu, and goes on when it is ready:
+  so; if the app has taken the menu out of the page by then, only the `false`
+  of `signOut()` does. The session may have ended all the same, if only the
+  answer was lost; signing out once more is safe either way. An app with
+  something unsaved holds it back, which closes the menu, and goes on when it is
+  ready:
 
   ```js
   menu.addEventListener('signout', async (event) => {

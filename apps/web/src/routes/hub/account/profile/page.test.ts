@@ -312,7 +312,7 @@ describe('Profile page', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
     expect(view.calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
-      { display_name: 'Alex Rivera' },
+      { display_name: 'Alex Rivera', id: ME.id },
     ]);
     expect(view.queryByLabelText('Display name')).toBeNull();
     expect(view.getAllByText('Alex Rivera').length).toBeGreaterThan(0);
