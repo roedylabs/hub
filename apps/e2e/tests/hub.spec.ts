@@ -4,7 +4,8 @@
 // of the home page, with Back → pairing the example app from Administration ›
 // Apps → its tile on the home page opens it through the gateway with the
 // identity → settings changed in one tab show in the other, and so do the
-// account's name and colour → SSE and WebSocket
+// account's name and colour → a profile photo shows in the hub and in the
+// app → SSE and WebSocket
 // through the browser → an invitation that leaves the authenticator app for
 // later, a user without access gets the 403 page → tabs that still show the
 // administrator once that user has signed in change nothing there and follow →
@@ -470,6 +471,40 @@ test('a name and a colour changed on Profile in one tab show in the others at on
   await expect(home.getByRole('heading', { level: 1, name: 'Hello, Alex' })).toBeVisible();
   await color(other, 'Apricot').click();
   await expect(color(page, 'Apricot')).toBeChecked();
+});
+
+test('a profile photo shows in the hub and in the example app, until it is removed', async ({ browser }) => {
+  const page = await newPage(
+    await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
+  );
+  // Each photo on the page, in the frame as well, by its width in pixels: 0 if the browser could not load it. The frame
+  // then puts the initials in its place without a word, so their number counts, too.
+  const photos = page.locator('img[src*="/avatar?"]');
+  const widths = () => photos.evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth));
+
+  await page.goto('/hub/account/profile');
+  await expect(button(page, 'Upload photo')).toBeVisible();
+  // Any picture will do: the page cuts a square out of it and scales it to 512 pixels.
+  const buffer = await page.screenshot();
+  await page.locator('input[type="file"]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer });
+  // In the header, in the hero and in its tile.
+  await expect.poll(widths).toEqual([512, 512, 512]);
+  await expectAccessible(page, 'profile with a photo');
+  // In the header and in the list.
+  await page.goto('/hub/admin/users');
+  await expect.poll(widths).toEqual([512, 512]);
+  // On the frame's avatar and in the menu behind it.
+  await page.goto('/example/');
+  await page.getByRole('button', { name: admin.name }).click();
+  await expect(page.getByRole('group', { name: admin.name })).toBeVisible();
+  await expect.poll(widths).toEqual([512, 512]);
+  await expectAccessible(page, 'account menu with a photo');
+
+  // Back to the initials, as the tests after this one expect them.
+  await page.goto('/hub/account/profile');
+  await button(page, 'Remove').click();
+  await expect(button(page, 'Upload photo')).toBeVisible();
+  await expect(photos).toHaveCount(0);
 });
 
 test('the app switcher in the example app, under its strict CSP', async ({ browser, request }) => {

@@ -4,7 +4,7 @@
 //! (docs/app-contract.md › Browser API of the hub).
 //!
 //! Public and outside the API's middleware: the browser loads it with
-//! `<img>` (which the API refuses as a subresource) and without a session,
+//! `<img>` (which the API refuses for all but photos) and without a session,
 //! and it is cacheable. With the current version in `?v=` (`apps::icon_url`)
 //! it stays in the cache for a year (`immutable`); any other address –
 //! without `v`, or with the version of an earlier icon – is revalidated via
