@@ -361,6 +361,11 @@ export default (helpers) => {
         },
         place: sheet(at('roedy-notification-bell .pop')),
       },
+      'an address as the title': {
+        base: pick('person invitation not sent'),
+        views: PHONES,
+        prepare: there(m.users_res_failed),
+      },
       'failed load': { base: pick('notifications load failed'), views: PHONES, prepare: there(m.nt_load_failed) },
       'colours of the banner': { base: pick('banner off'), views: ['desktop'], prepare: there(m.bn_tone_accent) },
       'facts of an app': {

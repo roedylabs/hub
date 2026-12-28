@@ -86,6 +86,9 @@
     actions,
     isMobile,
   }: Props = $props();
+
+  /** An address as the title: its parts, between which it breaks with a large font instead of inside a word. */
+  const parts = $derived(title.includes('@') ? title.split(/(?<=[@._-])/) : [title]);
 </script>
 
 <div class="hero" class:mob={isMobile}>
@@ -117,7 +120,9 @@
     <span class="eyebrow">
       <AppIcon logo={eyebrowLogo} size={16} bare />{eyebrow}
     </span>
-    <span id="st-g-{id}" class="title" role={status ? 'status' : undefined}>{title}</span>
+    <span id="st-g-{id}" class="title" role={status ? 'status' : undefined}>
+      {#each parts as part, i (i)}{#if i}<wbr />{/if}{part}{/each}
+    </span>
     <span class="line">{text}</span>
     {#if facts.length}
       <div class="facts">
@@ -295,6 +300,14 @@
 
   .mob .title {
     font-size: 29px;
+  }
+
+  .title wbr {
+    display: none;
+  }
+
+  :global([data-font-size='large']) .title wbr {
+    display: inline;
   }
 
   .line {

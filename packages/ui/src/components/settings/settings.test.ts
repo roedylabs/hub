@@ -3,6 +3,7 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
+import { BOARD } from '../../logos.test.data.ts';
 import { typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
 import { ui } from '../../state/ui.svelte.ts';
 import { pointer, violations, zoomPage } from '../../testing/index.ts';
@@ -14,6 +15,7 @@ import SettingsDialog from './SettingsDialog.svelte';
 import SettingsEmpty from './SettingsEmpty.svelte';
 import SettingsField from './SettingsField.svelte';
 import SettingsFilterChips from './SettingsFilterChips.svelte';
+import SettingsHero from './SettingsHero.svelte';
 import SettingsIndex from './SettingsIndex.svelte';
 import SettingsPage from './SettingsPage.svelte';
 import SettingsRow from './SettingsRow.svelte';
@@ -1221,6 +1223,31 @@ describe('SettingsRow', () => {
     expect(view.row).not.toHaveClass('gives');
     await view.rerender({ val: '1.5.0', valStyle: 'plain' });
     expect(view.row).toHaveClass('gives');
+  });
+});
+
+describe('SettingsHero’s title', () => {
+  const title = (text: string) =>
+    render(SettingsHero, {
+      id: 'person',
+      eyebrowLogo: BOARD,
+      eyebrow: 'Invitation',
+      title: text,
+      text: 'Invitation pending',
+      isMobile: true,
+    }).container.querySelector('#st-g-person')!;
+
+  it('gives an address places to break at, which leave its text as it is', () => {
+    const address = title('casey.new@example.com');
+    expect(address.textContent).toBe('casey.new@example.com');
+    for (const wbr of address.querySelectorAll('wbr')) wbr.replaceWith('|');
+    expect(address.textContent).toBe('casey.|new@|example.|com');
+  });
+
+  it('gives a name none', () => {
+    const name = title('Alex Example-Smith Jr.');
+    expect(name.querySelector('wbr')).toBeNull();
+    expect(name.textContent).toBe('Alex Example-Smith Jr.');
   });
 });
 
