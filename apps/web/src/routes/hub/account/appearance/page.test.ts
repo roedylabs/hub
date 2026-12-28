@@ -15,6 +15,7 @@ const STORED: { version: number; settings: Partial<Settings> } = { version: 3, s
 const saved = (version: number, settings: Record<string, unknown>) => ({
   body: { version, settings: { ...STORED.settings, ...settings } },
 });
+const NOT_SAVED = { status: 500, body: { error: 'internal' } };
 
 function group(name: string) {
   return within(screen.getByRole('radiogroup', { name }));
@@ -247,6 +248,56 @@ describe('Appearance page', () => {
     unzoom();
     await vi.waitFor(() => expect(prefs.values.font_size).toBe('medium'));
     await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(200));
+    main.remove();
+  });
+
+  // The first answer comes once the sizes are chosen. Those that waited for it are sent as one, the last.
+  it.each([
+    {
+      when: 'something else before two sizes is not saved',
+      before: 'Compact',
+      choices: ['Large', 'Small'],
+      answers: [NOT_SAVED, saved(4, { font_size: 'small' })],
+      left: 'small',
+    },
+    {
+      when: 'the size left is one chosen twice',
+      before: 'Compact',
+      choices: ['Large', 'Small', 'Large'],
+      answers: [NOT_SAVED, saved(4, { font_size: 'large' })],
+      left: 'large',
+    },
+    {
+      when: 'only the first of two sizes is saved',
+      before: null,
+      choices: ['Large', 'Small'],
+      answers: [saved(4, { font_size: 'large' }), NOT_SAVED],
+      left: 'large',
+    },
+  ] as const)('stays where the size that is left was chosen: $when', async ({ before, choices, answers, left }) => {
+    let answer = (): void => {};
+    const first = new Promise<(typeof answers)[0]>((resolve) => (answer = () => resolve(answers[0])));
+    const view = await loaded({ 'PUT settings': [() => first, answers[1]] });
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const zooms = { small: 0.92, medium: 1, large: 1.1 };
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () => new DOMRect(0, (500 - main.scrollTop) * zooms[prefs.values.font_size], 240, 44);
+    if (before) await fireEvent.click(group('Density').getByRole('radio', { name: before }));
+    let unzoom = (): void => {};
+    for (const name of choices) {
+      const zoom = name === 'Large' ? zooms.large : zooms.small;
+      unzoom = zoomPage(zoom);
+      await fireEvent.click(group('Font size').getByRole('radio', { name }));
+      await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(500 - 300 / zoom));
+    }
+    answer();
+    await prefs.settled();
+    await new Promise((resolve) => setTimeout(resolve));
+    unzoom();
+    expect(prefs.values).toMatchObject({ font_size: left, density: 'normal' });
+    expect(main.scrollTop).toBeCloseTo(500 - 300 / zooms[left]);
     main.remove();
   });
 
