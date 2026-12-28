@@ -4,10 +4,12 @@ import accountOffline from './account-offline.mjs';
 import appearance from './appearance.mjs';
 import apps from './apps.mjs';
 import banner from './banner.mjs';
+import email from './email.mjs';
 import header from './header.mjs';
 import home from './home.mjs';
 import inbox from './inbox.mjs';
 import lists from './lists.mjs';
+import maintenance from './maintenance.mjs';
 import notifications from './notifications.mjs';
 import search from './search.mjs';
 import security from './security.mjs';
@@ -19,10 +21,11 @@ import users from './users.mjs';
 // notifications, the phone's list of the settings, Notifications, Security, Users, Banner, a question and a form (as
 // sheets on the phone), the header's menus, tooltips and search, a toast over a form and a long one, the sign-in, "No
 // connection", and the hub's frame in the page of an app that zooms as well; then "Large" chosen on Appearance itself.
-// "Large" in German, whose words are the longest, in every window from the desktop to the narrowest phone; "Small" in
-// English on the desktop and the phone. Each looks for what the zoom can break: a text cut off or broken inside a word,
-// a page wider or taller than the window, a layer that leaves it or does not sit where it belongs – a menu under its
-// button, a sheet at the window's bottom edge.
+// "Large" in German, whose words are the longest, in every window from the desktop to the narrowest phone, and what
+// gives way there where it has the least room, some of it in a smaller window still; "Small" in English on the desktop
+// and the phone. Each looks for what the zoom can break: a text cut off or broken inside a word, a control past the
+// edge of its card, a page wider or taller than the window, a layer that leaves it or does not sit where it belongs – a
+// menu under its button, a sheet at the window's bottom edge.
 const ZOOM = { small: 0.92, large: 1.1 };
 const ALL = ['desktop', 'narrow', 'mobile', 'small'];
 const DESKTOPS = ['desktop', 'narrow'];
@@ -45,9 +48,11 @@ function broken({ zoom, long }) {
     const name = `"${el.textContent.trim().slice(0, 60) || el.tagName}"`;
     const style = getComputedStyle(el);
     const box = el.getBoundingClientRect();
-    for (const text of el.childNodes) {
-      // The folded sidebar keeps its groups' names, transparent.
-      if (text.nodeType !== Node.TEXT_NODE || !text.data.trim() || style.color === 'rgba(0, 0, 0, 0)') continue;
+    // The folded sidebar keeps its groups' names, transparent.
+    const texts = [...el.childNodes].filter(
+      (node) => node.nodeType === Node.TEXT_NODE && node.data.trim() && style.color !== 'rgba(0, 0, 0, 0)',
+    );
+    for (const text of texts) {
       const lines = (start, end) => {
         const range = document.createRange();
         range.setStart(text, start);
@@ -65,6 +70,17 @@ function broken({ zoom, long }) {
         if (new Set(lines(index, index + word.length).map((r) => Math.round(r.top / 4))).size > 1)
           found.push(`"${word}" is broken`);
     }
+    const ground = (at) => at.backgroundColor !== 'rgba(0, 0, 0, 0)';
+    const loose = (at) => at.position === 'absolute' || at.position === 'fixed';
+    // A text, a control or what has a ground of its own stays on each ground it stands on, unless that scrolls.
+    if (texts.length || el.matches('a, button, input') || ground(style))
+      for (let up = el, at = style; !loose(at) && (up = up.parentElement);) {
+        at = getComputedStyle(up);
+        if (['auto', 'scroll'].includes(at.overflowX)) break;
+        const { left, right } = up.getBoundingClientRect();
+        if (ground(at) && Math.max(left - box.left, box.right - right) > 1) found.push(`${name} stands past its card`);
+        if (at.overflowX !== 'visible') break;
+      }
     if (!el.matches(layers)) continue;
     const outside = Math.max(-box.left, -box.top, box.right - innerWidth, box.bottom - innerHeight);
     if (box.width && outside > 1) found.push(`${name} leaves the window by ${outside} px`);
@@ -108,6 +124,39 @@ const below = (anchor, layer, gap) => async (page, zoom) => {
   const left = Math.min(middle - box.width / 2, page.viewportSize().width - 8 * zoom - box.width);
   return beside('the layer', [box.left - left, box.top - from.bottom - gap * zoom]);
 };
+/** The first stays inside the second; what is typed, inside its field. */
+const inside = (part, whole) => async (page) => {
+  const [box, around] = [await rect(part(page)), await rect(whole(page))];
+  return box.right > around.right + 1 ? [`${await part(page).textContent()} has no room`] : [];
+};
+const shown = (field) => async (page) =>
+  (await field(page).evaluate((el) => el.scrollWidth > el.clientWidth)) ? ['what is typed is cut off'] : [];
+/** The boxes of a topic lie beside its text, in the columns of the head, however long an app names it. */
+const columns = async (page) => {
+  const name = at('.row:has(.cells) .lbl')(page);
+  const rename = (to) =>
+    name.evaluate(({ firstChild }, text) => {
+      const before = firstChild.data;
+      firstChild.data = text;
+      return before;
+    }, to);
+  const own = await rename('Kalenderbenachrichtigungen');
+  const [head, box, text] = await Promise.all(
+    ['.mxcol', '.cells .cell', '.row:has(.cells) .text'].map((part) => rect(at(part)(page))),
+  );
+  await rename(own);
+  const off = (box.left + box.right - head.left - head.right) / 2;
+  return beside('the first box', [off, Math.max(0, box.top - text.bottom)]);
+};
+/** The controls of the row that says `said` lie under it: at the row's end on the desktop, at its start on the phone. */
+const wrapped = (said) => async (page) => {
+  const row = page.locator('.row').filter({ has: page.getByText(said, { exact: true }) });
+  const [main, lead, text, ctl] = await Promise.all(
+    ['.main', '.lead', '.text', '.ctl'].map((part) => rect(row.locator(part).first())),
+  );
+  const side = phone(page) ? ctl.left - lead.left : main.right - ctl.right - (lead.left - main.left);
+  return beside('the control', [side, Math.max(0, text.bottom - ctl.top)]);
+};
 /** The text finds room on one line. */
 const oneLine = (text) => async (page, zoom) => {
   const { height } = await rect(text(page));
@@ -121,10 +170,12 @@ export default (helpers) => {
     appearance,
     apps,
     banner,
+    email,
     header,
     home,
     inbox,
     lists,
+    maintenance,
     notifications,
     search,
     security,
@@ -188,7 +239,7 @@ export default (helpers) => {
       inbox: { base: pick(`inbox list${suffix}`) },
       'settings list': { base: pick(`settings list${suffix}`), views: PHONES },
       'settings list with a warning': { base: pick(`settings list two codes left${suffix}`), views: PHONES },
-      notifications: { base: pick(suffix ? 'notifications german' : 'notifications') },
+      notifications: { base: pick(suffix ? 'notifications german' : 'notifications'), place: columns },
       security: { base: pick('security'), prepare: devices },
       users: { base: pick('users list'), prepare: people },
       question: {
@@ -270,20 +321,81 @@ export default (helpers) => {
     };
   };
 
+  /** What gives way to a large font alone, each where it has the least room: in the `window`, or in the view. */
+  const least = (m) => {
+    const there = (text) => (page) => page.getByText(text, { exact: true }).first().waitFor();
+    const [tablet, wider, phone] = [
+      { width: 640, height: 900 },
+      { width: 704, height: 1000 },
+      { width: 412, height: 915 },
+    ];
+    return {
+      'segments across a row': { base: pick('appearance german'), views: PHONES },
+      'buttons under their text': {
+        base: pick('person invitation pending'),
+        views: ['desktop'],
+        prepare: there(m.users_link),
+        place: wrapped(m.users_link),
+      },
+      'buttons under their text in a small window': {
+        base: pick('maintenance off'),
+        window: tablet,
+        prepare: there(m.mt_bk_now),
+      },
+      'a switch under its text': {
+        base: pick('notifications push blocked'),
+        views: PHONES,
+        prepare: there(m.nt_push_denied),
+        place: wrapped(m.nt_push_denied),
+      },
+      'failed load': { base: pick('notifications load failed'), views: PHONES, prepare: there(m.nt_load_failed) },
+      'colours of the banner': { base: pick('banner off'), views: ['desktop'], prepare: there(m.bn_tone_accent) },
+      'facts of an app': {
+        base: pick('app waiting for pairing'),
+        window: tablet,
+        prepare: there(m.apps_sec_connection),
+      },
+      'an app’s newest version': { base: pick('app paired'), window: wider, prepare: there(m.apps_fact_latest) },
+      'list of the apps': {
+        base: pick('apps list'),
+        window: wider,
+        prepare: (page) => page.locator('.upd').first().waitFor(),
+        place: inside(at('.upd'), at('.nline')),
+      },
+      'list of the users': { base: pick('users list'), window: phone, prepare: there('Jordan Hale') },
+      'unsaved changes': {
+        base: pick('email password unsaved'),
+        window: tablet,
+        prepare: async (page) => {
+          await page.locator('#ml-pass').fill('new-password');
+          await page.locator('.dirty-words').waitFor();
+        },
+      },
+      'typed search': {
+        base: pick('search results of the hub (German)'),
+        window: tablet,
+        place: shown(at('header input')),
+      },
+    };
+  };
+
   /** The state with the font size `size`, looked over once it is there. */
-  const sized = (size, language, name, { base, views = ALL, prepare = base.prepare, app, long, place }) => {
+  const sized = (size, language, name, { base, window, views, prepare = base.prepare, app, long, place }) => {
     const kept = { theme: 'system', language, font_size: size, animations: true };
     const { settings } = base.opts['GET settings'].body;
     return {
       ...base,
       id: `font size ${size} ${name}`,
-      views: views.filter((view) => size === 'large' || view === 'desktop' || view === 'mobile'),
+      views: (views ?? (window ? [window.width < 640 ? 'mobile' : 'narrow'] : ALL)).filter(
+        (view) => size === 'large' || view === 'desktop' || view === 'mobile',
+      ),
       opts: {
         ...base.opts,
         'GET settings': { body: { version: 1, settings: { ...settings, lang: language, font_size: size } } },
       },
       // The pages without sign-in take it from the browser.
       before: async (page) => {
+        if (window) await page.setViewportSize(window);
         await base.before?.(page);
         await page.addInitScript((prefs) => localStorage.setItem('roedy.hub.prefs', prefs), JSON.stringify(kept));
       },
@@ -326,6 +438,7 @@ export default (helpers) => {
 
   return [
     ...Object.entries(states(de, ' (German)')).map(([name, state]) => sized('large', 'de', name, state)),
+    ...Object.entries(least(de)).map(([name, state]) => sized('large', 'de', name, state)),
     ...Object.entries(states(en, '')).map(([name, state]) => sized('small', 'en', name, state)),
     chosen,
   ];
