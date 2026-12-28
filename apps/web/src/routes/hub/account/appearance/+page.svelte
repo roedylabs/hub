@@ -28,7 +28,7 @@
     type ModeName,
     type SettingsCardSlot,
   } from '@roedy/ui';
-  import { zoomOf } from '@roedy/ui/zoom';
+  import { rectOf, zoomOf } from '@roedy/ui/zoom';
   import { appearanceValues } from '#lib/appearance.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
@@ -59,13 +59,13 @@
    */
   async function setSize(font_size: FontSize) {
     const choice = document.querySelector('[role="radiogroup"][aria-labelledby="st-l-size"]');
-    const before = choice?.getBoundingClientRect().top ?? 0;
+    const before = choice ? rectOf(choice).top * zoomOf(choice) : 0;
     const saved = set({ font_size });
     await tick();
     const main = choice?.closest('main');
     if (!choice || !main) return;
     const from = main.scrollTop;
-    main.scrollTop += (choice.getBoundingClientRect().top - before) / zoomOf(choice);
+    main.scrollTop += rectOf(choice).top - before / zoomOf(choice);
     const moved = main.scrollTop - from;
     if ((await saved) || values.font_size === font_size) return;
     await tick();

@@ -212,6 +212,27 @@ describe('Appearance page', () => {
     main.remove();
   });
 
+  it('keeps it there also where the browser has no `currentCSSZoom` and gives the page’s own pixels', async () => {
+    const view = await loaded({ 'PUT settings': [saved(4, { font_size: 'large' })] });
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    main.scrollTop = 200;
+    const zoom = () => (prefs.values.font_size === 'large' ? 1.1 : 1);
+    const style = window.getComputedStyle.bind(window);
+    const styles = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockImplementation((el, pseudo) =>
+        el === document.body ? ({ zoom: String(zoom()) } as unknown as CSSStyleDeclaration) : style(el, pseudo),
+      );
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () => new DOMRect(0, 500 - main.scrollTop, 240, 44);
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Large' }));
+    // 300 px down the window before and after.
+    await vi.waitFor(() => expect(row.getBoundingClientRect().top * zoom()).toBeCloseTo(300));
+    styles.mockRestore();
+    main.remove();
+  });
+
   it('scrolls back when a font size is not saved and goes back', async () => {
     const view = await loaded({ 'PUT settings': [{ status: 500, body: { error: 'internal' } }] });
     const main = document.body.appendChild(document.createElement('main'));
