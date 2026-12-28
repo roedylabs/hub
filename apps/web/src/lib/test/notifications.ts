@@ -10,7 +10,7 @@ export function sourcesOf(bell = true): NotificationSource[] {
         {
           id: 'security',
           name: 'Security',
-          description: 'Sign-ins, password, second factor and email address. Always on in the app and by email.',
+          description: 'Sign-ins, changes to your sign-in and email address, and copies of your data',
           channels: ['app', 'email'],
           defaults: ['app', 'email'],
           locked: ['app', 'email'],

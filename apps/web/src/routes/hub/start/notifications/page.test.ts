@@ -1,7 +1,8 @@
+import { network } from '@roedy/ui';
 import { fireEvent, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { mockApi } from '#lib/state/fetch-mock.ts';
+import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -387,6 +388,59 @@ describe('notifications', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
     expect(await view.findByRole('link', { name: /^Unread: Team meeting/ })).toBeInTheDocument();
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  test('says that loading failed, without covering the page, when only the list gets no answer', async () => {
+    const lost = () => Promise.reject(new TypeError('offline'));
+    const view = show({
+      [INBOX]: [lost, lost, { body: inboxBody(mixed()) }],
+      [ASKED]: [{ body: {} }, { body: {} }],
+    });
+    expect(await view.findByRole('alert')).toHaveTextContent('That didn’t work');
+    await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(view.calls).toHaveLength(2));
+    // Without an answer again: the card stays.
+    const again = await view.findByRole('button', { name: 'Try again' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(again).toBeInTheDocument();
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    await fireEvent.click(again);
+    expect(await view.findByRole('link', { name: /^Unread: Team meeting/ })).toBeInTheDocument();
+    expect(view.queryByRole('alert')).toBeNull();
+  });
+
+  test('counts the list’s answer as one of the hub, also while that is still being asked', async () => {
+    const asked = vi.fn(() => new Promise<never>(() => {}));
+    const view = show({
+      [INBOX]: [() => Promise.reject(new TypeError('offline')), { body: inboxBody(mixed()) }],
+      [ASKED]: [asked],
+    });
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    // Whatever else fails meanwhile shares the question.
+    const there = network.failed('/api/v1/settings');
+    count(3);
+    expect(await view.findByRole('radio', { name: 'All 4' })).toBeInTheDocument();
+    expect(await there).toBe(true);
+    expect(network.offline).toBe(false);
+  });
+
+  test('tells the other pages that the connection is back when the list comes by itself', async () => {
+    const lost = () => Promise.reject(new TypeError('offline'));
+    const view = show({ [INBOX]: [lost, lost, { body: inboxBody(mixed()) }] });
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    const back = vi.fn();
+    onTestFinished(network.onReturn(back));
+    const { failure } = inbox;
+    count(3);
+    // Without an answer again.
+    await vi.waitFor(() => expect(inbox.failure).not.toBe(failure));
+    await tick();
+    expect(back).not.toHaveBeenCalled();
+    count(4);
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(view.getByRole('radio', { name: 'All 4' })).toBeInTheDocument();
+    expect(back).toHaveBeenCalledOnce();
+    expect(network.offline).toBe(false);
   });
 
   test('tries at once when the browser is back online, also while an attempt still hangs', async () => {

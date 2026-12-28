@@ -51,6 +51,7 @@
   import { DataExport } from '#lib/data-export.svelte.ts';
   import { cardDate } from '#lib/datetime-input.ts';
   import { hubAccess } from '#lib/hub-access.ts';
+  import { whenInFront } from '#lib/in-front.ts';
   import { intlLocale } from '#lib/locale.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { AVATAR_COLORS, ProfilePage, daysSince, type AvatarColor } from '#lib/profile.svelte.ts';
@@ -67,16 +68,6 @@
       void dataExport?.read();
     });
   });
-  /** Runs `act` once nothing lies in front of the page: "No connection" keeps the focus until it closes. */
-  function whenInFront(act: () => void): () => void {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const look = () => {
-      if (document.querySelector('[aria-modal="true"]')) timer = setTimeout(look, 40);
-      else act();
-    };
-    untrack(look);
-    return () => clearTimeout(timer);
-  }
   // `?change=email`: the email form open (Notifications › "Change address") once the profile is there, also after
   // "Try again"; not while a change is pending. Its first field takes the focus as it appears.
   let wantEmail = page.url.searchParams.get('change') === 'email';
