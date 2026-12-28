@@ -288,20 +288,28 @@ export class AccountState {
   }
 
   /**
-   * Sends a choice; where the settings are newer than their version here, on top of what they are now. Not once someone
-   * else is signed in. The request outlives a navigation that follows (`keepalive`).
+   * Sends a choice; where the settings are newer than their version here, on top of what they are now. It names the
+   * account the menu shows, whoever's the version is: if someone else is signed in by now, the server refuses it (409
+   * `account_mismatch`), and the menu reads who that is before it says what became of the choice. The request outlives a
+   * navigation that follows (`keepalive`).
    */
   async #put(settings: Choice): Promise<boolean> {
-    const who = this.#who;
+    const id = this.#who;
+    if (id === null) return false;
     try {
       for (let attempt = 1; attempt <= MAX_CONFLICTS; attempt++) {
         this.#version ??= await this.#fetchVersion();
-        if (this.#version === null || this.#who !== who) return false;
-        const body = JSON.stringify({ version: this.#version, settings });
+        if (this.#version === null || this.#who !== id) return false;
+        const body = JSON.stringify({ id, version: this.#version, settings });
         const response = await this.#settings({ method: 'PUT', body, keepalive: true });
         if (!response.ok && response.status !== 409) return false;
-        this.#version = versionOf(await response.json());
+        const answer: unknown = await response.json();
+        this.#version = versionOf(answer);
         if (response.ok) return true;
+        if (record(answer).error === 'account_mismatch') {
+          await this.load();
+          return false;
+        }
       }
     } catch {
       // Out of reach.

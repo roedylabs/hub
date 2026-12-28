@@ -446,6 +446,11 @@ async fn me(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProfileBody {
+    /// The account the page shows (its ID): if the session belongs to another
+    /// account by now – another tab signed in someone else –, nothing is
+    /// saved: 409 `account_mismatch`. Without it the change is for whoever
+    /// asks.
+    id: Option<String>,
     display_name: Option<String>,
     email: Option<String>,
     /// Current password for a new email address (second step).
@@ -479,6 +484,9 @@ async fn update(
     headers: HeaderMap,
     JsonBody(body): JsonBody<ProfileBody>,
 ) -> Result<Json<Value>, ApiError> {
+    if body.id.as_ref().is_some_and(|id| *id != user.id) {
+        return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
+    }
     let mut errors = FieldErrors::default();
     let name = body.display_name.as_deref().map(str::trim);
     if let Some(name) = name {

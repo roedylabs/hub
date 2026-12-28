@@ -382,7 +382,7 @@ async fn completion_creates_and_signs_in_the_administrator() {
     let settings = s.env.as_user(&token, Method::GET, "/settings", None).await;
     assert_eq!(
         settings.json(),
-        json!({ "version": 1, "settings": {
+        json!({ "id": user["id"], "version": 1, "settings": {
             "lang": "de", "mode": "dark", "font_size": "medium",
             "density": "normal", "animations": true, "region": null, "time_zone_auto": true,
             "time_zone": "Europe/Berlin", "date_format": null, "time_format": null,

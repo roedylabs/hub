@@ -5,7 +5,7 @@ import { AccountMenu, connectSettings, DEFAULT_PREFS, ERROR_TOAST_MS, Toast, typ
 import { violations } from '@roedy/ui/testing';
 import { trimSharedPrefs } from '#lib/shared-prefs.ts';
 import { TAB_CHANNEL as HUB_CHANNEL } from '#lib/state/session.svelte.ts';
-import { LOGOUT_URL, parseAccount, SETTINGS_URL, TAB_CHANNEL } from './account.ts';
+import { AccountState, LOGOUT_URL, parseAccount, SETTINGS_URL, TAB_CHANNEL } from './account.ts';
 import { BACKOFF_MS } from './live.ts';
 import { RoedyAccountMenu, TAG, TOAST_MS } from './account-menu.ts';
 import { ACCOUNT_CSS } from './account-styles.ts';
@@ -29,6 +29,9 @@ interface Answer {
   status: number;
   body?: unknown;
 }
+
+/** The hub's answer to a change for an account other than the one that is signed in. */
+const MISMATCH: Answer = { status: 409, body: { error: 'account_mismatch' } };
 
 /** A hub with one account: its settings with their version, as the server keeps them, and what it was asked. */
 function mockHub(user: Record<string, unknown> = {}, settings: Partial<Settings> = {}) {
@@ -59,6 +62,11 @@ function mockHub(user: Record<string, unknown> = {}, settings: Partial<Settings>
       Object.assign(hub.settings, patch);
       hub.version++;
     },
+    /** Someone else signs in, in a tab that does not tell this one; the settings are theirs from then on. */
+    signIn(id: string, name: string, own: Partial<Settings> = {}) {
+      hub.user = { ...hub.user, id, name };
+      hub.settings = { mode: 'light', lang: 'en', time_format: '24h', ...own };
+    },
     asked: (what?: string) => calls.map(({ method, url }) => `${method} ${url}`).filter((c) => !what || c === what),
   };
   const answer = (method: string, url: string, body: unknown): Answer => {
@@ -75,11 +83,12 @@ function mockHub(user: Record<string, unknown> = {}, settings: Partial<Settings>
     if (url !== SETTINGS_URL) throw new TypeError('unexpected request');
     const stored = () => ({ version: hub.version, settings: { ...hub.settings } });
     if (method === 'PUT') {
-      const sent = body as { version: number; settings: Partial<Settings> };
+      const sent = body as { id?: string; version: number; settings: Partial<Settings> };
+      if (sent.id !== undefined && sent.id !== hub.user.id) return MISMATCH;
       if (sent.version !== hub.version) return { status: 409, body: { error: 'version_conflict', ...stored() } };
       hub.change(sent.settings);
     }
-    return { status: 200, body: stored() };
+    return { status: 200, body: { id: hub.user.id, ...stored() } };
   };
   const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
@@ -412,7 +421,7 @@ describe('<roedy-account-menu>', () => {
       await settle();
       expect(hub.calls.slice(1).map(({ method, url, body }) => [method, url, body])).toEqual([
         ['GET', SETTINGS_URL, undefined],
-        ['PUT', SETTINGS_URL, { version: 7, settings: { mode: 'dark' } }],
+        ['PUT', SETTINGS_URL, { id: '01J', version: 7, settings: { mode: 'dark' } }],
         ['GET', SESSION_URL, undefined],
       ]);
       // Outlives a navigation, and carries what the hub asks of a change.
@@ -461,8 +470,8 @@ describe('<roedy-account-menu>', () => {
       radio(element, 'Light').click();
       await settle();
       expect(hub.calls.slice(4).map(({ method, body }) => [method, body])).toEqual([
-        ['PUT', { version: 8, settings: { mode: 'light' } }],
-        ['PUT', { version: 9, settings: { mode: 'light' } }],
+        ['PUT', { id: '01J', version: 8, settings: { mode: 'light' } }],
+        ['PUT', { id: '01J', version: 9, settings: { mode: 'light' } }],
         ['GET', undefined],
       ]);
       expect(hub.settings).toMatchObject({ mode: 'light', lang: 'de' });
@@ -523,7 +532,7 @@ describe('<roedy-account-menu>', () => {
       hub.change({ mode: 'dark' });
       slow.resolve({ status: 200, body: { version: hub.version, settings: hub.settings } });
       await settle();
-      expect(hub.calls.at(-2)?.body).toEqual({ version: 8, settings: { lang: 'de', mode: 'light' } });
+      expect(hub.calls.at(-2)?.body).toEqual({ id: '01J', version: 8, settings: { lang: 'de', mode: 'light' } });
       expect(changed).toHaveBeenCalledOnce();
       expect(told(changed.mock.calls[0]?.[0])).toMatchObject({ theme: 'light', language: 'de' });
       expect(Channel.posted).toHaveLength(1);
@@ -604,6 +613,146 @@ describe('<roedy-account-menu>', () => {
       radio(element, GERMAN).click();
       await settle();
       expect(said(element)).toBe('');
+    });
+
+    describe('for someone who is no longer signed in, as no other tab has told', () => {
+      const put = `PUT ${SETTINGS_URL}`;
+      const read = `GET ${SESSION_URL}`;
+      const robins = { mode: 'dark', lang: 'de' };
+
+      it.each<[string, (hub: ReturnType<typeof mockHub>, element: RoedyAccountMenu) => Promise<void>]>([
+        ['whose version is not known yet', () => Promise.resolve()],
+        [
+          'whose version is known',
+          async (hub, element) => {
+            radio(element, 'Dark').click();
+            await settle();
+            hub.settings.mode = 'light';
+            await element.refresh();
+          },
+        ],
+        [
+          'that meets a conflict first',
+          (hub) => {
+            hub.next[put] = [{ status: 409, body: { error: 'version_conflict', version: 6, settings: {} } }];
+            return Promise.resolve();
+          },
+        ],
+      ])('is refused, and the menu finds out by itself who is: one %s', async (_, before) => {
+        const hub = mockHub();
+        const element = await mount();
+        element.show();
+        await before(hub, element);
+        const changed = vi.fn();
+        element.addEventListener('change', changed);
+        hub.signIn('02K', 'Robin Example', robins);
+        const { version, settings } = hub;
+        const { length } = hub.calls;
+        radio(element, 'Dark').click();
+        await settle();
+        const bodies = hub.calls.slice(length).filter(({ method }) => method === 'PUT');
+        expect(bodies.at(-1)?.body).toMatchObject({ id: '01J', settings: { mode: 'dark' } });
+        expect([hub.version, hub.settings]).toEqual([version, settings]);
+        // Robin's menu, and nobody hears of what someone else has lost.
+        expect(one(element, '.name')).toHaveTextContent('Robin Example');
+        expect(marked(element)).toEqual(['Dark', GERMAN]);
+        expect(said(element)).toBe('');
+        expect(changed).not.toHaveBeenCalled();
+        expect(element.open).toBe(true);
+        // Asked once, and then there is quiet.
+        expect(hub.asked().slice(hub.asked().lastIndexOf(put))).toEqual([put, read]);
+
+        radio(element, 'Light').click();
+        await settle();
+        expect(hub.calls.findLast(({ method }) => method === 'PUT')?.body).toMatchObject({ id: '02K' });
+        expect(hub.settings).toMatchObject({ mode: 'light', lang: 'de' });
+      });
+
+      it('is refused also behind one that the hub has stored, which is told of', async () => {
+        const hub = mockHub();
+        const element = await mount();
+        const changed = vi.fn<(event: Event) => void>();
+        element.addEventListener('change', changed);
+        const late = Promise.withResolvers<Answer>();
+        hub.next[put] = [late.promise];
+        radio(element, 'Dark').click();
+        await settle();
+        radio(element, GERMAN).click();
+        hub.signIn('02K', 'Robin Example');
+        late.resolve({ status: 200, body: { id: '01J', version: 8, settings: {} } });
+        await settle();
+        expect(hub.asked(put)).toHaveLength(2);
+        expect([hub.version, hub.settings]).toMatchObject([7, { mode: 'light', lang: 'en' }]);
+        expect(marked(element)).toEqual(['Light', 'EN English']);
+        expect(said(element)).toBe('');
+        // The settings that apply now, in this page and for the others.
+        expect(told(changed.mock.lastCall?.[0])).toEqual(hub.prefs());
+        expect(copy()).toEqual(hub.prefs());
+        expect(Channel.posted).toEqual([[HUB_CHANNEL, '02K']]);
+      });
+
+      it('counts as lost while nobody can say who is', async () => {
+        const hub = mockHub();
+        const element = await mount();
+        hub.signIn('02K', 'Robin Example', { lang: 'de' });
+        hub.next[read] = [new TypeError('Failed to fetch')];
+        radio(element, 'Dark').click();
+        await settle();
+        expect(hub.asked(put)).toHaveLength(1);
+        expect(hub.settings.mode).toBe('light');
+        expect(one(element, '.name')).toHaveTextContent('Alex Example');
+        expect(marked(element)).toEqual(['Light', 'EN English']);
+        expect(said(element)).toBe(t.notSaved);
+        // As after any read that failed.
+        dispatchEvent(new Event('online'));
+        await settle();
+        expect(one(element, '.name')).toHaveTextContent('Robin Example');
+        expect(marked(element)).toEqual(['Light', GERMAN]);
+      });
+
+      it('does not hold up the sign-out', async () => {
+        const hub = mockHub();
+        const element = await mount();
+        const late = Promise.withResolvers<Answer>();
+        hub.next[put] = [late.promise];
+        radio(element, 'Dark').click();
+        await settle();
+        const out = element.signOut();
+        late.resolve(MISMATCH);
+        await expect(out).resolves.toBe(true);
+        expect(hub.asked().slice(-2)).toEqual([read, `POST ${LOGOUT_URL}`]);
+      });
+    });
+
+    it('that waits is stored when the same person signs in again meanwhile', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      const late = Promise.withResolvers<Answer>();
+      hub.next[`PUT ${SETTINGS_URL}`] = [late.promise];
+      radio(element, 'Dark').click();
+      await settle();
+      radio(element, GERMAN).click();
+      // Another session of the same account, of which the other tabs hear.
+      new Channel(HUB_CHANNEL).postMessage('01J');
+      await settle();
+      hub.change({ mode: 'dark' });
+      late.resolve({ status: 200, body: { id: '01J', version: hub.version, settings: hub.settings } });
+      await settle();
+      expect(hub.calls.findLast(({ method }) => method === 'PUT')?.body).toEqual({
+        id: '01J',
+        version: 8,
+        settings: { lang: 'de' },
+      });
+      expect(hub.settings).toMatchObject({ mode: 'dark', lang: 'de' });
+      expect(marked(element)).toEqual(['Dark', GERMAN]);
+      expect(said(element)).toBe('');
+    });
+
+    it('goes nowhere before it is known whose it is', async () => {
+      const hub = mockHub();
+      const nothing = () => {};
+      await expect(new AccountState(nothing, nothing).choose({ mode: 'dark' })).resolves.toBe(false);
+      expect(hub.calls).toEqual([]);
     });
 
     it('does not fall back to an answer from before it', async () => {
