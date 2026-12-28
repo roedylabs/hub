@@ -1900,6 +1900,36 @@ pub(super) mod tests {
         }
     }
 
+    /// In the text a link follows what it opens: a page named right before it
+    /// is the one it leads to.
+    #[test]
+    fn a_page_named_before_a_link_is_where_it_leads() {
+        let brand = brand();
+        let pages = [
+            ("Account > Profile:", "/hub/account/profile"),
+            ("Account > Security:", "/hub/account/security"),
+            ("Konto > Profil:", "/hub/account/profile"),
+            ("Konto > Sicherheit:", "/hub/account/security"),
+        ];
+        for lang in [Language::English, Language::German] {
+            with_context_in(&brand, Theme::Light, lang, |ctx| {
+                let mut named = 0;
+                for (name, mail) in mails(ctx) {
+                    let lines: Vec<_> = mail.text.lines().collect();
+                    for pair in lines.windows(2) {
+                        if let Some((_, path)) =
+                            pages.iter().find(|(page, _)| pair[0].ends_with(page))
+                        {
+                            assert!(pair[1].contains(path), "{name}: {pair:?}");
+                            named += 1;
+                        }
+                    }
+                }
+                assert!(named > 0, "no page named before a link");
+            });
+        }
+    }
+
     #[test]
     fn dark_uses_the_dark_colors() {
         let brand = brand();
