@@ -92,6 +92,7 @@
 
 <style>
   .dirty {
+    --ring: var(--toastacc);
     position: sticky;
     bottom: 24px;
     z-index: 5;
@@ -180,6 +181,11 @@
     cursor: default;
   }
 
+  /* Faded, the ring takes the text's colour (`base.css`): here that of what stands on --ink */
+  .dirty [aria-disabled='true']:focus-visible {
+    outline-color: var(--inkfg);
+  }
+
   /* Spinner via `--spin` (without animations it stands still) */
   .spin {
     display: grid;
@@ -205,6 +211,11 @@
 
   .dock.mobile {
     padding: 0 10px;
+  }
+
+  /* What the focus brings into view in the page stays clear of the pill: 60 px high at most, 12 px above the edge */
+  :global(*):has(> .dock) {
+    scroll-padding-bottom: 72px;
   }
 
   .dirty.pill {

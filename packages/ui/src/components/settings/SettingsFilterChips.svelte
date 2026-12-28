@@ -270,4 +270,11 @@
   .scrolls .chip {
     flex-shrink: 0;
   }
+
+  /* Room for the focus ring, which reaches up to 5 px out */
+  .scrolls:has(:focus-visible) {
+    max-width: calc(100% + 12px);
+    margin: -6px;
+    padding: 6px;
+  }
 </style>

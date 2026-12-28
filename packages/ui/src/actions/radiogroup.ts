@@ -12,6 +12,8 @@
  * by Space or Enter – for groups whose choice triggers more than a
  * setting (switching account, language).
  *
+ * The option that gets the focus by keyboard comes into view as a whole, with its ring (`scroll-margin` in `base.css`).
+ *
  * With `cols` the options form a grid of that many columns (the accent
  * grid of the setup): ←/→ move by one and ↑/↓ by a row, stopping at the
  * ends instead of wrapping.
@@ -98,6 +100,12 @@ export function radiogroup(
     if (select && next.getAttribute('aria-checked') !== 'true' && !next.hasAttribute('data-opens-dialog')) next.click();
   }
 
+  // Where the options scroll sideways, a browser may leave one that has the focus half in view.
+  function onfocusin({ target }: FocusEvent): void {
+    if (target instanceof HTMLElement && target.matches('[role="radio"]:focus-visible'))
+      target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
   const observer = new MutationObserver(sync);
   observer.observe(node, {
     subtree: true,
@@ -106,6 +114,7 @@ export function radiogroup(
     attributeFilter: ['aria-checked', 'aria-disabled', 'disabled'],
   });
   node.addEventListener('keydown', onkeydown);
+  node.addEventListener('focusin', onfocusin);
   sync();
 
   return {
@@ -116,6 +125,7 @@ export function radiogroup(
     destroy() {
       observer.disconnect();
       node.removeEventListener('keydown', onkeydown);
+      node.removeEventListener('focusin', onfocusin);
       // Without the group nothing moves the tab stop any more: an option left at -1 would be out of reach. By the
       // attribute, not by `radios()`: the roles may be gone already (a card that stops being a group).
       for (const el of node.querySelectorAll<HTMLElement>('[tabindex]')) {

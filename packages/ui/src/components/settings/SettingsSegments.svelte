@@ -122,6 +122,11 @@
       var(--sh1);
   }
 
+  /* Its ring over the next segment, which is 2 px away */
+  .opt:focus-visible {
+    z-index: 1;
+  }
+
   .off .opt {
     cursor: default;
   }

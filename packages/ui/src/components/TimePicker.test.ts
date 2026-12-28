@@ -60,6 +60,8 @@ describe('time picker', () => {
     expect(view.queryByRole('listbox')).toBeNull();
     expect(view.container.querySelector('[data-tcol="h"]')).toHaveAttribute('aria-hidden', 'true');
     expect(view.container.querySelector('[data-tcol="m"]')).toHaveAttribute('aria-hidden', 'true');
+    // A browser lets Tab reach what scrolls, too.
+    for (const col of view.container.querySelectorAll('[data-tcol]')) expect(col).toHaveAttribute('tabindex', '-1');
     const h = cells(view, 'h');
     expect(h).toHaveLength(24);
     expect(h[0]).toHaveTextContent('00');
@@ -98,6 +100,7 @@ describe('time picker', () => {
     expect(view.getByText('Quiet hours end')).toBeInTheDocument();
     expect(view.queryByText('Hour')).toBeNull();
     const hours = view.getByRole('listbox', { name: 'Hour' });
+    expect(hours).not.toHaveAttribute('tabindex');
     expect(within(hours).getAllByRole('option')[0]).not.toHaveAttribute('tabindex');
     // The minute does not close on mobile.
     await fireEvent.click(within(view.getByRole('listbox', { name: 'Minute' })).getByRole('option', { name: '15' }));

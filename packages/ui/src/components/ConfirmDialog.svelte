@@ -319,7 +319,7 @@
   }
 
   .word input:focus {
-    border-color: var(--acc);
+    border-color: var(--deep);
     box-shadow: 0 0 0 3px var(--accsoft);
   }
 

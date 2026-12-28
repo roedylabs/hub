@@ -46,7 +46,7 @@ describe('accentProblems', () => {
 
   it('refuses a dark colour and one too light for the usual shares', () => {
     // Dark: light, it stands on the toast's pill as it is.
-    expect(accentProblems({ base: '#1f4fa8', ink: '#ffffff' })).toHaveLength(15);
+    expect(accentProblems({ base: '#1f4fa8', ink: '#ffffff' })).toHaveLength(22);
     expect(accentProblems({ base: '#fff3a0', ink: '#3d3000' })).toHaveLength(11);
   });
 
@@ -84,6 +84,7 @@ describe('accentPairs', () => {
         '--toastacc --ink pointer',
         '--star --accsoft',
         '--star --accsoft pointer',
+        ...['--cnv', '--surface', '--surface2', '--sunken', '--pop', '--accsoft', '--ink'].map((on) => `--ring ${on}`),
       ].map((pair) => `${mode} ${pair}`);
     expect(pairs).toEqual([
       'both --accink --acc',
@@ -95,8 +96,33 @@ describe('accentPairs', () => {
     ]);
   });
 
-  it('asks 4.5:1 of a text and 3:1 of the star, each with some distance: the browser rounds what it mixes', () => {
-    for (const { text, min } of accentPairs(HONEY)) expect(min, text).toBe(text === '--star' ? 3.1 : 4.55);
+  it('asks 4.5:1 of a text, 3:1 of the star and the focus ring, with some distance: the browser rounds its mixes', () => {
+    for (const { text, min } of accentPairs(HONEY))
+      expect(min, text).toBe(text === '--star' || text === '--ring' ? 3.1 : 4.55);
+  });
+
+  it('gives the focus ring the tone it has in the mode, on a bar in --ink that of the toast’s "Undo"', () => {
+    const ratio = (accent: Accent, mode: ModeName, text: string, on: string) =>
+      accentPairs(accent).find((pair) => pair.mode === mode && pair.text === text && pair.on === on)!.ratio;
+    for (const [name, accent] of COLOURS) {
+      for (const on of ['--cnv', '--surface', '--surface2', '--sunken', '--pop'] as const) {
+        expect(ratio(accent, 'light', '--ring', on), name).toBe(ratio(accent, 'light', '--deep', on));
+        expect(ratio(accent, 'dark', '--ring', on), name).toBeCloseTo(
+          contrast(hex(accent.base), hex(MODES.dark[on])),
+          6,
+        );
+      }
+      for (const mode of ['light', 'dark'] as const)
+        expect(ratio(accent, mode, '--ring', '--ink'), name).toBe(ratio(accent, mode, '--toastacc', '--ink'));
+    }
+  });
+
+  it('names a colour whose ring does not stand out: a dark one in the dark mode', () => {
+    const rings = accentProblems({ base: '#1f4fa8', ink: '#ffffff' }).filter((problem) => problem.includes('--ring'));
+    expect(rings.map((problem) => problem.replace(/ has .*/, ''))).toEqual([
+      'light: --ring on --ink',
+      ...['--cnv', '--surface', '--surface2', '--sunken', '--pop', '--accsoft'].map((on) => `dark: --ring on ${on}`),
+    ]);
   });
 
   it('takes the shares an app has of its own, for --accsoft too', () => {

@@ -343,6 +343,11 @@
       var(--sh1);
   }
 
+  /* Its ring over the next button, which is 2 px away */
+  .seg button:focus-visible {
+    z-index: 1;
+  }
+
   .seg .code,
   .mobile .seg .code {
     font-size: 12.5px;

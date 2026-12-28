@@ -114,6 +114,12 @@
     background: var(--hov);
   }
 
+  /* Inside: the column and its list end where they do */
+  .back:focus-visible,
+  .item:focus-visible {
+    outline-offset: calc(-1 * var(--ring-w));
+  }
+
   .back-icon {
     width: 34px;
     height: 34px;

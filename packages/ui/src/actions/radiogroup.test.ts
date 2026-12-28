@@ -97,6 +97,21 @@ describe('use:radiogroup', () => {
     });
   });
 
+  it('brings the option that the keyboard reaches into view as a whole', async () => {
+    const { node } = group(['a*', 'b', 'c']);
+    const into = vi.fn();
+    for (const id of ['a', 'b', 'c']) $(id).scrollIntoView = (how) => void into(id, how);
+    $('a').focus();
+    await fireEvent.keyDown($('a'), { key: 'ArrowRight' });
+    expect(into).toHaveBeenLastCalledWith('b', { block: 'nearest', inline: 'nearest' });
+    into.mockClear();
+    // A press shows no ring, and what is pressed is in view.
+    vi.spyOn($('c'), 'matches').mockReturnValue(false);
+    $('c').focus();
+    expect(node.contains(document.activeElement)).toBe(true);
+    expect(into).not.toHaveBeenCalled();
+  });
+
   describe('arrow keys', () => {
     it('move by a row with ↑/↓ in a grid of `cols` columns, stopping at the ends', async () => {
       const { handle, clicks } = group(['a*', 'b', 'c', 'd', 'e', 'f', 'g'], { cols: 3 });

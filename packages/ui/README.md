@@ -59,9 +59,29 @@ The hub's own web app connects its state instead:
 ```
 
 The app's page loads the tokens' style sheet (`@roedy/tokens/tokens.css`) and
-the package's utility classes (`@roedy/ui/base.css`: `sr-only`,
-`no-scrollbar`); the components use the tokens' custom properties for colours,
-fonts and motion, in light and dark.
+the package's base (`@roedy/ui/base.css`: the utility classes `sr-only` and
+`no-scrollbar`, and the focus ring); the components use the tokens' custom
+properties for colours, fonts and motion, in light and dark.
+
+`base.css` rings whatever the keyboard has reached, in the app's own markup too.
+A component styles `:focus-visible` only where it differs:
+
+- In a menu or a list, which cuts off what is over its edge, the ring goes
+  inside: `outline-offset: calc(-1 * var(--ring-w))`. A line that scrolls
+  sideways gets room for it instead, 6 px all round.
+- In a row of flex items closer than 5 px the next one would lie over it:
+  `z-index: 1`.
+- A tile or a row that is one link has it around the whole, wider:
+  `outline: var(--ring-w-l) solid var(--ring)`.
+- A field shows the focus with its border in `--deep` instead.
+- A bar that floats over the page says how much of its foot it takes, so that
+  what gets the focus stays clear of it: `scroll-padding-bottom`.
+
+What is off or busy (`aria-disabled`, `aria-busy`) has a ring in the text's
+colour, which stands out even where the control fades to half its strength; on
+`--ink` it is `--inkfg`. No ring has what only a script focuses: a dialog with
+`aria-modal`, and whatever has `tabindex="-1"` without being a control, such as a
+heading or `<main>`. The ring's tokens: README of `@roedy/tokens` › Focus ring.
 
 ## Contents
 

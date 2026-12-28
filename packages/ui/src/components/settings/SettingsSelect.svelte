@@ -304,6 +304,7 @@
   .opt:hover,
   .opt:focus-visible {
     background: var(--hov);
+    outline-offset: calc(-1 * var(--ring-w));
   }
 
   .otext {
