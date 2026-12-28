@@ -6,6 +6,8 @@
   Enter or a click picks, Escape closes back to the button, Tab closes, and so
   does a click or the focus beside it – on another menu too, so only one is
   open. A dialog laid over the page leaves it open.
+  The value keeps to one line; on a phone with little room (`ui.isTight`) a long
+  one takes a second.
   Disabled (`disabled`) the button is flat, an outline without the selector
   icon, and `aria-disabled`: its value stays legible, since it still says what
   applies (the time zone while it is automatic); it keeps the focus but opens
@@ -16,6 +18,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { closeOnOutside } from '../../beside.ts';
+  import { ui } from '../../state/ui.svelte.ts';
   import Icon from '../Icon.svelte';
 
   interface Option {
@@ -127,6 +130,7 @@
     class="btn"
     class:open
     class:mob={isMobile}
+    class:tight={isMobile && ui.isTight}
     class:off={disabled}
     class:muted
     aria-haspopup="listbox"
@@ -202,6 +206,12 @@
     box-shadow: none;
   }
 
+  .btn.tight {
+    height: auto;
+    min-height: 44px;
+    padding-block: 5px;
+  }
+
   .btn.open {
     box-shadow:
       0 0 0 2px var(--acc),
@@ -235,6 +245,12 @@
     text-overflow: ellipsis;
   }
 
+  .tight .val {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
   .muted .val {
     color: var(--mfg);
   }
@@ -253,7 +269,7 @@
     z-index: 60;
     min-width: 100%;
     width: max-content;
-    max-width: min(360px, calc(100vw - 48px));
+    max-width: min(360px, calc(var(--window-w) - 48px));
     max-height: 330px;
     overflow-y: auto;
     scrollbar-width: none;

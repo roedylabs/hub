@@ -7,12 +7,14 @@
   attention) – and at the bottom the hub's version. What is set keeps to one
   line, which stays free while it is not known yet, so that the name does not
   move; what a page is for (`wrap`) and a warning take a second one when they
-  need it. A group may come without a label. The heading is for screen readers;
+  need it, and with little room (`ui.isTight`) so does what is set. A group may
+  come without a label. The heading is for screen readers;
   the bar above names the area ("Account", "Administration").
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
   import type { SettingsNavGroup } from '../../settings-frame.ts';
+  import { ui } from '../../state/ui.svelte.ts';
 
   interface Account {
     name: string;
@@ -61,7 +63,7 @@
             <span class="text">
               <span class="lbl">{row.label}</span>
               {#if row.sub}
-                <span class="sub" class:wrap={row.wrap || row.warn}>{row.sub}</span>
+                <span class="sub" class:wrap={row.wrap || row.warn || ui.isTight}>{row.sub}</span>
               {:else if row.sub === null}
                 <span class="sub" aria-hidden="true">&nbsp;</span>
               {/if}

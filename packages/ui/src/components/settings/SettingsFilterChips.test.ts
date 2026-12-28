@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import type { SettingsFilterChip } from '../../settings-frame.ts';
 import { violations } from '../../testing/axe.ts';
+import { zoomPage } from '../../testing/zoom.ts';
 import SettingsFilterChips from './SettingsFilterChips.svelte';
 
 type Cat = 'in' | 'sec' | 'prof';
@@ -178,9 +179,9 @@ describe('SettingsFilterChips one at a time', () => {
    * A line as the phone lays it out, 300 px wide: each chip 100 px wide, 6 px apart, after 3 px of padding ("All" at 3,
    * "Sign-ins" at 109, "Security" at 215, "Profile" at 321). A smooth scroll is under way until `rest`, told by its
    * `scroll` events alone: older browsers know no `scrollend`. Returns once the line has settled after it appeared;
-   * `calls` holds what it scrolled since.
+   * `calls` holds what it scrolled since. On a page with a `zoom` all of it is that much larger on the screen.
    */
-  async function line(value: Cat[] = [], isMobile = true) {
+  async function line(value: Cat[] = [], isMobile = true, zoom = 1) {
     vi.useFakeTimers();
     const view = single(value, isMobile);
     const group = view.getByRole('radiogroup');
@@ -190,10 +191,10 @@ describe('SettingsFilterChips one at a time', () => {
       else group.scrollLeft = to.left ?? 0;
     });
     group.scrollTo = scrollTo as typeof group.scrollTo;
-    vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 40));
+    vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300 * zoom, 40 * zoom));
     view.getAllByRole('radio').forEach((chip, i) => {
       vi.spyOn(chip, 'getBoundingClientRect').mockImplementation(
-        () => new DOMRect(3 + i * 106 - group.scrollLeft, 0, 100, 32),
+        () => new DOMRect((3 + i * 106 - group.scrollLeft) * zoom, 0, 100 * zoom, 32 * zoom),
       );
     });
     /** A frame of the line's scroll. */
@@ -253,6 +254,14 @@ describe('SettingsFilterChips one at a time', () => {
   it('shows the chip that is on when it appears', async () => {
     const view = await line(['prof']);
     expect(view.group.scrollLeft).toBe(124);
+  });
+
+  it('scrolls by the pixels of a zoomed page', async () => {
+    const unzoom = zoomPage(1.25);
+    const view = await line([], true, 1.25);
+    await view.pick(['prof']);
+    unzoom();
+    expect(view.calls()).toEqual([{ left: 124, behavior: 'smooth' }]);
   });
 
   it('scrolls back to the chip the page picks, and not where it is in view', async () => {

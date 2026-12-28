@@ -14,7 +14,7 @@
  * connected settings (`connectSettings`, `connectHub`); `ask()` itself always
  * asks – the app skips it while `confirmDelete` is off.
  */
-import { COLS2, MOBILE_BP, NARROW, SMALL_PHONE } from '@roedy/tokens';
+import { COLS2, MIN_PHONE, MOBILE_BP, NARROW, SMALL_PHONE, ZOOM } from '@roedy/tokens';
 import type { Snippet } from 'svelte';
 import { MediaQuery } from 'svelte/reactivity';
 import { innerHeight, innerWidth } from 'svelte/reactivity/window';
@@ -78,26 +78,44 @@ export interface PageDialog {
 }
 
 export class Ui {
-  /** Window width; without a window (tests without jsdom) like desktop. */
-  width = $derived(innerWidth.current ?? NARROW);
-  /** Window height; without a window 0. */
-  height = $derived(innerHeight.current ?? 0);
-  isMobile = $derived(this.width < MOBILE_BP);
+  /** The window's own width, at any font size; without a window (tests without jsdom) like desktop. */
+  #window = $derived(innerWidth.current ?? NARROW);
+  /** How much larger than drawn the page shows ("Font size"). */
+  #zoom = $derived(ZOOM[settings().fontSize()]);
+  /**
+   * The window's width in the page's own pixels, for what there is room for: fewer than the window's while a large font
+   * zooms the page. Which layout it is (`isMobile`, `isNarrow`, `isWide`) goes by the window itself, at every size.
+   */
+  width = $derived(Math.round(this.#window / this.#zoom));
+  /** The window's height in the same pixels; without a window 0. */
+  height = $derived(Math.round((innerHeight.current ?? 0) / this.#zoom));
+  isMobile = $derived(this.#window < MOBILE_BP);
   /**
    * The narrow desktop: a window from `MOBILE_BP` to under `NARROW` px (a tablet in portrait, a small window). The
    * settings' sidebar is the rail of its tiles there, a settings page one column (`SettingsSidebar`, `SettingsPage`).
    */
-  isNarrow = $derived(!this.isMobile && this.width < NARROW);
+  isNarrow = $derived(!this.isMobile && this.#window < NARROW);
   /**
    * A wide desktop: a window from `COLS2` px on. Only there a settings page lays its cards out in two columns; below
    * it one column, beside the full sidebar from `NARROW` on (`SettingsPage`).
    */
-  isWide = $derived(this.width >= COLS2);
+  isWide = $derived(this.#window >= COLS2);
   /**
-   * A small phone: a window under `SMALL_PHONE` px (most phones). What would be cut off or broken inside a word
-   * there goes into rows or closes up: a banner's buttons start under its symbol (`SettingsCard`).
+   * A small phone: room for less than `SMALL_PHONE` px (most phones, larger ones too with a large font). What would be
+   * cut off or broken inside a word there goes into rows or closes up: a banner's buttons start under its symbol
+   * (`SettingsCard`).
    */
   isSmallPhone = $derived(this.width < SMALL_PHONE);
+  /**
+   * Less room than the layout is drawn for at its narrowest, since the window chooses it and a large font zooms the
+   * page: a phone under `MIN_PHONE` px, the desktop's layouts under the width they start at. What keeps to one line
+   * elsewhere takes a second one there, and what stands side by side goes into rows, rather than being cut off. Only
+   * with a large font: without one a window shows what it always did, however small.
+   */
+  isTight = $derived(
+    this.#zoom > 1 &&
+      this.width < (this.isMobile ? MIN_PHONE : this.isNarrow ? MOBILE_BP : this.isWide ? COLS2 : NARROW),
+  );
   /** Dark mode of the operating system (`prefers-color-scheme`), for "System". */
   readonly systemDark = new MediaQuery('(prefers-color-scheme: dark)');
   /** Dark theme from the app's colour scheme (`connectSettings`) and the operating system. */

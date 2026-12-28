@@ -54,6 +54,24 @@ const invite = (extra: Partial<SettingsAction> = {}): SettingsAction => ({
 });
 
 describe('SettingsSelect', () => {
+  it('gives a long value a second line on a phone where a large font leaves less room than drawn', async () => {
+    const props = {
+      id: 'pick',
+      labelledby: 'pick-l',
+      options: [{ value: 'a', label: 'Automatic (24 hours · 17:08)' }],
+    };
+    const phone = render(SettingsSelect, { ...props, value: 'a', isMobile: true, onchange: vi.fn() });
+    const button = phone.getByRole('button');
+    setWidth(360);
+    await tick();
+    expect(button).not.toHaveClass('tight');
+    connectSettings({ fontSize: () => 'large' });
+    await tick();
+    expect(button).toHaveClass('tight');
+    await phone.rerender({ isMobile: false });
+    expect(button).not.toHaveClass('tight');
+  });
+
   it('goes from the list itself to the last option with ArrowUp and to the first with ArrowDown', async () => {
     const view = render(SettingsSelect, {
       id: 'pick',
@@ -396,6 +414,27 @@ describe('SettingsCode', () => {
     expect(field.value).toBe('12');
   });
 
+  it('gives the app’s last use a second line where a large font leaves less room than drawn', async () => {
+    const view = render(SettingsCode, {
+      id: 'code',
+      appLabel: 'Authenticator app',
+      codeLabel: 'Code',
+      apps: [{ id: 'a', name: 'Phone', sub: 'Last used yesterday' }],
+      appId: 'a',
+      onapp: vi.fn(),
+      value: '',
+      oninput: vi.fn(),
+      isMobile: false,
+    });
+    const field = view.getByText('Last used yesterday').closest('.field');
+    setWidth(1440);
+    await tick();
+    expect(field).not.toHaveClass('tight');
+    connectSettings({ fontSize: () => 'large' });
+    await tick();
+    expect(field).toHaveClass('tight');
+  });
+
   it('shows just the code without apps: the code of an app being added', () => {
     const view = render(SettingsCode, {
       id: 'code',
@@ -671,6 +710,18 @@ describe('SettingsIndex', () => {
     // The mark is for the eye: the words say it.
     expect(links[1]).toHaveAccessibleName('Security Only 2 recovery codes left');
     expect(links[1]!.querySelector('.mark')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('gives a value a second line too where a large font leaves less room than drawn', async () => {
+    const rows = [navRow('profile', 'Profile', { sub: 'Ada Example · ada@example.com' })];
+    const view = render(SettingsIndex, { label: 'Account', groups: [{ rows }] });
+    setWidth(390);
+    await tick();
+    expect(view.getByText('Ada Example · ada@example.com')).not.toHaveClass('wrap');
+    connectSettings({ fontSize: () => 'large' });
+    setWidth(391);
+    await tick();
+    expect(view.getByText('Ada Example · ada@example.com')).toHaveClass('wrap');
   });
 
   it('keeps the line of a value free until it is known, and leaves it out when there is none', () => {

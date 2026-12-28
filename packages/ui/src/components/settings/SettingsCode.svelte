@@ -10,9 +10,12 @@
   and a blinking caret, an error colours every box. A wrong code names the app.
   Without apps only the code: the code of an app being added, or when the
   apps could not be loaded (the server then checks it against every app).
+  An app's name and what it says about its last use keep to one line each; with
+  little room (`ui.isTight`) the latter takes a second one.
 -->
 <script lang="ts">
   import { closeOnOutside } from '../../beside.ts';
+  import { ui } from '../../state/ui.svelte.ts';
   import Icon from '../Icon.svelte';
   import type { SettingsCodeApp as CodeApp } from '../../settings-frame.ts';
 
@@ -119,7 +122,7 @@
 
 <!-- Without apps just the code. -->
 {#if apps.length}
-  <div class="field" class:mob={isMobile}>
+  <div class="field" class:mob={isMobile} class:tight={ui.isTight}>
     <div class="top"><span class="lbl" id="{id}-app-l">{appLabel}</span></div>
     {#if many}
       <div class="pick" {@attach closeOnOutside(() => (open = false))}>
@@ -330,6 +333,16 @@
     text-overflow: ellipsis;
   }
 
+  .tight .app {
+    height: auto;
+    min-height: 54px;
+    padding-block: 5px;
+  }
+
+  .tight :is(.aname, .asub) {
+    white-space: normal;
+  }
+
   .chev {
     display: inline-flex;
     flex-shrink: 0;
@@ -344,7 +357,7 @@
     z-index: 60;
     min-width: 100%;
     width: max-content;
-    max-width: min(340px, calc(100vw - 48px));
+    max-width: min(340px, calc(var(--window-w) - 48px));
     max-height: 300px;
     overflow-y: auto;
     scrollbar-width: none;

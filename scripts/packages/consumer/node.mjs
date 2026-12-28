@@ -1,10 +1,11 @@
-// The plain modules in Node without a bundler: ES modules with their exports – the tokens, and the gestures of
-// `@roedy/ui/swipe` that a page without Svelte (an app's frame) imports.
+// The plain modules in Node without a bundler: ES modules with their exports – the tokens, and what a page without
+// Svelte (an app's frame) imports: the gestures of `@roedy/ui/swipe` and the pixels of a zoomed page, `@roedy/ui/zoom`.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { DEFAULT_ACCENT, MODES, renderTokensCss } from '@roedy/tokens';
 import { SHEET_CLOSE_MS, sheetCloses } from '@roedy/ui/swipe';
+import { rectOf, zoomOf } from '@roedy/ui/zoom';
 
 assert.equal(typeof DEFAULT_ACCENT, 'string');
 assert.ok('dark' in MODES && 'light' in MODES);
@@ -18,3 +19,9 @@ assert.equal(sheetCloses(130, 400, 0), true);
 assert.equal(sheetCloses(100, 400, 0), false);
 assert.equal(typeof SHEET_CLOSE_MS, 'number');
 console.log('@roedy/ui/swipe loads in Node');
+
+// What stands 110 px down the window of a page at 110 % is 100 of its own pixels down.
+const zoomed = { currentCSSZoom: 1.1, getBoundingClientRect: () => ({ top: 110 }) };
+assert.equal(zoomOf(zoomed), 1.1);
+assert.equal(Math.round(rectOf(zoomed).top), 100);
+console.log('@roedy/ui/zoom loads in Node');

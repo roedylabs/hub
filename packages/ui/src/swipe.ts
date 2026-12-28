@@ -15,6 +15,7 @@
  */
 import { EASINGS } from '@roedy/tokens';
 import type { Attachment } from 'svelte/attachments';
+import { zoomOf } from './zoom.ts';
 
 // --- Gesture maths (without DOM) ---
 
@@ -83,10 +84,13 @@ export interface Steps {
   /** After 8 px: does the movement belong to this gesture? Otherwise tracking ends (scrolling stays with the browser). */
   decide: (dx: number, dy: number) => boolean;
   start: () => void;
-  /** Movement since the point of decision, with the pointer event (at the decision the one that decided). */
+  /**
+   * Movement since the point of decision, in the pixels of the element the pointer went down on, so that what it moves
+   * stays under it (the page may be zoomed); with the pointer event (at the decision the one that decided).
+   */
   move: (dx: number, dy: number, e: PointerEvent) => void;
   /**
-   * Released with the velocity in px/ms; `cancelled` if the browser cancelled
+   * Released with the velocity in these px/ms; `cancelled` if the browser cancelled
    * the gesture (`pointercancel`, e.g. a system gesture): then back without an
    * action.
    */
@@ -152,6 +156,7 @@ export function follow(down: PointerEvent, steps: Steps): () => void {
   let x0 = down.clientX;
   let y0 = down.clientY;
   let decided = false;
+  const zoom = down.target instanceof Element ? zoomOf(down.target) : 1;
   const points: TrackPoint[] = [[down.clientX, down.clientY, down.timeStamp]];
   const root = document.documentElement.style;
 
@@ -172,7 +177,7 @@ export function follow(down: PointerEvent, steps: Steps): () => void {
     const dx = e.clientX - x0;
     const dy = e.clientY - y0;
     if (decided) {
-      steps.move(dx, dy, e);
+      steps.move(dx / zoom, dy / zoom, e);
       return;
     }
     if (Math.hypot(dx, dy) < SLOP) return;
@@ -201,7 +206,7 @@ export function follow(down: PointerEvent, steps: Steps): () => void {
     swallowClick();
     const cancelled = e.type !== 'pointerup';
     const [vx, vy] = cancelled ? [0, 0] : velocity(points, e.timeStamp);
-    steps.end(vx, vy, cancelled);
+    steps.end(vx / zoom, vy / zoom, cancelled);
   };
   const drop = (gone: Steps) => {
     if (done) return;

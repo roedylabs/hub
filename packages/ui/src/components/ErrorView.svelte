@@ -421,10 +421,10 @@
      In a flex column – the hub's layout, with the notice bar above it – only what the bar leaves of the window */
   .page {
     position: relative;
-    height: calc(100dvh - var(--sat, 0px) - var(--sab, 0px));
+    height: calc(var(--window-h) - var(--sat, 0px) - var(--sab, 0px));
     flex: 1 1 0;
     min-height: 0;
-    min-width: 320px;
+    min-width: calc(320px / var(--zoom));
     display: flex;
     flex-direction: column;
     overflow-x: hidden;

@@ -2,6 +2,7 @@
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '../state/ui.svelte.ts';
+import { zoomPage } from '../testing/zoom.ts';
 import {
   TIP_DELAY,
   TIP_FADE,
@@ -91,6 +92,16 @@ describe('use:tooltip', () => {
     expect(ui.tip).toMatchObject({ phase: 'hide' });
     vi.advanceTimersByTime(TIP_FADE);
     expect(ui.tip).toBeNull();
+  });
+
+  it('takes the place of the element in the pixels of a zoomed page', async () => {
+    const unzoom = zoomPage(1.1);
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(110, 220, 55, 44));
+    await fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    vi.advanceTimersByTime(TIP_DELAY);
+    unzoom();
+    const { x, y, w, h } = ui.tip?.anchor ?? { x: 0, y: 0, w: 0, h: 0 };
+    expect([x, y, w, h].map((n) => Math.round(n * 1000) / 1000)).toEqual([100, 200, 50, 40]);
   });
 
   it('hides on blur only after the event (teardown of a block)', async () => {

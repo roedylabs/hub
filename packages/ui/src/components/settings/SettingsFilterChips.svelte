@@ -23,6 +23,7 @@
   import { formatNumber } from '../../date.ts';
   import type { SettingsFilterChip } from '../../settings-frame.ts';
   import { ui } from '../../state/ui.svelte.ts';
+  import { rectOf } from '../../zoom.ts';
 
   interface Props {
     /** ID of the element that names the group (the row's label, `st-l-<id>`). */
@@ -78,10 +79,10 @@
   function reveal() {
     const chip = strip?.querySelector<HTMLElement>('[aria-checked="true"]');
     if (!strip || !chip) return;
-    const box = strip.getBoundingClientRect();
+    const box = rectOf(strip);
     // Not laid out (hidden, or a document without layout such as jsdom): nothing to scroll.
     if (!box.width) return;
-    const at = chip.getBoundingClientRect();
+    const at = rectOf(chip);
     // The chip lies in the line from the position where its end shows to the one where its start does.
     const least = strip.scrollLeft + at.right - box.right + END;
     const most = strip.scrollLeft + at.left - box.left - END;

@@ -5,7 +5,9 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/Tooltip.svelte`).
 -->
 <script lang="ts">
-  import { placeTip, TIP_ID, tipValues, type TipState } from '../actions/tooltip.ts';
+  import { hideTooltip, placeTip, TIP_ID, tipValues, type TipState } from '../actions/tooltip.ts';
+  import { settings } from '../settings.svelte.ts';
+  import { zoomOf } from '../zoom.ts';
 
   interface Props {
     tip: TipState;
@@ -21,8 +23,15 @@
   $effect(() => {
     if (tip.phase !== 'measure' || !box) return;
     const size = { w: box.offsetWidth, h: box.offsetHeight };
-    const view = { w: window.innerWidth, h: window.innerHeight };
+    const zoom = zoomOf(box);
+    const view = { w: window.innerWidth / zoom, h: window.innerHeight / zoom };
     onplace({ ...tip, ...placeTip(tip.anchor, size, view, tip.side), ...size, phase: 'show' });
+  });
+
+  // Another font size, chosen here or in another tab, lays the page out anew under it: it goes, as on scrolling.
+  const fontSize = settings().fontSize();
+  $effect(() => {
+    if (settings().fontSize() !== fontSize) hideTooltip();
   });
 </script>
 
