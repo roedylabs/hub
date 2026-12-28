@@ -195,9 +195,13 @@ export const MODE_PREV = {
   system: { icon: 'ti-device-desktop', bg: half('bg'), card: half('card'), line: half('line'), line2: half('line2') },
 } as const;
 
-/** Font sizes, set as the `font-size` of `<html>`. */
-export const FONT_PX = { small: '14px', medium: '16px', large: '18px' } as const;
-export type FontSizeName = keyof typeof FONT_PX;
+/**
+ * "Font size" of the shared settings, as `--zoom`: how much larger or smaller than drawn a page shows as a whole –
+ * text, icons and spacing alike. `tokens.css` sets it as the `zoom` of `<body>`, so that whatever measures `<html>`
+ * still gets the window's own pixels.
+ */
+export const ZOOM = { small: 0.92, medium: 1, large: 1.1 } as const;
+export type FontSizeName = keyof typeof ZOOM;
 export const DEFAULT_FONT_SIZE: FontSizeName = 'medium';
 
 /** List row height in px per density, as `--rowh`. */
@@ -209,8 +213,10 @@ export const DEFAULT_DENSITY: DensityName = 'normal';
  * Widths of the window in px where the layout changes: below `SMALL_PHONE` the small phone (what would be cut off
  * or broken inside a word goes into rows or closes up), below `MOBILE_BP` the mobile variant, below `NARROW` the
  * narrow desktop (the settings' sidebar a rail), and from `COLS2` on a settings page's cards in two columns – below
- * it in one.
+ * it in one. The layout goes by the window at every `ZOOM`; for `SMALL_PHONE` the room there is counts, the window's
+ * width divided by it. `MIN_PHONE` is the narrowest phone the pages are drawn for.
  */
+export const MIN_PHONE = 360;
 export const SMALL_PHONE = 427;
 export const MOBILE_BP = 640;
 export const NARROW = 1000;
@@ -234,6 +240,15 @@ export const SIZES = {
   '--shell-gap': '16px',
   '--panel-max': '1520px',
   '--panel-col': '780px',
+} as const satisfies CssVars;
+
+/**
+ * The window's size in the pixels of the zoomed page. `100vw`, `100dvh` and `env(safe-area-inset-…)` are the window's
+ * and grow with the page like every length on it: a page `100dvh` high would be taller than the window at 1.1.
+ */
+export const WINDOW = {
+  '--window-w': 'calc(100vw / var(--zoom))',
+  '--window-h': 'calc(100dvh / var(--zoom))',
 } as const satisfies CssVars;
 
 /**
