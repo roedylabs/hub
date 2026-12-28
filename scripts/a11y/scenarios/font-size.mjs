@@ -108,6 +108,11 @@ const below = (anchor, layer, gap) => async (page, zoom) => {
   const left = Math.min(middle - box.width / 2, page.viewportSize().width - 8 * zoom - box.width);
   return beside('the layer', [box.left - left, box.top - from.bottom - gap * zoom]);
 };
+/** The text finds room on one line. */
+const oneLine = (text) => async (page, zoom) => {
+  const { height } = await rect(text(page));
+  return height > 30 * zoom ? ['the text takes a second line'] : [];
+};
 
 export default (helpers) => {
   const { button, SESSION } = helpers;
@@ -141,7 +146,8 @@ export default (helpers) => {
 
   /**
    * The states, each from a scenario of another module in the language of the messages `m`: its `prepare` replaced
-   * where it speaks English only, `place` for where its layer belongs, `long` for the texts of any length on it.
+   * where it speaks English only, `place` for where its layer or a text belongs, `long` for the texts of any length on
+   * it.
    */
   const states = (m, suffix) => {
     const devices = (page) => page.getByText(m.sec_dev, { exact: true }).first().waitFor();
@@ -243,7 +249,7 @@ export default (helpers) => {
       },
       // On the phone a message takes more than one line with a large font alone.
       message: { base: failed(pick(`header start account menu${suffix}`)), long: suffix ? '.desc' : '.desc, .toast' },
-      'sign-in': { base: pick(`login password${suffix || ' (laptop)'}`) },
+      'sign-in': { base: pick(`login password${suffix || ' (laptop)'}`), place: oneLine(at('.pk.link .ell')) },
       'sign-in by passkey': {
         base: pick('login passkey waiting'),
         prepare: async (page) => {

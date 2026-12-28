@@ -205,7 +205,11 @@
     text-overflow: ellipsis;
   }
 
-  /* With little room by a large font it takes two lines */
+  /* With little room by a large font the text takes the room beside it first, then a second line */
+  .tight .btn {
+    padding-inline: 6px;
+  }
+
   .tight .ell {
     white-space: normal;
     text-wrap: balance;
