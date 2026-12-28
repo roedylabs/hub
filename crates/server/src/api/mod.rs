@@ -1,6 +1,7 @@
 //! HTTP handlers: operational endpoints (`/healthz`, `/readyz`) and the API
-//! under `/api/v1` with JSON errors, CSRF protection, sessions and
-//! `Cache-Control: no-store`.
+//! under `/api/v1` with JSON errors, CSRF protection, sessions,
+//! `Cache-Control: no-store` and `Cross-Origin-Resource-Policy:
+//! same-origin`.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/mod.rs`): the same
 //! middleware order and CSRF rules; maintenance mode refuses requests
@@ -43,7 +44,7 @@ pub mod users;
 use axum::{
     Router,
     extract::{FromRequest, MatchedPath, OptionalFromRequest, Request},
-    http::{HeaderMap, HeaderValue, Method, header},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, header},
     middleware::{self, Next},
     response::{IntoResponse as _, Response},
 };
@@ -108,7 +109,8 @@ pub fn with_middleware(routes: Router<AppState>, state: AppState) -> Router<AppS
         .fallback(not_found)
         // Order from inside to outside: maintenance mode (needs the
         // session), session, CSRF (before any database query), then
-        // `no-store` for every response, errors included.
+        // `no-store` and the resource policy for every response, errors
+        // included.
         .layer(middleware::from_fn_with_state(
             state.clone(),
             crate::maintenance::guard,
@@ -118,6 +120,14 @@ pub fn with_middleware(routes: Router<AppState>, state: AppState) -> Router<AppS
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
+        ))
+        // The browser gives a page of another origin nothing of the API,
+        // not even from its cache. The errors carry it as well: were only
+        // a photo refused and the 401 let through, such a page would see
+        // whether somebody is signed in.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("cross-origin-resource-policy"),
+            HeaderValue::from_static("same-origin"),
         ))
 }
 

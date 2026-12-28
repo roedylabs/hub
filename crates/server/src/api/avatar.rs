@@ -222,6 +222,9 @@ async fn photo(
                 header::CACHE_CONTROL,
                 "private, max-age=31536000, immutable".to_owned(),
             ),
+            // What `super::require_csrf_header` decides by. Otherwise the
+            // browser would answer from its cache what the API refuses.
+            (header::VARY, "sec-fetch-dest, sec-fetch-site".to_owned()),
         ],
         data,
     )

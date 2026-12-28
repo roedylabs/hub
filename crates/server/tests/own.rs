@@ -286,7 +286,9 @@ async fn the_avatar_has_a_photo_and_a_colour() {
 
 /// `GET path` for a part of a page: what the browser loads it as (`dest`)
 /// and how the page's origin relates to the hub's (`site`), as it says in
-/// its Fetch Metadata.
+/// its Fetch Metadata. Whatever the answer, the browser must refuse it to a
+/// page of another origin: from what it lets through, that page would see
+/// whether somebody is signed in.
 async fn embed(env: &Env, user: Option<&str>, path: &str, dest: &str, site: &str) -> Reply {
     let cookies: Vec<(&str, &str)> = user
         .map(|user| (session::COOKIE, user))
@@ -297,8 +299,16 @@ async fn embed(env: &Env, user: Option<&str>, path: &str, dest: &str, site: &str
         ("sec-fetch-mode", "no-cors"),
         ("sec-fetch-site", site),
     ];
-    env.send(CLIENT, Method::GET, path, None, &cookies, &headers)
-        .await
+    let reply = env
+        .send(CLIENT, Method::GET, path, None, &cookies, &headers)
+        .await;
+    assert_eq!(
+        reply.header("cross-origin-resource-policy"),
+        Some("same-origin"),
+        "{path} as {dest}, {site}: {}",
+        reply.status
+    );
+    reply
 }
 
 #[tokio::test]
@@ -330,6 +340,8 @@ async fn pages_show_the_photo_as_an_image_and_embed_nothing_else() {
         shown.header("cache-control"),
         Some("private, max-age=31536000, immutable")
     );
+    // The copy in the browser's cache is for the same requests only.
+    assert_eq!(shown.header("vary"), Some("sec-fetch-dest, sec-fetch-site"));
     // Nobody else, and the browser does not keep the refusal.
     let guest = embed(&env, None, path, "image", "same-origin").await;
     assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
