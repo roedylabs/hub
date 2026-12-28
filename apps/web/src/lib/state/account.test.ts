@@ -47,9 +47,10 @@ const SESSION: SessionInfo = {
 
 const ALEX = SESSION.user.id;
 const ROBIN = '02K';
+const CASEY = '03L';
 
 /**
- * The hub with two accounts and their settings; Alex is signed in, in every tab, as one browser has one session. `asked`
+ * The hub with three accounts and their settings; Alex is signed in, in every tab, as one browser has one session. `asked`
  * lists the requests, each with its tab, and `named` whose each change is said to be.
  */
 function hub(robins: Partial<Settings> = {}, version = 1) {
@@ -62,6 +63,7 @@ function hub(robins: Partial<Settings> = {}, version = 1) {
   });
   const alex = of(SESSION.user, 1, {});
   const robin = of({ ...SESSION.user, id: ROBIN, email: 'robin@example.com', name: 'Robin Example' }, version, robins);
+  const casey = of({ ...SESSION.user, id: CASEY, email: 'casey@example.com', name: 'Casey Example' }, 1, {});
   let now: typeof alex | undefined = alex;
   let sessions = 1;
   /** What happens once the hub has decided on a request (`GET settings`), before the answer arrives: once each. */
@@ -134,6 +136,7 @@ function hub(robins: Partial<Settings> = {}, version = 1) {
     after,
     alex,
     robin,
+    casey,
     settings: () => alex.settings,
     /** In another tab of the browser, which tells this one nothing of it (`tell`). */
     signIn: (account: typeof alex) => {
@@ -519,6 +522,26 @@ describe('someone else who has signed in in another tab', () => {
     expect(mock.asked).toEqual(['A PUT settings', ...heard('A')]);
   });
 
+  it('and is gone again, but the settings cannot be read, leaves those to be read when the connection is back', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.asked.length = 0;
+    mock.signIn(mock.robin);
+    mock.after['PUT settings'] = () => {
+      mock.signIn(mock.alex);
+      mock.alex.settings = { ...RESET0, density: 'compact' };
+      mock.after['GET session'] = () => a.network.simulate(true);
+    };
+    expect(await a.run(() => a.prefs.save({ mode: 'dark' }))).toBe(false);
+    await rest();
+    const first = ['A PUT settings', 'A GET session'];
+    expect([mock.asked, a.session.user?.id, a.prefs.values]).toEqual([first, ALEX, RESET0]);
+    a.run(() => a.network.simulate(false));
+    await rest();
+    expect([a.session.user?.id, a.prefs.values]).toEqual([ALEX, { ...RESET0, density: 'compact' }]);
+    expect(mock.asked).toEqual([...first, ...heard('A')]);
+  });
+
   it('is not asked for without end: not without a connection, and not when the hub’s answers never fit', async () => {
     const mock = hub(robins);
     const a = await openTab('A');
@@ -587,5 +610,22 @@ describe('someone else who has signed in in another tab', () => {
     a.run(() => a.profile.follow(a.session.user?.id));
     await rest();
     expect([a.profile.me?.display_name, a.profile.nameDraft]).toEqual(['Robin Example', null]);
+  });
+
+  it('is found also when the page is behind this tab, which knows only of someone in between', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    await a.run(() => a.profile.load());
+    mock.signIn(mock.casey);
+    tell(CASEY);
+    await rest();
+    // It is the component that has the page follow, so here it is still the one before.
+    expect([a.session.user?.id, a.profile.me?.id]).toEqual([CASEY, ALEX]);
+    mock.signIn(mock.robin);
+    await a.run(() => a.profile.setColor('sky'));
+    await rest();
+    isRobins(a, mock);
+    expect(a.profile.me?.id).toBe(ROBIN);
+    expect([mock.alex, mock.casey, mock.robin].map(({ user }) => user.avatar.color)).toEqual([null, null, null]);
   });
 });

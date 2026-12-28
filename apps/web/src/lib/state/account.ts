@@ -48,7 +48,7 @@ export async function resync(): Promise<void> {
       const before = session.user.id;
       await session.refreshUser();
       if (session.user?.id !== before) return;
-      await prefs.follow();
+      if (!(await prefs.follow())) behind = true;
     }
   } catch {
     behind = true;

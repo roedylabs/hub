@@ -1608,9 +1608,10 @@ describe('settings that another tab saved', () => {
   it('leave everything as it is when they do not load, and are read the next time', async () => {
     mockApi({ 'GET settings': [{ body: stored(large) }, fails, { body: stored({ ...large, ...dark }, 2) }] });
     await prefs.load();
-    await prefs.follow();
+    // Everyone who waits for them hears of it.
+    expect(await Promise.all([prefs.follow(), prefs.follow()])).toEqual([false, false]);
     expect([prefs.remote, prefs.values.font_size, prefs.error, ui.toast]).toEqual([true, 'large', null, null]);
-    await prefs.follow();
+    expect(await prefs.follow()).toBe(true);
     expect(prefs.values).toMatchObject({ ...large, ...dark });
   });
 });

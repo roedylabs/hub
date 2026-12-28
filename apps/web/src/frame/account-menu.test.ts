@@ -710,17 +710,58 @@ describe('<roedy-account-menu>', () => {
         expect(marked(element)).toEqual(['Light', GERMAN]);
       });
 
-      it('does not hold up the sign-out', async () => {
+      it('does not hold up the sign-out, however long it takes to hear who is, and nothing follows that', async () => {
         const hub = mockHub();
         const element = await mount();
-        const late = Promise.withResolvers<Answer>();
-        hub.next[put] = [late.promise];
+        const [first, second, asking] = Array.from({ length: 3 }, () => Promise.withResolvers<Answer>());
+        hub.next[put] = [first!.promise, second!.promise];
         radio(element, 'Dark').click();
         await settle();
+        radio(element, GERMAN).click();
+        first!.resolve({ status: 200, body: { id: '01J', version: 8, settings: {} } });
+        await settle();
+        // One is stored, one on its way, and one waits.
+        radio(element, 'Light').click();
+        hub.next[read] = [asking!.promise];
         const out = element.signOut();
-        late.resolve(MISMATCH);
-        await expect(out).resolves.toBe(true);
+        await settle();
+        expect(hub.asked(`POST ${LOGOUT_URL}`)).toEqual([]);
+        second!.resolve(MISMATCH);
+        await settle();
         expect(hub.asked().slice(-2)).toEqual([read, `POST ${LOGOUT_URL}`]);
+        await expect(out).resolves.toBe(true);
+
+        const { length } = hub.calls;
+        asking!.resolve({
+          status: 200,
+          body: { user: { id: '02K', name: 'Robin Example' }, prefs: hub.prefs(), hub: {} },
+        });
+        await settle();
+        expect(hub.calls).toHaveLength(length);
+        expect(Channel.posted).toEqual([[HUB_CHANNEL, null]]);
+        expect(said(element)).toBe('');
+      });
+
+      it('leaves everything as it is when the sign-out behind it fails', async () => {
+        const hub = mockHub();
+        const element = await mount();
+        const asking = Promise.withResolvers<Answer>();
+        hub.next[put] = [MISMATCH];
+        hub.next[read] = [asking.promise];
+        hub.next[`POST ${LOGOUT_URL}`] = [{ status: 500 }];
+        radio(element, 'Dark').click();
+        await expect(element.signOut()).resolves.toBe(false);
+        expect(said(element)).toBe(t.notSignedOut);
+        // Chosen while nobody can say yet for whom: it waits for that, and both stay marked.
+        radio(element, GERMAN).click();
+        await settle();
+        expect(hub.asked(put)).toHaveLength(1);
+        expect(marked(element)).toEqual(['Dark', GERMAN]);
+        asking.resolve({ status: 200, body: { user: hub.user, prefs: hub.prefs(), hub: {} } });
+        await settle();
+        expect(hub.settings).toMatchObject({ mode: 'light', lang: 'de' });
+        expect(marked(element)).toEqual(['Light', GERMAN]);
+        expect(said(element)).toBe(t.notSaved);
       });
     });
 
@@ -1107,17 +1148,21 @@ describe('<roedy-account-menu>', () => {
       expect(left).toHaveBeenCalledWith('/login');
     });
 
-    it('lets a choice arrive first', async () => {
+    it('lets a choice arrive first, and the one that waits behind it', async () => {
       const hub = mockHub();
       const element = await mount();
       element.show();
-      const slow = Promise.withResolvers<Answer>();
-      hub.next[`PUT ${SETTINGS_URL}`] = [slow.promise];
+      const slow = Array.from({ length: 2 }, () => Promise.withResolvers<Answer>());
+      hub.next[`PUT ${SETTINGS_URL}`] = slow.map(({ promise }) => promise);
       radio(element, 'Dark').click();
-      control(element, 'Sign out')!.click();
       await settle();
-      expect(hub.asked(`POST ${LOGOUT_URL}`)).toEqual([]);
-      slow.resolve({ status: 200, body: { version: 8, settings: {} } });
+      radio(element, GERMAN).click();
+      control(element, 'Sign out')!.click();
+      for (const [at, { resolve }] of slow.entries()) {
+        await settle();
+        expect([hub.asked(`PUT ${SETTINGS_URL}`).length, hub.asked(`POST ${LOGOUT_URL}`).length]).toEqual([at + 1, 0]);
+        resolve({ status: 200, body: { version: 8 + at, settings: {} } });
+      }
       await settle();
       expect(hub.asked(`POST ${LOGOUT_URL}`)).toHaveLength(1);
       expect(left).toHaveBeenCalledWith('/login');

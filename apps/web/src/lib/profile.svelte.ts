@@ -793,13 +793,13 @@ export class ProfilePage {
 
   /**
    * The server refused a change of account `id` since someone else is signed in by now (409 `account_mismatch`). Nothing
-   * is said of it, but a tab that still shows `id` has not heard of the other one's sign-in, and reads who it is. If the
-   * tab knows and only the page has the profile of the one before, as when it loaded meanwhile, the page follows.
+   * is said of it, but the tab reads who that is: it may not have heard of that sign-in. If it knows of someone else
+   * already and only the page has the profile of the one before, as when it loaded meanwhile, the page follows.
    */
   #mismatch(id: string, error: unknown): boolean {
     if (!isApiError(error, 409, 'account_mismatch')) return false;
-    if (session.user?.id === id) void resync();
-    else this.follow(session.user?.id);
+    void resync();
+    if (session.user?.id !== id) this.follow(session.user?.id);
     return true;
   }
 

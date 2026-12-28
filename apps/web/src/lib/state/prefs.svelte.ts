@@ -322,8 +322,8 @@ export class Prefs {
    * meanwhile (`followZone`).
    */
   #reports = false;
-  /** The `follow()` that waits for its turn: it reads for those that come meanwhile too. */
-  #following: symbol | null = null;
+  /** The `follow()` that waits for its turn: it reads for those that come meanwhile too, and tells them all (`read`). */
+  #following: { read?: Promise<boolean> } | null = null;
   #saved: (() => void) | null = null;
   /** The account the page shows, once there is one, and what to do when these settings are not its (`onMismatch`). */
   #shown: () => string | undefined = () => undefined;
@@ -464,19 +464,26 @@ export class Prefs {
    *
    * What runs comes first. The answer to a save counts over this one's, although it may be from before the other tab's
    * change; a load may be from before it too, and has reports of its own to make. Called again before its turn, one read
-   * is enough for all. If the settings do not load, nothing says so and what is there stays.
+   * is enough for all. If the settings do not load, nothing says so and what is there stays; the answer is `false` then.
    */
-  async follow(): Promise<void> {
-    if (this.#following) return;
+  follow(): Promise<boolean> {
+    const turn = (this.#following ??= {});
+    return (turn.read ??= this.#follow(turn));
+  }
+
+  async #follow(turn: object): Promise<boolean> {
     // Its turn stays when the load it waits for brings another account, but not after a sign-out.
-    const turn = (this.#following = Symbol());
     do {
       if (this.loading) await new Promise<void>((go) => this.#waiting.push(go));
       await this.settled();
     } while (turn === this.#following && (this.loading || this.#inflight));
-    if (turn !== this.#following) return;
+    if (turn !== this.#following) return true;
     this.#following = null;
-    if (this.remote) await this.#start(this.#reports).catch(() => {});
+    if (!this.remote) return true;
+    return this.#start(this.#reports).then(
+      () => true,
+      () => false,
+    );
   }
 
   /** Callback after every change the server stored, not after a load: the time to tell the other tabs (`follow`). */

@@ -425,7 +425,8 @@ describe('display name', () => {
     await p.saveName();
     await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
     expect([p.nameDraft, ui.toast]).toEqual([null, null]);
-    expect(calls.map((c) => c.path)).not.toContain('session');
+    // It may be yet another one by now, so that is read all the same.
+    expect(calls.filter((c) => c.path === 'session')).toHaveLength(1);
   });
 });
 
