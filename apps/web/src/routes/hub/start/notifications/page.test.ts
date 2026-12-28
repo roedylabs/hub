@@ -1,3 +1,4 @@
+import { network } from '@roedy/ui';
 import { fireEvent, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -406,6 +407,40 @@ describe('notifications', () => {
     await fireEvent.click(again);
     expect(await view.findByRole('link', { name: /^Unread: Team meeting/ })).toBeInTheDocument();
     expect(view.queryByRole('alert')).toBeNull();
+  });
+
+  test('counts the list’s answer as one of the hub, also while that is still being asked', async () => {
+    const asked = vi.fn(() => new Promise<never>(() => {}));
+    const view = show({
+      [INBOX]: [() => Promise.reject(new TypeError('offline')), { body: inboxBody(mixed()) }],
+      [ASKED]: [asked],
+    });
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    // Whatever else fails meanwhile shares the question.
+    const there = network.failed('/api/v1/settings');
+    count(3);
+    expect(await view.findByRole('radio', { name: 'All 4' })).toBeInTheDocument();
+    expect(await there).toBe(true);
+    expect(network.offline).toBe(false);
+  });
+
+  test('tells the other pages that the connection is back when the list comes by itself', async () => {
+    const lost = () => Promise.reject(new TypeError('offline'));
+    const view = show({ [INBOX]: [lost, lost, { body: inboxBody(mixed()) }] });
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    const back = vi.fn();
+    onTestFinished(network.onReturn(back));
+    const { failure } = inbox;
+    count(3);
+    // Without an answer again.
+    await vi.waitFor(() => expect(inbox.failure).not.toBe(failure));
+    await tick();
+    expect(back).not.toHaveBeenCalled();
+    count(4);
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(view.getByRole('radio', { name: 'All 4' })).toBeInTheDocument();
+    expect(back).toHaveBeenCalledOnce();
+    expect(network.offline).toBe(false);
   });
 
   test('tries at once when the browser is back online, also while an attempt still hangs', async () => {

@@ -141,12 +141,14 @@ export class Network {
   }
 
   /**
-   * Outcome of a request (`appFetch`); if it changes the connection, it goes
-   * into the log. The first response after an offline only according to the
-   * browser (network without default route at start) is not a return for the
-   * log.
+   * Outcome of a request (`appFetch`, or one sent without it); if it changes
+   * the connection, it goes into the log. The first response after an offline
+   * only according to the browser (network without default route at start) is
+   * not a return for the log. An answer of the hub also ends the question
+   * whether it is there (`failed`).
    */
   record(origin: string, answered: boolean): void {
+    if (answered && origin === originOf('/')) this.#settle?.(true);
     if (this.reached.get(origin) === answered) return;
     const was = this.offline;
     const known = this.reached.size > 0;
@@ -191,11 +193,9 @@ export class Network {
     const over = (answered: boolean) => {
       // If the request ends after a browser event, it says nothing about the new network.
       if (this.epoch !== epoch) return;
-      if (hub) {
-        this.#open--;
-        if (answered || !this.#open) this.#settle?.(answered);
-      }
+      if (hub) this.#open--;
       if (answered) this.record(origin, true);
+      else if (hub && !this.#open) this.#settle?.(false);
     };
     void run.then(
       () => over(true),
