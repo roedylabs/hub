@@ -304,8 +304,11 @@ export class OverlayScrollbar {
     if (this.el.parentNode !== c.parentNode) c.after(this.el);
     this.profile = this.#env.profile();
     const cfg = this.#cfg;
-    const W = c.offsetWidth;
-    const H = c.offsetHeight;
+    // Whole numbers, while the edges of a zoomed page lie between them: 1 px less, or the bar reaches past the end of the
+    // area, and a page that fills the window scrolls.
+    const less = zoomOf(c) === 1 ? 0 : 1;
+    const W = c.offsetWidth - less;
+    const H = c.offsetHeight - less;
     const [r1, r2] = radii(c);
     const yS = Math.round(Math.max(10, r1 * 0.85));
     const yE = H - Math.round(Math.max(10, r2 * 0.85));

@@ -96,6 +96,16 @@ describe('OverlayScrollbar', () => {
     expect(bar.el.isConnected).toBe(false);
   });
 
+  it('does not reach past the area on a zoomed page, whose edges lie between whole numbers', () => {
+    // From 29.6 to 329.2 px, say, which the browser gives as 300 px from 30 px on.
+    unzoom = zoomPage(1.1);
+    const { bar } = area();
+    expect(bar.el.style).toMatchObject({ left: '20px', top: '30px', width: '399px', height: '299px' });
+    unzoom();
+    bar.layout();
+    expect(bar.el.style).toMatchObject({ width: '400px', height: '300px' });
+  });
+
   it('only appears when the content overflows and the track is long enough', () => {
     expect(area({ height: 300 }).bar.can).toBe(false);
     expect(area().bar.can).toBe(true);
@@ -247,14 +257,15 @@ describe('OverlayScrollbar', () => {
   it('follows the pointer and the wheel, which count in pixels of the window, on a zoomed page', () => {
     unzoom = zoomPage(1.25);
     const { c, bar } = area({ headings: ['Profile', 'Security'] });
-    // As in the tests of the click, the thumb and the wheel above, everything 1.25 times as large on the screen.
-    pointer('pointerdown', bar.zone, 1.25 * (12 + 138));
+    // As in the tests of the click, the thumb and the wheel above, everything 1.25 times as large on the screen and the
+    // track 1 px shorter.
+    pointer('pointerdown', bar.zone, 1.25 * (12 + 137.5));
     expect(c.scrollTop).toBe(450);
     pointer('pointerup', bar.zone, 0);
     c.scrollTop = 0;
     c.dispatchEvent(new Event('scroll'));
     pointer('pointerdown', bar.hit, 1.25 * (12 + 10));
-    pointer('pointermove', bar.hit, 1.25 * (12 + 10 + 103.5));
+    pointer('pointermove', bar.hit, 1.25 * (12 + 10 + 103.125));
     expect(c.scrollTop).toBeCloseTo(450);
     pointer('pointerup', bar.hit, 0);
     c.scrollTop = 0;
