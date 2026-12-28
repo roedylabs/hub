@@ -6,9 +6,10 @@
 // identity → settings changed in one tab show in the other, and so do the
 // account's name and colour → SSE and WebSocket
 // through the browser → an invitation that leaves the authenticator app for
-// later, a user without access gets the 403 page → the administrator requires
-// multi-factor of everyone, that account without an app sets one up at sign-in
-// → switching the example off (503 page) and on
+// later, a user without access gets the 403 page → tabs that still show the
+// administrator once that user has signed in change nothing there and follow →
+// the administrator requires multi-factor of everyone, that account without an
+// app sets one up at sign-in → switching the example off (503 page) and on
 // again → every page state in desktop and mobile, light and dark → adding a
 // passkey with Chromium's virtual authenticator, signing in with it (button,
 // fresh sign-in, autofill) and removing it → sign-out closes the streams and
@@ -1068,6 +1069,71 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   expect(denied?.status()).toBe(403);
   await state(page, 'No access to this app');
   member.state = await context.storageState();
+});
+
+test('a tab that missed another account’s sign-in changes nothing there, and shows that account', async ({
+  browser,
+}) => {
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  /** A tab of the administrator's that hears nothing from the others. */
+  const alone = async (path: string) => {
+    const tab = await newPage(context);
+    await tab.addInitScript(() => Reflect.deleteProperty(window, 'BroadcastChannel'));
+    await tab.goto(path);
+    return tab;
+  };
+  const [settings, profile, app] = [
+    await alone('/hub/account/appearance'),
+    await alone('/hub/account/profile'),
+    await alone('/example/'),
+  ];
+  await expect(settings.getByRole('radio', { name: 'System' })).toBeChecked();
+  await profile.getByRole('button', { name: 'Edit display name' }).click();
+  await profile.getByLabel('Display name').fill('Robin Admin');
+  await app.getByRole('button', { name: admin.name }).click();
+  await expect(app.getByRole('group', { name: admin.name })).toContainText(admin.email);
+
+  // The browser gets the member's session; the administrator's goes on, as the tests after this one need it.
+  await context.clearCookies();
+  const page = await newPage(context);
+  await page.goto('/login');
+  await page.locator('#si-login').fill(member.email);
+  await button(page, 'Continue').click();
+  await page.locator('#si-pw').fill(member.password);
+  await button(page, 'Sign in').click();
+  await expect(page).toHaveURL(`${env.url}/hub/start`);
+  const stored = () =>
+    page.evaluate(async () => {
+      const get = async (path: string) =>
+        (await fetch(`/api/v1/${path}`, { headers: { 'X-Requested-With': 'fetch' } })).json() as Promise<unknown>;
+      return [await get('settings'), await get('auth/me')];
+    });
+  const before = await stored();
+  expect(before).toMatchObject([{ settings: { mode: null } }, { display_name: member.name }]);
+
+  /** The hub refuses the change that `act` sends from `tab`. */
+  const refused = async (tab: Page, method: string, act: () => Promise<void>) => {
+    const answer = tab.waitForResponse((response) => response.request().method() === method);
+    await act();
+    expect([(await answer).status(), await (await answer).json()]).toEqual([409, { error: 'account_mismatch' }]);
+  };
+  await refused(settings, 'PUT', () => settings.getByRole('radio', { name: 'Dark' }).click());
+  await expect(settings.getByRole('button', { name: member.name })).toBeVisible();
+  await expect(settings.getByRole('radio', { name: 'System' })).toBeChecked();
+  await expect(settings.locator('html')).toHaveAttribute('data-mode', 'system');
+
+  await refused(profile, 'PATCH', () => profile.getByRole('button', { name: 'Save' }).click());
+  // In the hero, in its tile and on the header's button.
+  await expect(profile.getByText(member.name)).toHaveCount(3);
+  await expect(profile.getByRole('button', { name: 'Edit display name' })).toBeVisible();
+
+  await refused(app, 'PUT', () => app.getByRole('radio', { name: 'Dark' }).click());
+  const menu = app.getByRole('group', { name: member.name });
+  await expect(menu).toContainText(member.email);
+  await expect(menu.getByRole('radio', { name: 'Light' })).toBeChecked();
+
+  for (const tab of [settings, profile, app]) await expect(tab.getByRole('alert')).toHaveCount(0);
+  expect(await stored()).toEqual(before);
 });
 
 test('multi-factor required of everyone: an account without an app sets one up at sign-in', async ({ browser }) => {

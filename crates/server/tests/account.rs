@@ -69,6 +69,41 @@ async fn profile_changes_the_name() {
 }
 
 #[tokio::test]
+async fn the_name_changes_only_in_the_account_the_change_names() {
+    let env = env().await;
+    let anna = env.add_user("anna@example.com", Role::User).await;
+    let max = env.add_user("max@example.com", Role::User).await;
+    let maxs = env.session_for("max@example.com").await;
+    let patch = |body| env.as_user(&maxs, Method::PATCH, "/auth/me", Some(body));
+
+    // Anna's tab, after another one has signed in Max: it does not matter whether the name would do.
+    for change in [
+        json!({ "id": anna, "display_name": "Anna Example" }),
+        json!({ "id": anna, "display_name": "Anna 2" }),
+        json!({ "id": anna }),
+    ] {
+        let reply = patch(change).await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+        assert_eq!(reply.json(), json!({ "error": "account_mismatch" }));
+    }
+    let names: i64 = env
+        .sql(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM users WHERE display_name = 'Max Example'",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .await;
+    assert_eq!(names, 2, "both as they were");
+    assert_eq!(env.audit_actions().await, ["auth.login"]);
+
+    let reply = patch(json!({ "id": max, "display_name": "Max Miller" })).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["user"]["display_name"], "Max Miller");
+}
+
+#[tokio::test]
 async fn changing_the_password_ends_the_other_sessions() {
     let env = env().await;
     env.add_user("max@example.com", Role::User).await;
@@ -389,12 +424,12 @@ fn default_settings() -> Value {
 #[tokio::test]
 async fn settings_with_versions() {
     let env = env().await;
-    env.add_user("max@example.com", Role::User).await;
+    let id = env.add_user("max@example.com", Role::User).await;
     let token = env.session_for("max@example.com").await;
     let reply = env.as_user(&token, Method::GET, "/settings", None).await;
     assert_eq!(
         reply.json(),
-        json!({ "version": 0, "settings": default_settings() })
+        json!({ "id": id, "version": 0, "settings": default_settings() })
     );
     let put = |body: Value| env.as_user(&token, Method::PUT, "/settings", Some(body));
 
@@ -402,7 +437,10 @@ async fn settings_with_versions() {
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let mut expected = default_settings();
     expected["mode"] = json!("dark");
-    assert_eq!(reply.json(), json!({ "version": 1, "settings": expected }));
+    assert_eq!(
+        reply.json(),
+        json!({ "id": id, "version": 1, "settings": expected })
+    );
     // Nothing changes: the version stays.
     let reply = put(json!({ "version": 1, "settings": { "mode": "dark" } })).await;
     assert_eq!(reply.json()["version"], 1);
@@ -430,6 +468,110 @@ async fn settings_with_versions() {
     );
     let reply = env.as_user(&token, Method::GET, "/settings", None).await;
     assert_eq!(reply.json()["settings"]["lang"], "en", "nothing changed");
+}
+
+#[tokio::test]
+async fn settings_are_changed_only_in_the_account_the_change_names() {
+    let env = env().await;
+    let anna = env.add_user("anna@example.com", Role::User).await;
+    let max = env.add_user("max@example.com", Role::User).await;
+    let annas = env.session_for("anna@example.com").await;
+    let maxs = env.session_for("max@example.com").await;
+    let put = |session, body| env.as_user(session, Method::PUT, "/settings", Some(body));
+    let dark = json!({ "mode": "dark" });
+    let reply = put(
+        &maxs,
+        json!({ "id": max, "version": 0, "settings": { "lang": "de" } }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // Anna's tab, after another one has signed in Max: neither the version nor the values matter, and nothing is said
+    // of Max's settings.
+    for (version, settings) in [
+        (1, dark.clone()),
+        (0, dark.clone()),
+        (1, json!({ "mode": "pink", "font": "large" })),
+        (1, json!({})),
+    ] {
+        let reply = put(
+            &maxs,
+            json!({ "id": anna, "version": version, "settings": settings }),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+        assert_eq!(reply.json(), json!({ "error": "account_mismatch" }));
+    }
+    for (session, id, version, lang) in [(&annas, &anna, 0, "en"), (&maxs, &max, 1, "de")] {
+        let reply = env.as_user(session, Method::GET, "/settings", None).await;
+        let mut expected = default_settings();
+        expected["lang"] = json!(lang);
+        assert_eq!(
+            reply.json(),
+            json!({ "id": id, "version": version, "settings": expected })
+        );
+    }
+    // Max's change is the only one in the log.
+    let changes = async || {
+        let actions = env.audit_actions().await;
+        actions.iter().filter(|a| *a == "settings.change").count()
+    };
+    assert_eq!(changes().await, 1);
+
+    // It is the account that counts, not the session: Anna, signed in again, gets what was still waiting.
+    let again = env.session_for("anna@example.com").await;
+    let reply = put(
+        &again,
+        json!({ "id": anna, "version": 0, "settings": dark }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["settings"]["mode"], "dark");
+    assert_eq!(changes().await, 2);
+
+    // Without the account it is for whoever asks. An access token has only the one, and may name it.
+    let reply = put(
+        &maxs,
+        json!({ "version": 1, "settings": { "shortcuts": false } }),
+    )
+    .await;
+    assert_eq!(reply.json()["id"], json!(max));
+    assert_eq!(reply.json()["version"], 2);
+    let created = env
+        .as_user(
+            &maxs,
+            Method::POST,
+            "/auth/tokens",
+            Some(json!({ "name": "Script", "password": PASSWORD })),
+        )
+        .await;
+    let bearer = format!("Bearer {}", created.json()["token"].as_str().unwrap());
+    let with_token = async |method: Method, body: Option<Value>| {
+        env.send(
+            common::CLIENT,
+            method,
+            "/settings",
+            body,
+            &[],
+            &[("authorization", &bearer)],
+        )
+        .await
+    };
+    assert_eq!(with_token(Method::GET, None).await.json()["id"], json!(max));
+    for (id, status) in [
+        (None, StatusCode::OK),
+        (Some(&max), StatusCode::OK),
+        (Some(&anna), StatusCode::CONFLICT),
+    ] {
+        let version = with_token(Method::GET, None).await.json()["version"].clone();
+        let mode = if id.is_some() { "light" } else { "dark" };
+        let mut body = json!({ "version": version, "settings": { "mode": mode } });
+        if let Some(id) = id {
+            body["id"] = json!(id);
+        }
+        let reply = with_token(Method::PUT, Some(body)).await;
+        assert_eq!(reply.status, status, "{id:?}: {}", reply.body);
+    }
 }
 
 #[tokio::test]

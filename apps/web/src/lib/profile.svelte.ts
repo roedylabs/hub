@@ -59,7 +59,7 @@ import { nameError, nameErrorText, normalizeName } from '#lib/name.ts';
 import { loginHref } from '#lib/next.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { CODE_LENGTH, needsReauth, reauthError } from '#lib/reauth.ts';
-import { forgetAccount } from '#lib/state/account.ts';
+import { forgetAccount, resync } from '#lib/state/account.ts';
 import { session, type Me } from '#lib/state/session.svelte.ts';
 
 /** Address of the page (`next` of a fresh sign-in). */
@@ -434,17 +434,20 @@ export class ProfilePage {
     }
     this.saving = true;
     const account = this.#account;
+    const owner = user.id;
     try {
-      const res = await api<ProfileResponse>('PATCH', 'auth/me', { display_name: name });
+      // The server saves nothing if the session's account is another by now (409 `account_mismatch`).
+      const res = await api<ProfileResponse>('PATCH', 'auth/me', { display_name: name, id: owner });
       // Header and account menu follow a saved name also after the page was left, and so do the other tabs.
       this.#syncSession();
       session.announce();
-      if (this.#disposed || account !== this.#account) return;
+      if (account !== this.#account || !this.#owns(owner)) return;
       this.#applyUser(res.user);
       this.nameDraft = null;
       ui.toasts.show(m.prof_saved());
     } catch (error) {
-      if (this.#disposed || account !== this.#account) return;
+      // What is typed stays until the page shows the other account.
+      if (this.#mismatch(owner, error) || account !== this.#account || !this.#owns(owner)) return;
       if (isApiError(error, 422, 'invalid')) {
         const code = fieldsOf(error).display_name?.code;
         if (code === 'too_long' || code === 'invalid') {
@@ -693,7 +696,7 @@ export class ProfilePage {
       if (!this.#avatar(owner, res.avatar)) return;
       ui.toasts.show(m.prof_photo_done(), 'ti-photo');
     } catch (error) {
-      if (!this.#owns(owner) || isApiError(error, 409, 'account_mismatch')) return;
+      if (this.#mismatch(owner, error) || !this.#owns(owner)) return;
       if (isApiError(error, 422, 'invalid'))
         this.photoErr = fieldsOf(error).image?.code === 'too_large' ? 'size' : 'type';
       else this.#unexpected(error);
@@ -714,7 +717,7 @@ export class ProfilePage {
       this.photoErr = null;
       ui.toasts.show(m.prof_photo_removed(), 'ti-trash');
     } catch (error) {
-      if (this.#owns(owner) && !isApiError(error, 409, 'account_mismatch')) this.#unexpected(error);
+      if (!this.#mismatch(owner, error) && this.#owns(owner)) this.#unexpected(error);
     } finally {
       this.photoBusy = false;
     }
@@ -765,9 +768,10 @@ export class ProfilePage {
         this.#showColor(owner, res.avatar.color as AvatarColor | null);
         if (this.#owns(owner)) ui.toasts.show(m.prof_saved());
       } catch (error) {
+        const refused = this.#mismatch(owner, error);
         if (this.#newerColor(owner)) continue;
         this.#showColor(owner, this.#colorSaved[owner] ?? null);
-        if (this.#owns(owner) && !isApiError(error, 409, 'account_mismatch')) this.#unexpected(error);
+        if (!refused && this.#owns(owner)) this.#unexpected(error);
       }
       this.#colorInFlight = null;
       // Nothing of this account on its way any more: its next choice starts from the colour it has then.
@@ -785,6 +789,18 @@ export class ProfilePage {
     const me = this.me;
     const now = me?.id === id ? me.avatar : session.avatar;
     this.#avatar(id, { ...now, color });
+  }
+
+  /**
+   * The server refused a change of account `id` since someone else is signed in by now (409 `account_mismatch`). Nothing
+   * is said of it, but the tab reads who that is: it may not have heard of that sign-in. If it knows of someone else
+   * already and only the page has the profile of the one before, as when it loaded meanwhile, the page follows.
+   */
+  #mismatch(id: string, error: unknown): boolean {
+    if (!isApiError(error, 409, 'account_mismatch')) return false;
+    void resync();
+    if (session.user?.id !== id) this.follow(session.user?.id);
+    return true;
   }
 
   /** The account `id` is still the session's and the page's. */

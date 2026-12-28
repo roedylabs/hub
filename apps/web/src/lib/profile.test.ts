@@ -67,6 +67,9 @@ function held() {
   return { reply, release: (r: Reply) => release(r) };
 }
 
+/** The answer to a change of an account that is not the session's any more. */
+const MISMATCH: Reply = { status: 409, body: { error: 'account_mismatch' } };
+
 /** An answer that gets lost: the request may have arrived all the same. */
 const lost = () => Promise.reject(new TypeError('Failed to fetch'));
 
@@ -329,7 +332,7 @@ describe('display name', () => {
     expect(p.nameDraft).toBe('Alex Example');
     p.setName('  Alex   Rivera ');
     await p.saveName();
-    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ display_name: 'Alex Rivera' });
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ display_name: 'Alex Rivera', id: ME.id });
     expect([p.me?.display_name, p.nameDraft, ui.toast?.text]).toEqual(['Alex Rivera', null, 'Saved']);
     expect(calls.map((c) => c.path)).toContain('session');
   });
@@ -386,6 +389,44 @@ describe('display name', () => {
     late.release({ status: 422, body: { error: 'invalid', fields: { display_name: { code: 'too_long' } } } });
     await saving;
     expect([p.me?.display_name, p.nameDraft, p.nameErr]).toEqual(['Jordan Example', 'Jordan Example', null]);
+  });
+
+  it.each<[string, Reply]>([
+    ['saved', { body: { status: 'ok', user: { ...USER, display_name: 'Alex Rivera' } } }],
+    ['not saved', { status: 500, body: { error: 'internal' } }],
+  ])('says nothing to the next account before the page shows that one either: %s', async (_, reply) => {
+    const late = held();
+    const { p } = await loaded({ 'PATCH auth/me': [late.reply] });
+    p.editName();
+    p.setName('Alex Rivera');
+    const saving = p.saveName();
+    session.user = { ...session.user!, id: '01JOTHER', name: 'Jordan Example' };
+    late.release(reply);
+    await saving;
+    expect([p.me?.display_name, p.nameDraft, p.saving, ui.toast]).toEqual(['Alex Example', 'Alex Rivera', false, null]);
+  });
+
+  it('stays in its field without a word when someone else is signed in by now, and the session is read', async () => {
+    const { p, calls } = await loaded({ 'PATCH auth/me': [MISMATCH] });
+    p.editName();
+    p.setName('Alex Rivera');
+    await p.saveName();
+    expect([p.nameDraft, p.nameErr, p.saving, ui.toast]).toEqual(['Alex Rivera', null, false, null]);
+    expect(calls.filter((c) => c.path === 'session')).toHaveLength(1);
+  });
+
+  it('leads to their profile when the session is theirs already and only the page is not', async () => {
+    // It read the profile while they signed in.
+    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example' };
+    const { p, calls } = await loaded({ 'PATCH auth/me': [MISMATCH], 'GET auth/me': [{ body: other }] });
+    session.user = { ...session.user!, id: other.id };
+    p.editName();
+    p.setName('Alex Rivera');
+    await p.saveName();
+    await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
+    expect([p.nameDraft, ui.toast]).toEqual([null, null]);
+    // It may be yet another one by now, so that is read all the same.
+    expect(calls.filter((c) => c.path === 'session')).toHaveLength(1);
   });
 });
 
@@ -1156,15 +1197,22 @@ describe('avatar', () => {
     expect(p.me?.avatar).toEqual({ photo, color: null });
   });
 
-  it('removes the photo of the account the page shows only', async () => {
-    const { p, calls } = await loaded(
-      { 'DELETE auth/me/avatar': [{ status: 409, body: { error: 'account_mismatch' } }] },
-      { ...ME, avatar: { photo: '/api/v1/users/01JUSER/avatar?v=1', color: 'sage' } },
-    );
-    await p.removePhoto();
-    expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ id: ME.id });
-    expect([p.me?.avatar.photo, ui.toast]).toEqual(['/api/v1/users/01JUSER/avatar?v=1', null]);
-  });
+  it.each<[string, string, (p: ProfilePage) => Promise<void>]>([
+    ['a photo', 'PUT auth/me/avatar', (p) => p.setPhoto(file('image/jpeg'))],
+    ['its removal', 'DELETE auth/me/avatar', (p) => p.removePhoto()],
+    ['a colour', 'PUT auth/me/avatar/color', (p) => p.setColor('sky')],
+  ])(
+    'changes %s of the account the page shows only, and reads who is signed in otherwise',
+    async (_, route, change) => {
+      fakeCanvas();
+      const avatar = { photo: '/api/v1/users/01JUSER/avatar?v=1', color: 'sage' };
+      const { p, calls } = await loaded({ [route]: [MISMATCH] }, { ...ME, avatar });
+      await change(p);
+      expect(calls.find((c) => `${c.method} ${c.path}` === route)?.body).toMatchObject({ id: ME.id });
+      expect([p.me?.avatar, p.photoErr, p.occupied, ui.toast]).toEqual([avatar, null, false, null]);
+      expect(calls.filter((c) => c.path === 'session')).toHaveLength(1);
+    },
+  );
 
   it('keeps another account’s colour queue apart from the previous one’s', async () => {
     const late = held();
