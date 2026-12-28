@@ -265,7 +265,9 @@ impl Env {
         verified.json()["key"].as_str().unwrap().to_owned()
     }
 
-    /// A request from `ip` with further `headers`.
+    /// A request from `ip` with further `headers`. It has `X-Requested-With` as
+    /// the web app's `fetch` does, unless `sec-fetch-dest` is one of them: what
+    /// the browser loads for a page, such as an image, comes without.
     pub async fn send(
         &self,
         ip: [u8; 4],
@@ -275,15 +277,15 @@ impl Env {
         cookies: &[(&str, &str)],
         headers: &[(&str, &str)],
     ) -> Reply {
+        let given = |name: &str| headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
         let mut builder = Request::builder()
             .method(method)
-            .uri(format!("/api/v1{path}"))
-            .header(api::CSRF_HEADER, "fetch");
+            .uri(format!("/api/v1{path}"));
+        if !given("sec-fetch-dest") {
+            builder = builder.header(api::CSRF_HEADER, "fetch");
+        }
         // Firefox on Linux unless the request names its own browser.
-        if !headers
-            .iter()
-            .any(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
-        {
+        if !given("user-agent") {
             builder = builder.header(
                 header::USER_AGENT,
                 "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0",
