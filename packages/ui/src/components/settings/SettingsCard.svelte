@@ -1,7 +1,8 @@
 <!--
   A card of a settings page (canvas "Settings › Account", `grp()`): a section
-  with its head – a tilted tile in the card's colour, the title (h2), what
-  the card is for, buttons or a pill on the right – and its box of rows. On
+  with its head – a tilted tile in the card's colour, or one of the app's own
+  logos or another app's icon, flat in its place, the title (h2), what the
+  card is for, buttons or a pill on the right – and its box of rows. On
   the desktop the card's colour sits on the section and the head is inside
   the card; on the phone the head stands over the box, which carries the
   card's colour. A danger card keeps the colour and gets a red outline. A
@@ -21,19 +22,28 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import AppIcon from '../AppIcon.svelte';
   import Icon from '../Icon.svelte';
   import { radiogroup, type RadioGroupOptions } from '../../actions/radiogroup.ts';
   import type { IconName } from '../../icons.ts';
+  import type { AppLogo } from '../../logo.ts';
   import { ui } from '../../state/ui.svelte.ts';
 
-  interface Tile {
-    icon: IconName;
-    /** An image instead of the icon (an app's icon). */
-    img?: string | null | undefined;
-    /** Colours as tokens, e.g. `var(--rose)` and `var(--rose-ink)`. */
-    bg: string;
-    fg: string;
-  }
+  /** The head's tile: a symbol on a colour, one of the app's own logos, or another app's icon. */
+  type Tile =
+    | {
+        icon: IconName;
+        /** Another app's icon, which fills the tile: no colour or shadow behind it. `null`: the symbol stands for it. */
+        img?: string | null | undefined;
+        /** Colours as tokens, e.g. `var(--rose)` and `var(--rose-ink)`. */
+        bg: string;
+        fg: string;
+        logo?: undefined;
+      }
+    | {
+        /** One of the app's own logos, on its own plate, which fills the tile. */
+        logo: AppLogo;
+      };
 
   interface Pill {
     label: string;
@@ -141,9 +151,15 @@
   >
     {#if !headless}
       <div class="head">
-        {#if tile}<span class="htile" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}>
-            {#if tile.img}<img src={tile.img} alt="" />{:else}<Icon name={tile.icon} />{/if}
-          </span>{/if}
+        {#if tile?.logo}
+          <span class="htile flat" aria-hidden="true"><AppIcon logo={tile.logo} fill /></span>
+        {:else if tile?.img}
+          <span class="htile flat" aria-hidden="true"><img src={tile.img} alt="" /></span>
+        {:else if tile}
+          <span class="htile" aria-hidden="true" style:background={tile.bg} style:color={tile.fg}>
+            <Icon name={tile.icon} />
+          </span>
+        {/if}
         <div class="htext">
           <h2 id={hid}>{title}</h2>
           {#if desc}<p>{desc}</p>{/if}
@@ -238,9 +254,19 @@
       var(--sh1);
   }
 
+  /* A logo or an app's icon brings its own ground: it fills the tile and lies flat, as in the rows. */
+  .htile.flat {
+    overflow: hidden;
+    box-shadow: none;
+  }
+
+  .htile :global(.app-icon) {
+    box-shadow: none;
+  }
+
   .htile img {
-    width: 26px;
-    height: 26px;
+    width: 100%;
+    height: 100%;
     display: block;
   }
 

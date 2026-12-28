@@ -215,7 +215,7 @@
   "notification.topic.apps": "Apps",
   "notification.topic.apps.description": "Wenn eine App nicht antwortet oder auf die Kopplung wartet",
   "notification.topic.security": "Sicherheit",
-  "notification.topic.security.description": "Anmeldungen, Passwort, zweiter Faktor und E-Mail-Adresse",
+  "notification.topic.security.description": "Anmeldungen, Änderungen an Anmeldung und E-Mail-Adresse, Kopien Ihrer Daten",
   "notification.topic.updates": "Updates",
   "notification.topic.updates.description": "Wenn eine neue Version von {app} bereitsteht",
   "notification.topic.users": "Benutzer",

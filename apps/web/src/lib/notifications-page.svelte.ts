@@ -1,15 +1,22 @@
 /**
- * Settings › Notifications (canvas "Settings › Account", artboard
- * "Notifications"): what the banner says, the pause, the test email and the
- * newest notices at the bell. The topics' channels are in
- * `#lib/notification-settings.svelte.ts`, push on this device in
- * `#lib/push.svelte.ts`, the account's settings (bell, digest, quiet hours,
+ * Settings › Notifications: what the banner says, the pause, the test email,
+ * and what the page loads for an account (`NotificationsPage`). The topics'
+ * channels are in `#lib/notification-settings.svelte.ts`, push on this device
+ * in `#lib/push.svelte.ts`, the account's settings (bell, digest, quiet hours,
  * pause) in `prefs`.
  */
 import { api, failText, formatTime, isApiError, loadFailText, ui } from '@roedy/ui';
-import { parseList, type NotificationItem } from '../frame/notifications.ts';
-import { CHANNELS, type NotificationSource, type NotificationTopic } from '#lib/notification-settings.svelte.ts';
+import { parseList } from '../frame/notifications.ts';
+import { Aside } from '#lib/load.svelte.ts';
+import {
+  ANSWER_MS,
+  NotificationSettings,
+  type NotificationSource,
+  type NotificationTopic,
+} from '#lib/notification-settings.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { push } from '#lib/push.svelte.ts';
+import { session } from '#lib/state/session.svelte.ts';
 
 /** What the banner shows: all fine, paused, the bell off, or only the security notices left. */
 export type BannerTone = 'ok' | 'pause' | 'off' | 'min';
@@ -22,8 +29,12 @@ export interface Counts {
   bell: number;
   email: number;
   push: number;
-  /** Every channel that can be switched off is off. */
+  /** Topics that can be turned off: all but security, which is always on at the bell and by email. */
+  others: number;
+  /** There are others, and none of them is on. */
   min: boolean;
+  /** "Recommended settings" has some of them on. An app can also leave its topics off until the user turns them on. */
+  restorable: boolean;
 }
 
 export function topicsOf(sources: NotificationSource[]): NotificationTopic[] {
@@ -33,15 +44,16 @@ export function topicsOf(sources: NotificationSource[]): NotificationTopic[] {
 /** How many kinds of notice reach the user, and where; with the bell off none counts there. */
 export function countsOf(sources: NotificationSource[], bell: boolean): Counts {
   const topics = topicsOf(sources);
-  // Topics with a channel they don't lock (security locks the bell and email, not push).
-  const free = topics.filter((t) => CHANNELS.some((c) => !t.locked.includes(c)));
+  const others = topics.filter((t) => !t.locked.length);
   return {
     total: topics.length,
     on: topics.filter((t) => t.channels.length > 0).length,
     bell: bell ? topics.filter((t) => t.channels.includes('app')).length : 0,
     email: topics.filter((t) => t.channels.includes('email')).length,
     push: topics.filter((t) => t.channels.includes('push')).length,
-    min: free.length > 0 && free.every((t) => t.channels.every((c) => t.locked.includes(c))),
+    others: others.length,
+    min: others.length > 0 && others.every((t) => !t.channels.length),
+    restorable: others.some((t) => t.defaults.length > 0),
   };
 }
 
@@ -112,39 +124,71 @@ export class TestEmail {
   async send(address: string): Promise<void> {
     if (this.busy) return;
     this.busy = true;
+    // The address is not for whoever is signed in by the time of the answer.
+    const owner = session.current?.id;
+    const signedIn = () => session.current?.id === owner;
     try {
       await api('POST', 'notifications/test-email');
       this.sent = true;
-      ui.toasts.show(m.nt_test_done({ addr: address }), 'ti-send');
+      if (signedIn()) ui.toasts.show(m.nt_test_done({ addr: address }), 'ti-send');
     } catch (error) {
-      ui.toasts.error(isApiError(error, 429) ? loadFailText(error) : failText(error, m.nt_test_failed()));
+      const text = isApiError(error, 429) ? loadFailText(error) : failText(error, m.nt_test_failed());
+      if (signedIn()) ui.toasts.error(text);
     } finally {
       this.busy = false;
     }
   }
 }
 
-/** The newest notices at the bell (`GET notifications`), again whenever the bell's count changes. */
-export class RecentNotices {
-  items = $state<NotificationItem[]>([]);
-  unread = $state(0);
-  loaded = $state(false);
-  /** The list could not be read (and none was read before). */
-  failed = $state(false);
-  #seq = 0;
+/** How many of the newest notices the page shows. */
+const RECENT = 4;
 
-  async load(): Promise<void> {
-    const seq = ++this.#seq;
-    try {
-      const list = parseList(await api<unknown>('GET', 'notifications'));
-      if (seq !== this.#seq || !list) return;
-      this.items = list.items.slice(0, 4);
-      this.unread = list.unread;
-      this.loaded = true;
-      this.failed = false;
-    } catch {
-      // A list read before stays: the card is a glance, the bell itself has the list.
-      if (seq === this.#seq && !this.loaded) this.failed = true;
-    }
+const read = <T>(path: string) => api<T>('GET', path, undefined, { signal: AbortSignal.timeout(ANSWER_MS) });
+
+/**
+ * What the page loads for the account that is signed in. Another account gets an instance of its own: late answers for
+ * this one change nothing then.
+ */
+export class NotificationsPage {
+  readonly topics = new NotificationSettings();
+  /** The newest notices at the bell and the number of unread ones. */
+  readonly recent = new Aside(async () => {
+    const list = parseList(await read<unknown>('notifications'));
+    if (!list) throw new Error('no list of notifications');
+    return { items: list.items.slice(0, RECENT), unread: list.unread };
+  });
+  /** The number of the account's devices with push, this one or others: the server sends to every one. */
+  readonly devices = new Aside(async () => {
+    const { subscriptions } = await read<{ subscriptions: unknown[] }>('push/subscriptions');
+    return subscriptions.length;
+  });
+  readonly test = new TestEmail();
+
+  start(): void {
+    void this.topics.load();
+    void this.recent.load();
+    void this.devices.load();
+    this.#resumePush();
+  }
+
+  /** The connection is back (`network.onReturn`): what is missing comes by itself. */
+  reload(): void {
+    this.topics.reload();
+    this.recent.again();
+    this.devices.again();
+    // Without the hub this browser could not register, and its switch says "off" although it allows push.
+    if (push.permission === 'granted' && !push.current && !push.busy) this.#resumePush();
+  }
+
+  /** Is this browser subscribed for this session? A failure stays silent: the switch offers to turn push on. */
+  #resumePush(): void {
+    const user = session.user?.id;
+    if (user) push.resume(user).catch(() => {});
+  }
+
+  dispose(): void {
+    this.topics.dispose();
+    this.recent.dispose();
+    this.devices.dispose();
   }
 }
