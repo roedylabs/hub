@@ -454,10 +454,30 @@ export default (helpers) => {
     },
   };
 
+  /** Not saved, it goes back: the page is where it was, also at its end, which is further up with a smaller font. */
+  const failed = {
+    ...pick('appearance save failed'),
+    id: 'font size not saved',
+    views: ['mobile', 'small'],
+    prepare: async (page) => {
+      const small = page.getByRole('radio', { name: 'Small', exact: true }).first();
+      await small.waitFor();
+      const main = page.locator('main');
+      const before = await main.evaluate((el) => ((el.scrollTop = el.scrollHeight), el.scrollTop));
+      await small.click();
+      await page.locator('.toast[role="alert"]').first().waitFor();
+      await page.getByRole('radio', { name: 'Medium', exact: true, checked: true }).first().waitFor();
+      const found = beside('the page', [(await main.evaluate((el) => el.scrollTop)) - before]);
+      if (!before) found.push('the page does not scroll');
+      if (found.length) throw new Error(`font-size.mjs: ${found.join('; ')}`);
+    },
+  };
+
   return [
     ...Object.entries(states(de, ' (German)')).map(([name, state]) => sized('large', 'de', name, state)),
     ...Object.entries(least(de)).map(([name, state]) => sized('large', 'de', name, state)),
     ...Object.entries(states(en, '')).map(([name, state]) => sized('small', 'en', name, state)),
     chosen,
+    failed,
   ];
 };

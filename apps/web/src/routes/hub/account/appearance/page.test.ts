@@ -251,6 +251,48 @@ describe('Appearance page', () => {
     main.remove();
   });
 
+  // The page ends at 200 px, with a smaller font further up: the browser moves it there before anything else can.
+  it.each([
+    { name: 'Large', waits: false, chosen: 500 - 300 / 1.1, back: 200 },
+    { name: 'Small', waits: false, chosen: 130, back: 200 },
+    { name: 'Large', waits: true, chosen: 500 - 300 / 1.1, back: 150 },
+    { name: 'Small', waits: true, chosen: 130, back: 150 },
+  ])('goes back to the end of the page at once: $name, scrolled and more to save: $waits', async (one) => {
+    const { name, waits, chosen, back } = one;
+    let fail = (): void => {};
+    const view = await loaded({
+      'PUT settings': [
+        () => new Promise<typeof NOT_SAVED>((resolve) => (fail = () => resolve(NOT_SAVED))),
+        () => new Promise<never>(() => {}),
+      ],
+    });
+    const main = document.body.appendChild(document.createElement('main'));
+    main.append(view.container);
+    const ends = { small: 130, medium: 200, large: 272 };
+    let top = 200;
+    Object.defineProperty(main, 'scrollTop', {
+      get: () => (top = Math.min(top, ends[prefs.values.font_size])),
+      set: (to: number) => (top = Math.min(to, ends[prefs.values.font_size])),
+    });
+    const zooms = { small: 0.92, medium: 1, large: 1.1 };
+    const row = screen.getByRole('radiogroup', { name: 'Font size' });
+    row.getBoundingClientRect = () => new DOMRect(0, (500 - main.scrollTop) * zooms[prefs.values.font_size], 240, 44);
+    const unzoom = zoomPage(name === 'Large' ? zooms.large : zooms.small);
+    await fireEvent.click(group('Font size').getByRole('radio', { name }));
+    await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(chosen));
+    unzoom();
+    if (waits) {
+      await fireEvent.click(group('Density').getByRole('radio', { name: 'Compact' }));
+      main.scrollTop -= 50;
+      await fireEvent.scroll(main);
+    }
+    fail();
+    await vi.waitFor(() => expect(prefs.values.font_size).toBe('medium'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(main.scrollTop).toBeCloseTo(back);
+    main.remove();
+  });
+
   // The first answer comes once the sizes are chosen. Those that waited for it are sent as one, the last.
   it.each([
     {

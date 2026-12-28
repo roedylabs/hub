@@ -46,36 +46,48 @@
    * Font size, animations, density: "Saved" once the server saved them – after every change sent so far, so that two
    * quick ones say it once they both are. If one of them fails, the layout says so instead and the value goes back.
    */
-  async function set(patch: Partial<Settings>): Promise<boolean> {
-    const saved = await prefs.save(patch);
-    if (saved) ui.toasts.show(m.appearance_saved());
-    return saved;
+  async function set(patch: Partial<Settings>) {
+    if (await prefs.save(patch)) ui.toasts.show(m.appearance_saved());
   }
 
-  /** The font sizes chosen on this page, in order: another one may be chosen while the last is being saved. */
-  const chosen: FontSize[] = [];
+  /** The font size the page shows. */
+  let size: FontSize = prefs.values.font_size;
+  /** How far the page had been scrolled for the sizes chosen here when it last showed each of them. */
+  const scrolled: Record<FontSize, number> = { small: 0, medium: 0, large: 0 };
+  /** Where the page is scrolled to, by its events: when it gets lower, the browser changes `scrollTop` at once. */
+  let scrollTop = 0;
+
+  function noteScroll({ target }: Event) {
+    if (target instanceof HTMLElement && target.localName === 'main') scrollTop = target.scrollTop;
+  }
 
   /**
    * The font size shows the whole page larger or smaller at once, the choice with it: it stays where it is in the
-   * window as far as the page scrolls, so that the pointer is still on it. A size that is not saved goes back, and the
-   * page scrolls back with it, unless it was left meanwhile: the layout shows the next one in the same `main`.
+   * window as far as the page scrolls, so that the pointer is still on it.
    */
   async function setSize(font_size: FontSize) {
-    const turn = chosen.push(font_size) - 1;
     const choice = document.querySelector('[role="radiogroup"][aria-labelledby="st-l-size"]');
-    const before = choice ? rectOf(choice).top * zoomOf(choice) : 0;
-    const saved = set({ font_size });
-    await tick();
     const main = choice?.closest('main');
-    if (!choice || !main) return;
-    const from = main.scrollTop;
-    main.scrollTop += rectOf(choice).top - before / zoomOf(choice);
-    const moved = main.scrollTop - from;
-    // This choice or a later one is the size there is now: what the page scrolled for this one stays.
-    if ((await saved) || chosen.lastIndexOf(values.font_size) >= turn) return;
+    const before = choice ? rectOf(choice).top * zoomOf(choice) : 0;
+    const from = (main?.scrollTop ?? 0) - scrolled[size];
+    size = font_size;
+    void set({ font_size });
     await tick();
-    if (choice.isConnected) main.scrollTop -= moved;
+    if (!choice || !main) return;
+    main.scrollTop += rectOf(choice).top - before / zoomOf(choice);
+    scrollTop = main.scrollTop;
+    scrolled[font_size] = scrollTop - from;
   }
+
+  // A size that is not saved goes back, and the page to where it was with the size that is left. At once: `save()` answers
+  // only when all that was changed since is sent, too.
+  $effect(() => {
+    const { font_size } = values;
+    const back = scrolled[font_size] - scrolled[size];
+    size = font_size;
+    const main = document.querySelector('main');
+    if (main && back) main.scrollTop = scrollTop + back;
+  });
 
   const cards: SettingsCardSlot[] = [
     { key: 'scheme', col: 'L', card: scheme },
@@ -83,6 +95,8 @@
     { key: 'layout', col: 'R', card: layout },
   ];
 </script>
+
+<svelte:document onscrollcapture={noteScroll} />
 
 {#snippet scheme()}
   <SettingsCard id="scheme" title={m.appearance_tab_mode()} desc={m.appearance_mode_desc()} index={0} {isMobile}>
