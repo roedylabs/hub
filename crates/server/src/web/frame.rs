@@ -1,7 +1,8 @@
 //! `GET /api/v1/frame.js`: the hub's frame, the web components every app
-//! shows the same way (docs/app-contract.md › The hub's frame; for now the app
-//! switcher), as a dependency-free ES module from the web app's build
-//! (`apps/web/src/frame`, written to `_hub/frame.js` by `pnpm build`).
+//! shows the same way (notice bar, app switcher, bell and account menu;
+//! docs/app-contract.md › The hub's frame), as a dependency-free ES module
+//! from the web app's build (`apps/web/src/frame`, written to
+//! `_hub/frame.js` by `pnpm build`).
 //!
 //! Public and outside the API's middleware: the browser loads it with
 //! `<script>` (which the API refuses as a subresource), also before sign-in.
