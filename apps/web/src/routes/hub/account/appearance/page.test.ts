@@ -34,17 +34,19 @@ async function loaded(api: ApiRoutes = {}, stored = STORED) {
 
 /**
  * The page in the layout's `main`, scrolled to its end, 200 px, with the font size's row 500 px down it. With a smaller
- * font the end is further up: the browser moves the page there before anything else can.
+ * font the end is further up: the browser moves the page there before anything else can. With another size Firefox keeps
+ * how far it is scrolled in the window's pixels, the other browsers in the page's.
  */
-function atEnd(view: { container: HTMLElement }) {
+function atEnd(view: { container: HTMLElement }, firefox = false) {
   const main = document.body.appendChild(document.createElement('main'));
   main.append(view.container);
   const ends = { small: 130, medium: 200, large: 272 };
   const zooms = { small: 0.92, medium: 1, large: 1.1 };
+  const kept = () => (firefox ? zooms[prefs.values.font_size] : 1);
   let top = 200;
   Object.defineProperty(main, 'scrollTop', {
-    get: () => (top = Math.min(top, ends[prefs.values.font_size])),
-    set: (to: number) => (top = Math.min(to, ends[prefs.values.font_size])),
+    get: () => (top = Math.min(top, ends[prefs.values.font_size] * kept())) / kept(),
+    set: (to: number) => (top = Math.min(to, ends[prefs.values.font_size]) * kept()),
   });
   screen.getByRole('radiogroup', { name: 'Font size' }).getBoundingClientRect = () =>
     new DOMRect(0, (500 - main.scrollTop) * zooms[prefs.values.font_size], 240, 44);
@@ -271,12 +273,14 @@ describe('Appearance page', () => {
   });
 
   it.each([
-    { name: 'Large', waits: false, chosen: 500 - 300 / 1.1, back: 200 },
-    { name: 'Small', waits: false, chosen: 130, back: 200 },
-    { name: 'Large', waits: true, chosen: 500 - 300 / 1.1, back: 150 },
-    { name: 'Small', waits: true, chosen: 130, back: 150 },
-  ])('goes back to the end of the page at once: $name, scrolled and more to save: $waits', async (one) => {
-    const { name, waits, chosen, back } = one;
+    { browser: 'Chrome', name: 'Large', waits: false, chosen: 500 - 300 / 1.1, back: 200 },
+    { browser: 'Chrome', name: 'Small', waits: false, chosen: 130, back: 200 },
+    { browser: 'Chrome', name: 'Large', waits: true, chosen: 500 - 300 / 1.1, back: 150 },
+    { browser: 'Chrome', name: 'Small', waits: true, chosen: 130, back: 150 },
+    { browser: 'Firefox', name: 'Large', waits: true, chosen: 500 - 300 / 1.1, back: 150 },
+    { browser: 'Firefox', name: 'Small', waits: true, chosen: 130, back: 150 },
+  ])('goes back to the end of the page at once in $browser: $name, scrolled and more to save: $waits', async (one) => {
+    const { browser, name, waits, chosen, back } = one;
     let fail = (): void => {};
     const view = await loaded({
       'PUT settings': [
@@ -284,7 +288,7 @@ describe('Appearance page', () => {
         () => new Promise<never>(() => {}),
       ],
     });
-    const main = atEnd(view);
+    const main = atEnd(view, browser === 'Firefox');
     const unzoom = zoomPage(name === 'Large' ? 1.1 : 0.92);
     await fireEvent.click(group('Font size').getByRole('radio', { name }));
     await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(chosen));

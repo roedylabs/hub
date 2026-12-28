@@ -55,7 +55,10 @@
   /** How far the page had been scrolled for the sizes chosen here when it last showed each, until they are saved. */
   const UNSCROLLED: Record<FontSize, number> = { small: 0, medium: 0, large: 0 };
   let scrolled = UNSCROLLED;
-  /** What the page scrolls in, and how far it is by the events: when it gets lower, the browser changes that at once. */
+  /**
+   * What the page scrolls in, and how far it is by the events. Another size changes `scrollTop` itself at once: a page
+   * that gets lower ends further up, and Firefox keeps the distance in the window's pixels, not in the page's.
+   */
   let main: HTMLElement | null | undefined;
   let scrollTop = 0;
 
