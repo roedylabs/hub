@@ -15,6 +15,7 @@
  */
 import { MOBILE_BP } from '@roedy/tokens';
 import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
+import { rectOf, zoomOf } from '@roedy/ui/zoom';
 
 /** Distance of the panel from the edge of the window, in px. */
 const EDGE = 12;
@@ -76,6 +77,8 @@ export class Layer {
   #pressing = false;
   /** What opened the panel through `show(opener)`: Escape returns the focus there instead of to the button. */
   #opener: HTMLElement | null = null;
+  /** The page behind the open panel is laid out anew without another window: its zoom changed ("Font size"). */
+  readonly #page = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.place()) : null;
 
   constructor(options: LayerOptions) {
     this.#o = options;
@@ -168,6 +171,7 @@ export class Layer {
     panel.scrollTop = body.scrollTop = 0;
     enter();
     addEventListener('scroll', this.place, { passive: true, capture: true });
+    this.#page?.observe(host.ownerDocument.body);
     host.ownerDocument.addEventListener('pointerdown', this.#onOutside, true);
     host.dispatchEvent(new Event('toggle'));
     return true;
@@ -187,6 +191,7 @@ export class Layer {
     }
     button.setAttribute('aria-expanded', 'false');
     removeEventListener('scroll', this.place, true);
+    this.#page?.disconnect();
     host.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
     closed?.();
     host.dispatchEvent(new Event('toggle'));
@@ -224,19 +229,23 @@ export class Layer {
 
   /** Places the open panel at the button (below it, or above when there is more room), or as a sheet. */
   readonly place = () => {
-    const { host, button, panel, gap, over, height } = this.#o;
+    const { host, root, button, panel, gap, over, height } = this.#o;
     const view = host.ownerDocument.defaultView;
     if (!this.open || !view) return;
     this.#measure();
+    // The page may be zoomed, or the part of it that holds the frame. All of this is in the panel's own pixels, only the
+    // phone's insets are the window's (`--_zoom` in the style sheets).
+    const zoom = zoomOf(panel);
+    root.style.setProperty('--_zoom', String(zoom));
     const { style } = panel;
     if (this.sheet) {
       for (const name of ['left', 'top', 'bottom', 'max-height', 'transform-origin']) style.removeProperty(name);
       return;
     }
-    const at = (this.#o.at ?? button).getBoundingClientRect();
+    const at = rectOf(this.#o.at ?? button);
     const width = panel.offsetWidth;
-    const viewWidth = host.ownerDocument.documentElement.clientWidth || view.innerWidth;
-    const viewHeight = view.innerHeight;
+    const viewWidth = (host.ownerDocument.documentElement.clientWidth || view.innerWidth) / zoom;
+    const viewHeight = view.innerHeight / zoom;
     const start = host.getAttribute('align') === 'start';
     const wanted = start ? at.left - over : at.right + over - width;
     const left = Math.max(EDGE, Math.min(wanted, viewWidth - width - EDGE));

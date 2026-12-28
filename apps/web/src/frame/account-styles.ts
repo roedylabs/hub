@@ -6,7 +6,7 @@
  * hub's error toast (`Toast` there).
  */
 import { avatarColors, KEYFRAMES, MOBILE_BP, PALETTE } from '@roedy/tokens';
-import { AT_BUTTON, frameCss, layerCss, owned, SR } from './styles.ts';
+import { AT_BUTTON, BOTTOM_INSET, frameCss, layerCss, owned, SR } from './styles.ts';
 
 const USED = [
   '--cnv',
@@ -50,16 +50,16 @@ ${SR}
 .none .online{display:none}
 @media (max-width:${MOBILE_BP - 0.02}px){.me{width:44px;height:44px}.me[aria-expanded="true"]{box-shadow:none}.me:hover{transform:none}.online{right:0;bottom:0}}
 
-.toast{display:none;position:fixed;inset:auto;left:50%;bottom:calc(32px + env(safe-area-inset-bottom,0px));width:max-content;max-width:calc(100% - 32px);margin:0;border:0;padding:10px 20px 10px 10px;align-items:center;gap:12px;overflow:visible;border-radius:9999px;background:var(--_ink);color:var(--_inkfg);box-shadow:0 20px 40px -12px rgba(43,34,28,.5);transform:translateX(-50%);animation:snToast 420ms cubic-bezier(.2,1.4,.3,1) both}
+.toast{display:none;position:fixed;inset:auto;left:50%;bottom:calc(32px + ${BOTTOM_INSET});width:max-content;max-width:calc(100% - 32px);margin:0;border:0;padding:10px 20px 10px 10px;align-items:center;gap:12px;overflow:visible;border-radius:9999px;background:var(--_ink);color:var(--_inkfg);box-shadow:0 20px 40px -12px rgba(43,34,28,.5);transform:translateX(-50%);animation:snToast 420ms cubic-bezier(.2,1.4,.3,1) both}
 .toast:popover-open{display:flex}
 .toast:not([popover]):not([hidden]){display:flex}
 .toast .tile{width:32px;height:32px;flex-shrink:0;border-radius:11px;transform:rotate(-6deg);background:var(--_danger);color:var(--_inkfg);display:grid;place-items:center;font-size:17px}
 .toast .text{min-width:0;font-size:14.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:${MOBILE_BP - 0.02}px){.toast{bottom:calc(24px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 24px)}}
+@media (max-width:${MOBILE_BP - 0.02}px){.toast{bottom:calc(24px + ${BOTTOM_INSET});max-width:calc(100% - 24px)}}
 @keyframes snToast{${KEYFRAMES.snToast}}
 
 ${layerCss('.toast')}
-.pop{padding:10px;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;border-radius:30px}
+.pop{padding:10px;width:340px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);overflow:auto;overscroll-behavior:contain;border-radius:30px}
 .pop.sheet{max-width:none}
 .body{display:contents}
 

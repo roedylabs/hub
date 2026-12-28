@@ -6,7 +6,7 @@
  * 2026-11-28); below 640 px it is the frame's sheet, the list scrolling
  * between the head and the room at the bottom.
  */
-import { frameCss, layerCss, SR, TOGGLE } from './styles.ts';
+import { BOTTOM_INSET, frameCss, layerCss, SR, TOGGLE } from './styles.ts';
 
 /** The panel's list scrolls from this height on (px); the sheet's takes the room there is. */
 export const LIST_MAX = 420;
@@ -28,10 +28,10 @@ ${TOGGLE}
 .badge[hidden]{display:none}
 
 ${layerCss('.badge')}
-.pop{padding:16px 10px 10px;width:min(392px,calc(100vw - 24px));max-height:calc(100vh - 24px);flex-direction:column;overflow:hidden;border-radius:28px}
+.pop{padding:16px 10px 10px;width:min(392px,calc(100% - 24px));max-height:calc(100% - 24px);flex-direction:column;overflow:hidden;border-radius:28px}
 .pop:popover-open{display:flex}
 .pop:not([popover]):not([hidden]){display:flex}
-.pop.sheet{padding:0 10px calc(28px + env(safe-area-inset-bottom,0px))}
+.pop.sheet{padding:0 10px calc(28px + ${BOTTOM_INSET})}
 .sheet .grip{margin:0 -10px 4px}
 .sheet .head{padding-right:6px}
 .body{min-height:0;max-height:${LIST_MAX}px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
