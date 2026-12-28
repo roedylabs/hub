@@ -1,6 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/actions/scrollbar.test.ts`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { zoomPage } from '../testing/zoom.ts';
+import { zoomPage } from '../testing/index.ts';
 import { OverlayScrollbar, SCROLLBAR, type ScrollbarProfile } from './scrollbar.ts';
 
 let bars: OverlayScrollbar[] = [];

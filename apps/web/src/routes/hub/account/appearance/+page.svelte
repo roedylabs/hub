@@ -23,12 +23,12 @@
     SettingsSegments,
     SettingsSwitch,
     ui,
-    zoomOf,
     type Density,
     type FontSize,
     type ModeName,
     type SettingsCardSlot,
   } from '@roedy/ui';
+  import { zoomOf } from '@roedy/ui/zoom';
   import { appearanceValues } from '#lib/appearance.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';

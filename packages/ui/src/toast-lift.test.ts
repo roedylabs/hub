@@ -1,6 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { zoomPage } from './testing/zoom.ts';
+import { zoomPage } from './testing/index.ts';
 import {
   BAR_STUCK_MAX,
   bottomBar,

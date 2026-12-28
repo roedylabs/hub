@@ -1,8 +1,7 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/swipe.test.ts`), trimmed to dragging sheets and dialogs and swiping
 // the toast; `toastSwipe` from Mail's layout.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pointer } from './testing/pointer.ts';
-import { zoomPage } from './testing/zoom.ts';
+import { pointer, zoomPage } from './testing/index.ts';
 import {
   closeSheet,
   dragSheet,

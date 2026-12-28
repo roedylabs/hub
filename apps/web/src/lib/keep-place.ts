@@ -7,7 +7,7 @@
  * empty list is marked `data-empty` and can take it (`tabindex="-1"`).
  */
 
-import { rectOf } from '@roedy/ui';
+import { rectOf } from '@roedy/ui/zoom';
 
 export interface PlaceOptions {
   /** A head that stays at the top while the rows scroll under it: what it covers is not on screen. */

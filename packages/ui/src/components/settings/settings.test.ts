@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import { typedWord, type SettingsAction, type SettingsCardSlot } from '../../settings-frame.ts';
 import { ui } from '../../state/ui.svelte.ts';
-import { violations } from '../../testing/axe.ts';
-import { pointer } from '../../testing/pointer.ts';
+import { pointer, violations, zoomPage } from '../../testing/index.ts';
 import SettingsBar from './SettingsBar.svelte';
 import SettingsButton from './SettingsButton.svelte';
 import SettingsCard from './SettingsCard.svelte';
@@ -14,6 +13,7 @@ import SettingsCode from './SettingsCode.svelte';
 import SettingsDialog from './SettingsDialog.svelte';
 import SettingsEmpty from './SettingsEmpty.svelte';
 import SettingsField from './SettingsField.svelte';
+import SettingsFilterChips from './SettingsFilterChips.svelte';
 import SettingsIndex from './SettingsIndex.svelte';
 import SettingsPage from './SettingsPage.svelte';
 import SettingsRow from './SettingsRow.svelte';
@@ -1070,6 +1070,35 @@ describe('SettingsSegments', () => {
 
     connectSettings({ lang: () => 'de' });
     expect(segments().getByRole('radio', { name: 'German, braucht Aufmerksamkeit' })).toBeInTheDocument();
+  });
+});
+
+describe('SettingsFilterChips', () => {
+  it('scrolls its line by the pixels of a zoomed page', async () => {
+    const undo = zoomPage(1.25);
+    const chip = (value: string) => ({ value, label: value, icon: 'ti-user' as const, count: null, countLabel: '' });
+    const view = render(SettingsFilterChips, {
+      label: 'Status',
+      single: true,
+      all: chip('All'),
+      chips: ['Active', 'Invited', 'Suspended'].map(chip),
+      value: [],
+      onchange: vi.fn(),
+      isMobile: true,
+    });
+    // Without a layout yet there is nothing to scroll.
+    await tick();
+    const line = view.getByRole('radiogroup');
+    const scrollTo = vi.fn();
+    line.scrollTo = scrollTo;
+    // Of its own pixels the line is 300 wide, and the last chip ends 421 from its start.
+    vi.spyOn(line, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 375, 50));
+    const last = view.getByRole('radio', { name: 'Suspended' });
+    vi.spyOn(last, 'getBoundingClientRect').mockReturnValue(new DOMRect(321 * 1.25, 0, 125, 40));
+    await view.rerender({ value: ['Suspended'] });
+    await tick();
+    undo();
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ left: 124, behavior: 'smooth' });
   });
 });
 

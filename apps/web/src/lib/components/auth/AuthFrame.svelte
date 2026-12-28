@@ -22,7 +22,8 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { AppIcon, errorTones, Icon, rectOf, ui } from '@roedy/ui';
+  import { AppIcon, errorTones, Icon, ui } from '@roedy/ui';
+  import { rectOf } from '@roedy/ui/zoom';
   import { AuthFit } from '#lib/auth-fit.svelte.ts';
   import { LOGOS } from '#lib/brand.ts';
   import type { Bars } from '#lib/components/auth/types.ts';

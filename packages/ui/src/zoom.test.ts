@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { zoomPage } from './testing/zoom.ts';
+import { zoomPage } from './testing/index.ts';
 import { rectOf, zoomOf } from './zoom.ts';
 
 let unzoom = () => {};

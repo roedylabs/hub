@@ -91,4 +91,3 @@ export * from './time-picker.ts';
 export * from './toast-lift.svelte.ts';
 export * from './undo.ts';
 export * from './wait.ts';
-export * from './zoom.ts';

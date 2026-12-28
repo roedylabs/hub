@@ -1,11 +1,12 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/Tooltip.test.ts`).
-import { render } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TIP_DELAY, tooltip } from '../actions/tooltip.ts';
 import { connectHub } from '../hub.svelte.ts';
 import { PREFS_KEY } from '../prefs.ts';
 import { ui } from '../state/ui.svelte.ts';
-import { zoomPage } from '../testing/zoom.ts';
+import { zoomPage } from '../testing/index.ts';
 import Tooltip from './Tooltip.svelte';
 
 let undo: (() => void)[] = [];
@@ -32,6 +33,23 @@ describe('Tooltip', () => {
     expect(getByRole('tooltip')).toHaveAttribute('id', 'sn-tip');
     // jsdom measures 0 × 0: centered above the element.
     expect(onplace).toHaveBeenCalledWith(expect.objectContaining({ phase: 'show', side: 'top', x: 120, y: 92 }));
+  });
+
+  it('is given the place of its element in the pixels of a zoomed page', async () => {
+    vi.useFakeTimers();
+    const button = document.body.appendChild(document.createElement('button'));
+    const action = tooltip(button, 'Edit');
+    undo.push(zoomPage(1.1), () => {
+      action?.destroy?.();
+      button.remove();
+      ui.tip = null;
+      vi.useRealTimers();
+    });
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(110, 220, 55, 44));
+    await fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    vi.advanceTimersByTime(TIP_DELAY);
+    const { x, y, w, h } = ui.tip!.anchor;
+    expect([x, y, w, h].map((n) => Math.round(n * 1000) / 1000)).toEqual([100, 200, 50, 40]);
   });
 
   it('stays in the window of a zoomed page', () => {
