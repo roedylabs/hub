@@ -244,7 +244,7 @@
 
 <!-- A name or an address: where it has no room in one line, it breaks after "@" and ".". -->
 {#snippet whole(text: string)}
-  {#each emailParts(text) as part, i (i)}{#if i}<wbr />{/if}{part}{/each}
+  {#each emailParts(text) as part, i (i)}{#if i}<wbr aria-hidden="true" />{/if}{part}{/each}
 {/snippet}
 
 {#snippet row(r: UserRow)}

@@ -121,7 +121,8 @@
       <AppIcon logo={eyebrowLogo} size={16} bare />{eyebrow}
     </span>
     <span id="st-g-{id}" class="title" role={status ? 'status' : undefined}>
-      {#each parts as part, i (i)}{#if i}<wbr />{/if}{part}{/each}
+      <!-- Hidden from screen readers: the name of the section would have a space at each -->
+      {#each parts as part, i (i)}{#if i}<wbr aria-hidden="true" />{/if}{part}{/each}
     </span>
     <span class="line">{text}</span>
     {#if facts.length}

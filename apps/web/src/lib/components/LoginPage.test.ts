@@ -355,7 +355,7 @@ describe('page sign-in, password', () => {
       await tick();
       expect(view.container.querySelector('.addr')).toHaveClass('tight');
       expect(parts()).toEqual(['max@', 'example.', 'net']);
-      expect(view.container.querySelectorAll('.addr wbr')).toHaveLength(3);
+      expect(view.container.querySelectorAll('.addr wbr[aria-hidden="true"]')).toHaveLength(3);
       expect(view.container.querySelector('.acct')).toHaveTextContent('max@example.net');
     });
   });

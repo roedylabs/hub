@@ -1240,7 +1240,7 @@ describe('SettingsHero’s title', () => {
   it('gives an address places to break at, which leave its text as it is', () => {
     const address = title('casey.new@example.com');
     expect(address.textContent).toBe('casey.new@example.com');
-    for (const wbr of address.querySelectorAll('wbr')) wbr.replaceWith('|');
+    for (const wbr of address.querySelectorAll('wbr[aria-hidden="true"]')) wbr.replaceWith('|');
     expect(address.textContent).toBe('casey.|new@|example.|com');
   });
 

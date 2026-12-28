@@ -97,7 +97,7 @@
       <span class="initial" aria-hidden="true">{initial}</span>
       {#if ui.isTight}
         <span class="addr tight">
-          {#each emailParts(ident) as part, i (i)}{part}<wbr />{/each}
+          {#each emailParts(ident) as part, i (i)}{part}<wbr aria-hidden="true" />{/each}
         </span>
       {:else}
         <span class="addr">{ident}</span>

@@ -482,6 +482,8 @@ describe('Administration › Users', () => {
     expect(rowOf(narrow, 'Sophie Taylor').querySelector('.mline')).toBeNull();
     expect(narrow.getByRole('button', { name: 'Sort by Name' })).toBeInTheDocument();
     expect(narrow.container.querySelector('.people')).toHaveClass('large');
+    // Its address breaks after "@" and ".", which no screen reader hears of.
+    expect(rowOf(narrow, 'Sophie Taylor').querySelectorAll('.sub wbr[aria-hidden="true"]')).toHaveLength(2);
     // Without a large font none of their texts takes two lines.
     prefs.set({ font_size: 'medium' });
     await tick();
