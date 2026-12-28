@@ -78,6 +78,17 @@ describe('the panel of the frame on a zoomed page', () => {
     expect(open(800, 600, 1.25)).toEqual(['546px', 'auto', '134px', '574px']);
   });
 
+  it('lies on whole pixels, on a zoomed page exactly at its button', () => {
+    const { zoom, open } = frame();
+    expect(open(800.4, 18.4)).toEqual(['546px', '72px', 'auto', '815px']);
+    expect(open(800.4, 600.4)[2]).toBe('314px');
+    zoom(1.25);
+    const [left, top] = open(800.4, 18.4, 1.25).map(parseFloat);
+    expect(left).toBeCloseTo(546.4);
+    expect(top).toBeCloseTo(72.4);
+    expect(parseFloat(open(800.4, 600.4, 1.25)[2]!)).toBeCloseTo(133.6);
+  });
+
   it('goes with its button when the page is zoomed while it is open, and not once it is closed', () => {
     const { layer, button, panel, zoom, open } = frame();
     expect(open(1000, 18)[0]).toBe('746px');
@@ -105,6 +116,25 @@ describe('the panel of the frame on a zoomed page', () => {
       expect(layer.sheet, `${at} px`).toBe(sheet);
     }
     expect(root.style.getPropertyValue('--_zoom')).toBe('1.25');
+  });
+
+  it('lets a message take more lines on a phone with little room by a large font, also without its panel', () => {
+    const { layer, root, zoom } = frame();
+    const width = vi.spyOn(document.documentElement, 'clientWidth', 'get');
+    const tight = (at: number) => {
+      width.mockReturnValue(at);
+      window.dispatchEvent(new Event('resize'));
+      layer.still();
+      return root.classList.contains('tight');
+    };
+    expect([350, 395, 640].map(tight)).toEqual([false, false, false]);
+    // 360 px of the page are 396 px of the window.
+    zoom(1.1);
+    expect([350, 395, 396, 640].map(tight)).toEqual([true, true, false, false]);
+    expect(root.style.getPropertyValue('--_zoom')).toBe('1.1');
+    zoom(0.92);
+    expect(tight(320)).toBe(false);
+    expect(ACCOUNT_CSS).toMatch(/\.tight \.toast \.text\{[^}]*white-space:normal/);
   });
 
   it('has no length of the window in its styles that is not the page’s', () => {
