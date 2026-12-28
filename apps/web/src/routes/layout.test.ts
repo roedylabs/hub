@@ -2284,6 +2284,33 @@ describe('shell of settings and administration (narrow desktop)', () => {
     expect(view.queryByRole('group', { name: 'Alex Example' })).toBeNull();
   });
 
+  it.each([
+    ['shows the brand’s name in the smallest window', 'medium', false],
+    ['leaves the search the room of the brand’s name there with a large font', 'large', true],
+  ])('%s', async (_, font_size, plateOnly) => {
+    const { view } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET settings': [{ body: { version: 1, settings: { lang: 'en', font_size } } }],
+    });
+    setNarrow(true);
+    await vi.waitFor(() => expect(document.documentElement.dataset.fontSize).toBe(font_size));
+    const brand = within(view.getByRole('banner')).getByRole('link', { name: 'Roedy Account' });
+    const name = within(brand).getByText('Roedy Account');
+    expect(name).not.toHaveClass('sr-only');
+    Object.defineProperty(window, 'innerWidth', { value: 660, configurable: true });
+    await fireEvent(window, new Event('resize'));
+    expect(name.classList.contains('sr-only')).toBe(plateOnly);
+    // Out of sight it is the link's name all the same, and its tooltip.
+    expect(brand).toHaveAccessibleName('Roedy Account');
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      ui.tip = null;
+      vi.useRealTimers();
+    });
+    await fireEvent.pointerEnter(brand, { pointerType: 'mouse' });
+    vi.runOnlyPendingTimers();
+    expect(ui.tip?.text).toBe(plateOnly ? 'Roedy Account' : undefined);
+  });
+
   it('shows the administration as the rail with the count on the tile of "Updates"', async () => {
     const { view } = await shellAt('/hub/admin/users', 'admin', false, {
       'GET admin/updates': [{ body: { available: 2 } }],
