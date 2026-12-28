@@ -1,7 +1,7 @@
-//! Sending a system mail with sending account, public address and the hub's
-//! name – for flows that wait for the result (email change), and for mails
-//! in the background (security notices, "Forgot password"). The result of
-//! every send keeps the status of the sending account up to date.
+//! Sending a system mail with sending account and public address – for flows
+//! that wait for the result (email change), and for mails in the background
+//! (security notices, "Forgot password"). The result of every send keeps the
+//! status of the sending account up to date.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/mailer/delivery.rs`).
 
@@ -14,7 +14,7 @@ use super::{
     Account, Mail, MailError,
     format::Format,
     system_mail::{self, Credentials, Outcome},
-    templates::{Brand, Context, Theme},
+    templates::{Context, Theme},
 };
 use crate::{app::AppState, db};
 
@@ -24,7 +24,6 @@ pub struct Delivery {
     /// The account's connection for the status.
     credentials: Credentials,
     public_url: Arc<Url>,
-    brand: Brand,
 }
 
 /// Why no mail goes out before it is rendered.
@@ -55,7 +54,6 @@ impl Delivery {
             account,
             credentials,
             public_url: state.public_url.clone(),
-            brand: Brand::default(),
         }
     }
 
@@ -80,7 +78,6 @@ impl Delivery {
         render: impl FnOnce(&Context<'_>) -> anyhow::Result<Mail>,
     ) -> anyhow::Result<Result<(), MailError>> {
         let ctx = Context {
-            brand: &self.brand,
             theme: Theme::Light,
             format,
             public_url: &self.public_url,

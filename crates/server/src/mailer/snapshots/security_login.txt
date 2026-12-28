@@ -10,6 +10,4 @@ Wasn’t this you? Sign out the device and change your password:
 https://hub.example.com/hub/account/security
 
 --
-Example Ltd · support@example.com
-Legal notice: https://example.com/imprint
-Privacy policy: https://example.com/privacy
+Roedy Hub

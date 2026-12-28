@@ -800,17 +800,13 @@ mod tests {
     }
 
     fn texts(outbox: &Outbox) -> Vec<String> {
-        use crate::mailer::templates::{Brand, Theme};
-        let (brand, url) = (
-            Brand::default(),
-            url::Url::parse("https://hub.example.com").unwrap(),
-        );
+        use crate::mailer::templates::Theme;
+        let url = url::Url::parse("https://hub.example.com").unwrap();
         outbox
             .0
             .iter()
             .map(|pending| {
                 let ctx = Context {
-                    brand: &brand,
                     theme: Theme::Light,
                     format: &pending.format,
                     public_url: &url,

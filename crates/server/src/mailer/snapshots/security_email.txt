@@ -16,6 +16,4 @@ https://hub.example.com/hub/account/security
 If this was you, you don’t need to do anything.
 
 --
-Example Ltd · support@example.com
-Legal notice: https://example.com/imprint
-Privacy policy: https://example.com/privacy
+Roedy Hub
