@@ -52,13 +52,15 @@
 
   /** The font size the page shows. */
   let size: FontSize = prefs.values.font_size;
-  /** How far the page had been scrolled for the sizes chosen here when it last showed each of them. */
-  const scrolled: Record<FontSize, number> = { small: 0, medium: 0, large: 0 };
-  /** Where the page is scrolled to, by its events: when it gets lower, the browser changes `scrollTop` at once. */
+  /** How far the page had been scrolled for the sizes chosen here when it last showed each, until they are saved. */
+  const UNSCROLLED: Record<FontSize, number> = { small: 0, medium: 0, large: 0 };
+  let scrolled = UNSCROLLED;
+  /** What the page scrolls in, and how far it is by the events: when it gets lower, the browser changes that at once. */
+  let main: HTMLElement | null | undefined;
   let scrollTop = 0;
 
   function noteScroll({ target }: Event) {
-    if (target instanceof HTMLElement && target.localName === 'main') scrollTop = target.scrollTop;
+    if (main && target === main) scrollTop = main.scrollTop;
   }
 
   /**
@@ -67,16 +69,19 @@
    */
   async function setSize(font_size: FontSize) {
     const choice = document.querySelector('[role="radiogroup"][aria-labelledby="st-l-size"]');
-    const main = choice?.closest('main');
+    main = choice?.closest('main');
     const before = choice ? rectOf(choice).top * zoomOf(choice) : 0;
     const from = (main?.scrollTop ?? 0) - scrolled[size];
     size = font_size;
-    void set({ font_size });
+    const saved = set({ font_size });
     await tick();
     if (!choice || !main) return;
     main.scrollTop += rectOf(choice).top - before / zoomOf(choice);
     scrollTop = main.scrollTop;
-    scrolled[font_size] = scrollTop - from;
+    scrolled = { ...scrolled, [font_size]: scrollTop - from };
+    await saved;
+    // Saved or gone back by now: if the size changes later, it was chosen in another tab, and the page stays.
+    scrolled = UNSCROLLED;
   }
 
   // A size that is not saved goes back, and the page to where it was with the size that is left. At once: `save()` answers
@@ -85,7 +90,6 @@
     const { font_size } = values;
     const back = scrolled[font_size] - scrolled[size];
     size = font_size;
-    const main = document.querySelector('main');
     if (main && back) main.scrollTop = scrollTop + back;
   });
 

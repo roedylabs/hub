@@ -32,6 +32,25 @@ async function loaded(api: ApiRoutes = {}, stored = STORED) {
   return view;
 }
 
+/**
+ * The page in the layout's `main`, scrolled to its end, 200 px, with the font size's row 500 px down it. With a smaller
+ * font the end is further up: the browser moves the page there before anything else can.
+ */
+function atEnd(view: { container: HTMLElement }) {
+  const main = document.body.appendChild(document.createElement('main'));
+  main.append(view.container);
+  const ends = { small: 130, medium: 200, large: 272 };
+  const zooms = { small: 0.92, medium: 1, large: 1.1 };
+  let top = 200;
+  Object.defineProperty(main, 'scrollTop', {
+    get: () => (top = Math.min(top, ends[prefs.values.font_size])),
+    set: (to: number) => (top = Math.min(to, ends[prefs.values.font_size])),
+  });
+  screen.getByRole('radiogroup', { name: 'Font size' }).getBoundingClientRect = () =>
+    new DOMRect(0, (500 - main.scrollTop) * zooms[prefs.values.font_size], 240, 44);
+  return main;
+}
+
 const puts = (view: { calls: { method: string; body?: unknown }[] }) =>
   view.calls.filter((c) => c.method === 'PUT').map((c) => c.body);
 
@@ -251,7 +270,6 @@ describe('Appearance page', () => {
     main.remove();
   });
 
-  // The page ends at 200 px, with a smaller font further up: the browser moves it there before anything else can.
   it.each([
     { name: 'Large', waits: false, chosen: 500 - 300 / 1.1, back: 200 },
     { name: 'Small', waits: false, chosen: 130, back: 200 },
@@ -266,18 +284,8 @@ describe('Appearance page', () => {
         () => new Promise<never>(() => {}),
       ],
     });
-    const main = document.body.appendChild(document.createElement('main'));
-    main.append(view.container);
-    const ends = { small: 130, medium: 200, large: 272 };
-    let top = 200;
-    Object.defineProperty(main, 'scrollTop', {
-      get: () => (top = Math.min(top, ends[prefs.values.font_size])),
-      set: (to: number) => (top = Math.min(to, ends[prefs.values.font_size])),
-    });
-    const zooms = { small: 0.92, medium: 1, large: 1.1 };
-    const row = screen.getByRole('radiogroup', { name: 'Font size' });
-    row.getBoundingClientRect = () => new DOMRect(0, (500 - main.scrollTop) * zooms[prefs.values.font_size], 240, 44);
-    const unzoom = zoomPage(name === 'Large' ? zooms.large : zooms.small);
+    const main = atEnd(view);
+    const unzoom = zoomPage(name === 'Large' ? 1.1 : 0.92);
     await fireEvent.click(group('Font size').getByRole('radio', { name }));
     await vi.waitFor(() => expect(main.scrollTop).toBeCloseTo(chosen));
     unzoom();
@@ -290,6 +298,26 @@ describe('Appearance page', () => {
     await vi.waitFor(() => expect(prefs.values.font_size).toBe('medium'));
     await new Promise((resolve) => setTimeout(resolve));
     expect(main.scrollTop).toBeCloseTo(back);
+    main.remove();
+  });
+
+  it('stays where it is when another tab changes the size once the one chosen here is saved', async () => {
+    const view = await loaded({
+      'GET settings': [{ body: STORED }, saved(5, { font_size: 'medium' })],
+      'PUT settings': [saved(4, { font_size: 'small' })],
+    });
+    const main = atEnd(view);
+    const unzoom = zoomPage(0.92);
+    await fireEvent.click(group('Font size').getByRole('radio', { name: 'Small' }));
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    unzoom();
+    expect(main.scrollTop).toBe(130);
+    main.scrollTop = 0;
+    await fireEvent.scroll(main);
+    await prefs.follow();
+    await tick();
+    expect(checked('Font size')).toHaveTextContent('Medium');
+    expect(main.scrollTop).toBe(0);
     main.remove();
   });
 
