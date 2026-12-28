@@ -4,7 +4,8 @@
  * sets them, the tokens' light or dark values (`.dark`) where it does not.
  * The panel looks like the switcher's menu (design variant A, approved on
  * 2026-11-28); below 640 px it is the frame's sheet, the list scrolling
- * between the head and the room at the bottom.
+ * between the head and the room at the bottom. On an enlarged page the number
+ * of the new ones goes under a title that leaves it no room beside the buttons.
  */
 import { BOTTOM_INSET, frameCss, layerCss, SR, TOGGLE } from './styles.ts';
 
@@ -44,6 +45,9 @@ ${layerCss('.badge')}
 .pill{background:var(--_accsoft);color:var(--_deep);font-size:12px;font-weight:800;padding:3px 9px;border-radius:9999px;white-space:nowrap}
 .pill[hidden]{display:none}
 .acts{margin-left:auto;display:flex;gap:2px}
+.large .head{position:relative;flex-wrap:wrap;row-gap:4px;min-height:46px;padding-right:92px}
+.large .acts{position:absolute;inset:2px 8px 8px auto;align-items:center}
+.large .sheet .acts{right:6px}
 .ib{width:36px;height:36px;border-radius:9999px;display:grid;place-items:center;color:var(--_mfg);font-size:19px;transition:background-color var(--_dur)}
 @media (hover:hover){.ib:not(:disabled):hover{background:var(--_hov);color:var(--_fg)}}
 .ib:not(:disabled):active{background:var(--_hov)}
