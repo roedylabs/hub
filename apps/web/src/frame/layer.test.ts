@@ -118,26 +118,19 @@ describe('the panel of the frame on a zoomed page', () => {
     expect(root.style.getPropertyValue('--_zoom')).toBe('1.25');
   });
 
-  it('lets a message take more lines where the zoom leaves little room, also without its panel', () => {
+  it('lets a message take more lines on a page that is enlarged, also without its panel', () => {
     const { layer, root, zoom } = frame();
-    const width = vi.spyOn(document.documentElement, 'clientWidth', 'get');
-    const tight = (at: number) => {
-      width.mockReturnValue(at);
-      window.dispatchEvent(new Event('resize'));
+    const large = () => {
       layer.still();
-      return root.classList.contains('tight');
+      return root.classList.contains('large');
     };
-    expect([350, 395, 640].map(tight)).toEqual([false, false, false]);
-    // 360 px of the page are 396 px of the window.
+    expect(large()).toBe(false);
     zoom(1.1);
-    expect([350, 395, 396, 640].map(tight)).toEqual([true, true, false, false]);
+    expect(large()).toBe(true);
     expect(root.style.getPropertyValue('--_zoom')).toBe('1.1');
-    // An app that zooms more leaves as little in a larger window.
-    zoom(2);
-    expect([700, 720].map(tight)).toEqual([true, false]);
     zoom(0.92);
-    expect(tight(320)).toBe(false);
-    expect(ACCOUNT_CSS).toMatch(/\.tight \.toast \.text\{[^}]*white-space:normal/);
+    expect(large()).toBe(false);
+    expect(ACCOUNT_CSS).toMatch(/\.large \.toast \.text\{[^}]*white-space:normal/);
   });
 
   it('has no length of the window in its styles that is not the page’s', () => {

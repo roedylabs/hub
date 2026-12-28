@@ -13,7 +13,7 @@
  * (Tab) and Escape, which gives the focus back to what opened it (`show(opener)`), else to the button. Under a modal
  * dialog that comes over it in the top layer ("No connection") it stays open as it is.
  */
-import { MIN_PHONE, MOBILE_BP } from '@roedy/tokens';
+import { MOBILE_BP } from '@roedy/tokens';
 import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
 import { rectOf, zoomOf } from '@roedy/ui/zoom';
 
@@ -218,14 +218,14 @@ export class Layer {
 
   /**
    * How much the page is zoomed, or the part of it that holds the frame. The frame is as large as what is around it,
-   * only the phone's insets are the window's (`--_zoom` in the style sheets). Where the zoom leaves less room than on
-   * the smallest phone, a message takes more than one line (`.tight`, as `ui.isTight` of `@roedy/ui`).
+   * only the phone's insets are the window's (`--_zoom` in the style sheets). Enlarged, a message that does not fit one
+   * line takes more (`.large`, as the toast of `@roedy/ui`).
    */
   #zoomed(): number {
     const { host, root } = this.#o;
     const zoom = zoomOf(host);
     root.style.setProperty('--_zoom', String(zoom));
-    root.classList.toggle('tight', zoom > 1 && Math.round(this.#width() / zoom) < MIN_PHONE);
+    root.classList.toggle('large', zoom > 1);
     return zoom;
   }
 

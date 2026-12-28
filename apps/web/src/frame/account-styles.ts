@@ -56,7 +56,7 @@ ${SR}
 .toast .tile{width:32px;height:32px;flex-shrink:0;border-radius:11px;transform:rotate(-6deg);background:var(--_danger);color:var(--_inkfg);display:grid;place-items:center;font-size:17px}
 .toast .text{min-width:0;font-size:14.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:${MOBILE_BP - 0.02}px){.toast{bottom:calc(24px + ${BOTTOM_INSET});max-width:calc(100% - 24px)}}
-.tight .toast .text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;line-height:1.3;white-space:normal;text-wrap:balance}
+.large .toast .text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;line-height:1.3;white-space:normal;text-wrap:balance}
 @keyframes snToast{${KEYFRAMES.snToast}}
 
 ${layerCss('.toast')}
