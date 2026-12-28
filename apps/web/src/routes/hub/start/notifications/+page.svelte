@@ -254,7 +254,7 @@
   </span>
 {/snippet}
 
-<div class="page" class:mobile={isMobile} class:narrow={ui.isNarrow}>
+<div class="page" class:mobile={isMobile} class:narrow={ui.isNarrow} class:tight={isMobile && ui.isTight}>
   <div class="head" bind:this={head}>
     <div class="line">
       <h1>{m.nav_notifications()}</h1>
@@ -370,6 +370,7 @@
     --section: 28px;
     --load-card-top: var(--section);
 
+    container-type: inline-size;
     width: 100%;
     max-width: 860px;
     margin: 0 auto;
@@ -422,10 +423,18 @@
     text-overflow: ellipsis;
   }
 
-  /* The smallest phones: "Benachrichtigungen" stays whole beside the two icons. */
-  @media (max-width: 389.98px) {
+  /* The smallest phones, with less room than one of 390 px, whose page is 26 px narrower: "Benachrichtigungen" stays
+     whole beside the two icons. */
+  @container (width < 364px) {
     .mobile h1 {
       font-size: 21px;
+    }
+  }
+
+  /* With a large font there is still less */
+  @container (width < 328px) {
+    .tight h1 {
+      font-size: 18px;
     }
   }
 

@@ -98,8 +98,8 @@ export function setLargePhone(on: boolean): void {
 }
 
 /** Turns the window into the narrow desktop (`ui.isNarrow`: the settings' sidebar a rail) or back into the desktop. */
-export function setNarrow(on: boolean, width = NARROW_DESKTOP): void {
-  setWidth(on ? width : null);
+export function setNarrow(on: boolean): void {
+  setWidth(on ? NARROW_DESKTOP : null);
 }
 
 /** Undoes the sign-in, the window size, the address and the stubs; for `afterEach`. */

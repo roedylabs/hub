@@ -526,6 +526,7 @@
       desc={!session.systemMail ? m.nt_mail_desc_no_mail() : test.sent ? m.nt_test_desc() : m.nt_mail_desc()}
       chips={test.sent ? [{ label: m.nt_test_chip(), tone: 'ok', icon: 'ti-circle-check' }] : []}
       tile={{ icon: 'ti-mail' }}
+      stack={ui.isTight}
       editorPad={isMobile ? '2px 14px 16px' : '0 16px 16px'}
       {isMobile}
     >

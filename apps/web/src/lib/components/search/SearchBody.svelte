@@ -11,7 +11,7 @@
   arrow keys move between them, Space or Enter chooses.
 -->
 <script lang="ts">
-  import { AppIcon, Icon, radiogroup, ui } from '@roedy/ui';
+  import { AppIcon, Icon, radiogroup } from '@roedy/ui';
   import { LOGOS } from '#lib/brand.ts';
   import type { SearchRow, SearchView } from '#lib/search.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -50,7 +50,7 @@
   </span>
 {/snippet}
 
-<div class="body" class:mobile class:large={prefs.values.font_size === 'large'} class:tight={mobile && ui.isTight}>
+<div class="body" class:mobile class:large={prefs.values.font_size === 'large'}>
   <div class="scopes" role="radiogroup" aria-label={m.search_scope_title()} use:radiogroup={{ select: false }}>
     {#each v.scopes as sc (sc.key)}
       <button
@@ -515,9 +515,13 @@
     font-size: 13.5px;
   }
 
-  /* The phone with a large font: what a hit says about itself in two lines */
-  .tight .meta {
+  /* With a large font, what a hit says about itself takes a second line where it needs one */
+  .large .meta {
     white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
   }
 
   .go {

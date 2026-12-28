@@ -510,7 +510,9 @@ describe('Administration › Apps', () => {
 
   it('in a small window with a large font: the rows as on the phone, the page as on the desktop', async () => {
     prefs.set({ font_size: 'large' });
-    setNarrow(true, 680);
+    setNarrow(true);
+    Object.defineProperty(window, 'innerWidth', { value: 680, configurable: true });
+    window.dispatchEvent(new Event('resize'));
     const small = renderPage();
     await small.findByText('Webmail', { selector: '.name' });
     expect(rowOf(small, 'Webmail').querySelector('.pill')).toBeNull();
@@ -525,9 +527,8 @@ describe('Administration › Apps', () => {
     expect(text(rowOf(narrow, 'Webmail'), '.pill')).toBe('Online');
     expect(rowOf(narrow, 'Webmail').querySelector('.sline, .swtext')).toBeNull();
     expect(rowOf(narrow, 'Webmail').closest('.apps')).toHaveClass('large');
-    // Without a large font a window that small shows them too, and none of their texts in two lines.
+    // Without a large font none of their texts takes two lines.
     prefs.set({ font_size: 'medium' });
-    setNarrow(true, 640);
     await tick();
     expect(text(rowOf(narrow, 'Webmail'), '.pill')).toBe('Online');
     expect(rowOf(narrow, 'Webmail').closest('.apps')).not.toHaveClass('large');

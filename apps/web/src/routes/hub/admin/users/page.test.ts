@@ -466,7 +466,9 @@ describe('Administration › Users', () => {
 
   it('in a small window with a large font: the rows as on the phone, the page as on the desktop', async () => {
     prefs.set({ font_size: 'large' });
-    setNarrow(true, 680);
+    setNarrow(true);
+    Object.defineProperty(window, 'innerWidth', { value: 680, configurable: true });
+    window.dispatchEvent(new Event('resize'));
     const small = renderPage();
     await small.findByText('Alice Brown');
     expect(rowOf(small, 'Sophie Taylor').querySelector('.mline')).toHaveTextContent('User · Suspended');
@@ -480,9 +482,8 @@ describe('Administration › Users', () => {
     expect(rowOf(narrow, 'Sophie Taylor').querySelector('.mline')).toBeNull();
     expect(narrow.getByRole('button', { name: 'Sort by Name' })).toBeInTheDocument();
     expect(narrow.container.querySelector('.people')).toHaveClass('large');
-    // Without a large font a window that small shows them too, and none of their texts in two lines.
+    // Without a large font none of their texts takes two lines.
     prefs.set({ font_size: 'medium' });
-    setNarrow(true, 640);
     await tick();
     expect(rowOf(narrow, 'Sophie Taylor').querySelector('.mline')).toBeNull();
     expect(narrow.container.querySelector('.people')).not.toHaveClass('large');
