@@ -72,6 +72,23 @@ describe('the account of the page', () => {
     expect(named()).toEqual([null, ANNA, null]);
   });
 
+  it('is waited for while it is being asked whose the page is, but by nothing that needs no answer to that', async () => {
+    const { named } = hub();
+    shown = '';
+    const answered = Promise.withResolvers<void>();
+    connectAccount({ id: () => shown, asked: () => (shown === '' ? answered.promise : undefined), refused });
+    const waiting = [appFetch('/x'), api('GET', 'apps'), apiBlob('GET', 'auth/me/export/download')];
+    await api('GET', 'session');
+    await api('GET', 'settings', undefined, { account: null });
+    await api('PUT', 'settings', {}, { account: MAX });
+    await appFetch('/x', { headers: { [ACCOUNT_HEADER]: MAX } });
+    expect(named()).toEqual([null, null, MAX, MAX]);
+    shown = ANNA;
+    answered.resolve();
+    await Promise.all(waiting);
+    expect(named().slice(4)).toEqual([ANNA, ANNA, ANNA]);
+  });
+
   it('gives way to the one a request is for', async () => {
     const { named } = hub();
     await api('PUT', 'settings', {}, { account: MAX });

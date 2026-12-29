@@ -14,8 +14,17 @@ export const ACCOUNT_HEADER = 'X-Roedy-Account';
 
 /** How the package learns whose the page is, and the page that this is out of date. */
 export interface PageAccount {
-  /** The account's ID (`user.id` of `GET /api/v1/session`); `undefined` while the page shows none or it is not known. */
+  /**
+   * The account's ID (`user.id` of `GET /api/v1/session`); `undefined` while the page shows none. `''`, which the hub
+   * refuses like any other that is not signed in, while the page is somebody's and it is not known whose.
+   */
   id: () => string | undefined;
+  /**
+   * While it is being asked whose the page is: settles, and never rejects, once that is over, with an answer or without.
+   * Requests wait for it. One that went out before could be answered for someone else than the page then takes for its
+   * account, and what it shows and what it changes would be two people's.
+   */
+  asked?: () => Promise<unknown> | undefined;
   /**
    * The hub has refused a request of the page, as someone else is signed in by now. Nothing happened, and nobody sends
    * it again: the page asks who that is and goes on with them. Called for every request refused, before its sender gets
@@ -31,9 +40,23 @@ export function connectAccount(account: PageAccount | null): void {
   page = account;
 }
 
-/** The ID of the account the page shows, as far as it is known: also for requests that `appFetch` does not send. */
+/**
+ * The ID of the account the page shows, also for requests that `appFetch` does not send; `''` while it is not known
+ * whose the page is (`PageAccount.id`).
+ */
 export function pageAccount(): string | undefined {
   return page?.id();
+}
+
+/**
+ * The account a request of the page is for: at once, or as soon as it is known whose the page is (`asked`). `signal`,
+ * the request's own, ends the wait.
+ */
+export function accountFor(signal?: AbortSignal | null): string | undefined | Promise<string | undefined> {
+  const asked = signal?.aborted ? undefined : page?.asked?.();
+  if (!asked) return pageAccount();
+  const ended = new Promise<void>((end) => signal?.addEventListener('abort', () => end(), { once: true }));
+  return Promise.race([asked, ended]).then(pageAccount);
 }
 
 /** The headers `fetch` would send: those in `init` replace those of a `Request`. */

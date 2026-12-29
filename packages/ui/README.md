@@ -51,11 +51,12 @@ page only with `ui.developer`.
 
 It also makes the account of that session the page's
 (`docs/app-contract.md` › The account of a page). `appFetch` and `api` name it
-from then on in every request to the page's own origin, the app's API as well as
-the hub's, and the hub refuses them once someone else has signed in in another
-tab: nothing happens, and the sender gets the 409 `account_mismatch`. The
-package then asks who is signed in and loads the page anew. An app that may have
-something unsaved asks first:
+in every request to the page's own origin, the app's API as well as the hub's.
+Until the hub has said whose the page is they wait, so an app that has that
+answer already passes it on: `connectHub({ session })`. Once someone else has
+signed in in another tab, the hub refuses them: nothing happens, and the sender
+gets the 409 `account_mismatch`. The package then asks who is signed in and
+loads the page anew. An app that may have something unsaved asks first:
 
 ```ts
 connectHub({

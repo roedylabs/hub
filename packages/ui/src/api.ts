@@ -11,7 +11,7 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/api.ts`) without the
  * installed-app header and maintenance mode.
  */
-import { pageAccount } from './account.ts';
+import { accountFor } from './account.ts';
 import { fetchFor, network, recordUnanswered } from './state/network.svelte.ts';
 
 export const API_BASE = '/api/v1';
@@ -70,9 +70,9 @@ export interface ApiOptions {
 /** What the hub tells everyone, and who is signed in: that is for whoever asks. */
 const ANYONES = /^(public\/|session$)/;
 
-/** The account a request for `path` names, if any. */
-function accountOf(path: string, { account }: ApiOptions): string | undefined {
-  if (account === undefined && !ANYONES.test(path)) return pageAccount();
+/** The account a request for `path` names, if any: at once, or as soon as it is known whose the page is. */
+function accountOf(path: string, { account, signal }: ApiOptions): ReturnType<typeof accountFor> {
+  if (account === undefined && !ANYONES.test(path)) return accountFor(signal);
   return account ?? undefined;
 }
 
@@ -106,15 +106,16 @@ export async function api<T>(method: Method, path: string, body?: unknown, optio
 
 /** Sends a request in the name of `account` and reads the whole answer; without one `NetworkError`. */
 async function answerTo<T>(
-  account: string | undefined,
+  account: ReturnType<typeof accountFor>,
   url: string,
   init: RequestInit,
   read: (res: Response) => Promise<T>,
 ): Promise<{ res: Response; body: T }> {
+  const named = account instanceof Promise ? await account : account;
   const { epoch } = network;
   let res: Response | undefined;
   try {
-    res = await fetchFor(account, url, init);
+    res = await fetchFor(named, url, init);
     return { res, body: await read(res) };
   } catch (error) {
     // The body broke off after the headers (connection lost, `signal` expired): no answer either – also for the

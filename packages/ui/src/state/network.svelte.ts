@@ -18,7 +18,7 @@
  * response" is a settable field (`network.unanswered`), so that an app adds
  * its own (Mail: `isJmapError(error, 'unreachable')`).
  */
-import { accountNamed, inNameOf, noticeRefusal, pageAccount } from '../account.ts';
+import { accountFor, accountNamed, inNameOf, noticeRefusal } from '../account.ts';
 import { texts } from '../i18n.ts';
 import { devLog } from './devlog.svelte.ts';
 
@@ -272,6 +272,12 @@ export function pollVisible(target: Window, ms: number, visible: () => boolean, 
   };
 }
 
+/** The signal that ends a request; `signal: null` in `init` drops the request's own, as in `fetch`. */
+function signalOf(input: RequestInfo | URL, init: RequestInit | undefined): AbortSignal | null {
+  if (init?.signal !== undefined) return init.signal;
+  return input instanceof Request ? input.signal : null;
+}
+
 /** Reason of an expired `AbortSignal.timeout()`. */
 function isTimeout(reason: unknown): boolean {
   return reason instanceof DOMException && reason.name === 'TimeoutError';
@@ -287,15 +293,17 @@ function isTimeout(reason: unknown): boolean {
  * stream keeps running in the simulation, but the app fetches its changes
  * with requests that fail here again.
  *
- * A request to the page's own origin names the account the page shows, once
- * that is known (`connectAccount`), unless it names one itself: if someone
- * else is signed in by now, the hub refuses it before anything happens, and
- * the page hears of it before the caller gets the answer (409
- * `account_mismatch`).
+ * A request to the page's own origin names the account the page shows
+ * (`connectAccount`), and waits while it is still being asked whose the page
+ * is, unless it names one itself: if someone else is signed in by now, the hub
+ * refuses it before anything happens, and the page hears of it before the
+ * caller gets the answer (409 `account_mismatch`).
  */
 export const appFetch: typeof fetch = async (input, init) => {
-  const own = originOf(input) === originOf('/');
-  return fetchFor(own ? (accountNamed(input, init) ?? pageAccount()) : undefined, input, init);
+  if (originOf(input) !== originOf('/')) return fetchFor(undefined, input, init);
+  const account = accountNamed(input, init) ?? accountFor(signalOf(input, init));
+  // At once if that is known: a page that is being closed sends nothing any later.
+  return fetchFor(account instanceof Promise ? await account : account, input, init);
 };
 
 /** `appFetch` in the name of `account`, or of none, whoever the page shows. */
@@ -329,9 +337,8 @@ export async function recordUnanswered(
   epoch: number,
 ): Promise<boolean> {
   // Cancelled by the caller (also with a reason of its own, e.g. a `TypeError`): no answer was awaited. A
-  // deadline (`AbortSignal.timeout()`) is no cancellation: no answer in time counts. `signal: null` in `init`
-  // drops the request's own signal, as in `fetch`.
-  const signal = init?.signal !== undefined ? init.signal : input instanceof Request ? input.signal : null;
+  // deadline (`AbortSignal.timeout()`) is no cancellation: no answer in time counts.
+  const signal = signalOf(input, init);
   if (signal?.aborted && !isTimeout(signal.reason)) return false;
   if (network.simulated || network.epoch !== epoch || !network.unanswered(error)) return false;
   const there = network.failed(input);

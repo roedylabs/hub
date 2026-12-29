@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ACCOUNT_HEADER } from './account.ts';
+import { api } from './api.ts';
 import { firstDayOfWeek, formatDate, formatNumber, formatTime } from './date.ts';
 import { connectHub, hubLang, hubPrefs, type SignedInUser } from './hub.svelte.ts';
 import { DEFAULT_PREFS, PREFS_KEY } from './prefs.ts';
@@ -192,10 +193,10 @@ describe('connectHub: the account of the page', () => {
 
   /**
    * The hub with one browser session, `signedIn`'s: it refuses what another account is named for, as the gateway does
-   * for the app's own API. `null`: signed out. `down`: no answers.
+   * for the app's own API. `null`: signed out. `down`: no answers, `silent`: none about who is signed in.
    */
   function hub(signedIn: SignedInUser | null = ANNA) {
-    const state = { signedIn, down: false, sent: [] as string[] };
+    const state = { signedIn, down: false, silent: false, sent: [] as string[] };
     const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
     vi.stubGlobal(
       'fetch',
@@ -204,6 +205,7 @@ describe('connectHub: the account of the page', () => {
         state.sent.push(`${path} ${account}`);
         if (state.down) return Promise.reject(new TypeError('Failed to fetch'));
         if (path === SESSION) {
+          if (state.silent) return Promise.resolve(answer(500, { error: 'internal' }));
           const user = state.signedIn;
           return Promise.resolve(user ? answer(200, { user, prefs: {} }) : answer(401, { error: 'unauthorized' }));
         }
@@ -225,21 +227,121 @@ describe('connectHub: the account of the page', () => {
     return reload;
   }
 
-  it('is the session’s: the app’s own API names it from then on, until the disconnect', async () => {
+  it('is the session’s: the app’s own API waits for it and names it from then on, until the disconnect', async () => {
     const state = hub();
     disconnect = connectHub({ root: null });
-    await appFetch('/mail/api/v1/a');
-    await settled();
-    await appFetch('/mail/api/v1/b');
+    await Promise.all([appFetch('/mail/api/v1/a'), api('GET', 'apps')]);
+    // At once by now: a request of a page that is being closed does not go out any later.
+    const last = appFetch('/mail/api/v1/b', { method: 'POST', keepalive: true });
+    expect(state.sent.at(-1)).toBe(`/mail/api/v1/b ${ANNA.id}`);
+    await last;
     disconnect();
     disconnect = undefined;
     await appFetch('/mail/api/v1/c');
-    expect(state.sent).toEqual([
-      `${SESSION} null`,
-      '/mail/api/v1/a null',
+    expect(state.sent.shift()).toBe(`${SESSION} null`);
+    expect(state.sent.toSorted()).toEqual([
+      `/api/v1/apps ${ANNA.id}`,
+      `/mail/api/v1/a ${ANNA.id}`,
       `/mail/api/v1/b ${ANNA.id}`,
       '/mail/api/v1/c null',
     ]);
+  });
+
+  it('keeps a request that is given up meanwhile from waiting, and one for another origin', async () => {
+    const answered = Promise.withResolvers<Response>();
+    const sent: string[] = [];
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      if (path === SESSION) return answered.promise;
+      sent.push(path);
+      return init?.signal?.aborted ? Promise.reject(init.signal.reason as Error) : Promise.resolve(new Response('{}'));
+    });
+    disconnect = connectHub({ root: null });
+    const given = new AbortController();
+    const waiting = appFetch('/mail/api/v1/a', { signal: given.signal });
+    await appFetch('https://mail.example.test/jmap/');
+    await settled();
+    expect(sent).toEqual(['https://mail.example.test/jmap/']);
+    given.abort();
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+    answered.resolve(new Response('{}'));
+  });
+
+  it('is nobody’s while the hub does not say: what gets through is refused, not answered for whoever it is', async () => {
+    const state = hub();
+    const reload = stubReload();
+    state.silent = true;
+    disconnect = connectHub({ root: null });
+    expect((await appFetch('/mail/api/v1/a')).status).toBe(409);
+    await settled();
+    expect(reload).not.toHaveBeenCalled();
+    // Someone else has signed in by the time it does: it is their page then, as it has shown nothing so far.
+    state.signedIn = MAX;
+    state.silent = false;
+    expect((await appFetch('/mail/api/v1/b')).status).toBe(200);
+    expect(state.sent.filter((sent) => sent.startsWith('/mail'))).toEqual([
+      '/mail/api/v1/a ',
+      `/mail/api/v1/b ${MAX.id}`,
+    ]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('loads the page anew after a request refused as nobody’s, though it is known by then whose the page is', async () => {
+    const reload = stubReload();
+    const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+    const late = Promise.withResolvers<Response>();
+    const silent = () => Promise.resolve(answer(500, { error: 'internal' }));
+    const known = () => Promise.resolve(answer(200, { user: ANNA, prefs: {} }));
+    // At the start, before the request, after its refusal, and before the next one.
+    const said = [silent, silent, () => late.promise, known];
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      if (path === SESSION) return said.shift()!();
+      const named = new Headers(init?.headers).get(ACCOUNT_HEADER) === ANNA.id;
+      return Promise.resolve(named ? answer(200, {}) : answer(409, { error: 'account_mismatch' }));
+    });
+    disconnect = connectHub({ root: null });
+    await settled();
+    expect((await appFetch('/mail/api/v1/a')).status).toBe(409);
+    expect((await appFetch('/mail/api/v1/b')).status).toBe(200);
+    expect(reload).not.toHaveBeenCalled();
+    // The first one has not got what it asked for, and nobody sends it again.
+    late.resolve(answer(200, { user: ANNA, prefs: {} }));
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  it('is not waited for any longer than the hub may take to say it', async () => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    const sent: (string | null)[] = [];
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      if (path !== SESSION) {
+        if (path.startsWith('/mail')) sent.push(new Headers(init?.headers).get(ACCOUNT_HEADER));
+        return Promise.resolve(new Response('{}'));
+      }
+      return new Promise((_, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason as Error));
+      });
+    });
+    disconnect = connectHub({ root: null });
+    const waiting = appFetch('/mail/api/v1/a');
+    await settled();
+    expect(sent).toEqual([]);
+    deadline.abort(new DOMException('Too late', 'TimeoutError'));
+    await waiting;
+    // A service worker may answer it; the hub would refuse it.
+    expect(sent).toEqual(['']);
+  });
+
+  it('is nobody’s once the hub has said so, and what the page asks for then names none', async () => {
+    const state = hub(null);
+    disconnect = connectHub({ root: null });
+    expect((await appFetch('/mail/api/v1/a')).status).toBe(401);
+    // Whoever signs in elsewhere is not the one it shows, also once the connection was away.
+    state.signedIn = MAX;
+    network.simulate(true);
+    network.simulate(false);
+    await settled();
+    await appFetch('/mail/api/v1/b');
+    expect(state.sent).toEqual([`${SESSION} null`, '/mail/api/v1/a null', '/mail/api/v1/b null']);
   });
 
   it('is known at once from a session the app has loaded itself, and not without one', async () => {
@@ -335,10 +437,14 @@ describe('connectHub: the account of the page', () => {
     disconnect = connectHub({ root: null });
     await vi.waitFor(() => expect(network.offline).toBe(true));
     state.down = false;
-    await appFetch('/mail/api/v1/a');
+    state.sent.length = 0;
+    // For the settings, too, which nobody else asks for.
+    network.simulate(true);
+    network.simulate(false);
     await settled();
-    await appFetch('/mail/api/v1/b');
-    expect(state.sent.slice(-3)).toEqual(['/mail/api/v1/a null', `${SESSION} null`, `/mail/api/v1/b ${ANNA.id}`]);
+    expect(state.sent).toEqual([`${SESSION} null`]);
+    await appFetch('/mail/api/v1/a');
+    expect(state.sent).toEqual([`${SESSION} null`, `/mail/api/v1/a ${ANNA.id}`]);
     // Known for good: another return asks nothing.
     const before = asked(state);
     network.simulate(true);

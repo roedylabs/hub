@@ -11,17 +11,17 @@
  * tab arrive as `storage` events, a choice in the frame's account menu of
  * this one as its event `change`.
  *
- * It also makes the account of that session the page's: from then on
- * `appFetch` and `api` name it in every request (docs/app-contract.md › The
- * account of a page). Once the hub refuses one, as someone else is signed in
- * by now, the package asks who that is and tells the app
+ * It also makes the account of that session the page's: `appFetch` and `api`
+ * name it in every request and wait until it is known (docs/app-contract.md ›
+ * The account of a page). Once the hub refuses one, as someone else is signed
+ * in by now, the package asks who that is and tells the app
  * (`accountChanged`), or loads the page anew.
  *
  * The hub's own web app connects its state with `connectSettings()` and
  * `connectAccount()` instead.
  */
 import { connectAccount } from './account.ts';
-import { api, isApiError, isRecord } from './api.ts';
+import { api, ApiError, isApiError, isRecord } from './api.ts';
 import {
   applyDisplay,
   browserStorage,
@@ -60,8 +60,9 @@ export interface ConnectHubOptions {
   /** Storage with the copy; default `localStorage`. */
   storage?: Pick<Storage, 'getItem'>;
   /**
-   * The answer of `GET /api/v1/session`, if the app has already loaded it. `false`: only the copy and the events after
-   * it; the package then does not know whose the page is, and its requests name no account.
+   * The answer of `GET /api/v1/session`, if the app has already loaded it: then no request has to wait for it. `false`:
+   * only the copy and the events after it; the package then does not know whose the page is, and its requests name no
+   * account.
    */
   session?: false | { user?: unknown; prefs?: unknown };
   /**
@@ -73,6 +74,9 @@ export interface ConnectHubOptions {
    */
   accountChanged?: (now: SignedInUser | null) => void | Promise<void>;
 }
+
+/** So long the hub may take to say whose the page is: a service worker may have answers to what waits for that. */
+const ANSWER_MS = 10_000;
 
 /** The user of a `GET /api/v1/session` body, else `null`. */
 function userOf(body: unknown): SignedInUser | null {
@@ -159,45 +163,62 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
       })
     : () => {};
 
-  /** Whose the page is: the account signed in when it loaded. That stays until the page loads anew. */
-  let account: string | undefined;
+  /**
+   * Whose the page is: the account signed in when it loaded. That stays until the page loads anew. `undefined` if nobody
+   * was, or if it is not to be asked (`session: false`). `''` until the hub has said: what gets through to it meanwhile
+   * it refuses, rather than answer for whoever is signed in just then.
+   */
+  let account = options.session === undefined ? '' : userOf(options.session)?.id;
   /** The hub has refused a request, and who is signed in is being asked, or the app told. */
   let asking = false;
   const refused = async () => {
     if (asking) return;
     asking = true;
+    const named = account;
     try {
       // Without an answer the next refusal asks again.
       const now = await signedIn().catch(() => undefined);
       // Signed in again meanwhile: the page goes on.
-      if (!live || now === undefined || now?.id === account) return;
+      if (!live || now === undefined || now?.id === named) return;
       if (options.accountChanged) await options.accountChanged(now);
       else location.reload();
     } finally {
       asking = false;
     }
   };
-  connectAccount({ id: () => account, refused: () => void refused() });
 
   const load = async (session: Promise<unknown>) => {
     const before = changes;
-    // Signed out or no connection: the copy stays.
-    const body = await session.catch(() => null);
-    if (!live || !isRecord(body)) return;
-    account ??= userOf(body)?.id;
+    let body: unknown;
+    try {
+      body = await session;
+    } catch (error) {
+      // The copy stays. Signed out, the page is nobody's; without an answer it is still open whose.
+      if (error instanceof ApiError && error.status < 500) account = undefined;
+      return;
+    }
+    if (!live) return;
+    if (account === '') account = userOf(body)?.id;
     // A change after the request started is newer than this answer.
-    if (before === changes && isRecord(body.prefs)) take(knownPrefs(body.prefs));
+    if (before === changes && isRecord(body) && isRecord(body.prefs)) take(knownPrefs(body.prefs));
   };
+  /** The question whose the page is, while it is on its way. */
+  let question: Promise<void> | undefined;
+  /** Asks that, as long as the hub has not said so: at the start, with every request and once it can be reached again. */
+  const asked = () => {
+    if (account !== '') return undefined;
+    return (question ??= load(api('GET', 'session', undefined, { signal: AbortSignal.timeout(ANSWER_MS) })).finally(
+      () => (question = undefined),
+    ));
+  };
+  connectAccount({ id: () => account, asked, refused: () => void refused() });
+
   let stopReturn = () => {};
-  if (options.session) {
-    account = userOf(options.session)?.id;
-    void load(Promise.resolve(options.session));
-  } else if (options.session === undefined) {
-    void load(api('GET', 'session'));
+  if (options.session) void load(Promise.resolve(options.session));
+  else if (options.session === undefined) {
+    void asked();
     // Opened without a connection, as an installed app may be: the answer is still to come.
-    stopReturn = network.onReturn(() => {
-      if (account === undefined) void load(api('GET', 'session'));
-    });
+    stopReturn = network.onReturn(() => void asked());
   }
 
   return () => {
