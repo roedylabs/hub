@@ -1,7 +1,7 @@
-//! Sending a system mail with sending account, public address and the hub's
-//! name – for flows that wait for the result (email change), and for mails
-//! in the background (security notices, "Forgot password"). The result of
-//! every send keeps the status of the sending account up to date.
+//! Sending a system mail with sending account and public address – for flows
+//! that wait for the result (email change), and for mails in the background
+//! (security notices, "Forgot password"). The result of every send keeps the
+//! status of the sending account up to date.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/mailer/delivery.rs`).
 
@@ -14,18 +14,16 @@ use super::{
     Account, Mail, MailError,
     format::Format,
     system_mail::{self, Credentials, Outcome},
-    templates::{Brand, Context, Theme},
+    templates::{Context, Theme},
 };
 use crate::{app::AppState, db};
 
 /// Everything a system mail needs.
 pub struct Delivery {
     account: Account,
-    /// Connection of the stored account for the status; `None` when
-    /// testing a draft with a different connection ([`Self::for_account`]).
-    credentials: Option<Credentials>,
+    /// The account's connection for the status.
+    credentials: Credentials,
     public_url: Arc<Url>,
-    brand: Brand,
 }
 
 /// Why no mail goes out before it is rendered.
@@ -46,22 +44,16 @@ impl Delivery {
         let Some((account, credentials)) = account else {
             return Ok(Err(Unavailable::NoSystemMail));
         };
-        Ok(Ok(Self::for_account(state, account, Some(credentials))))
+        Ok(Ok(Self::for_account(state, account, credentials)))
     }
 
-    /// For a specific account, also from a draft (the test email from
-    /// Administration › Email). The send only writes the status with
-    /// `credentials`, i.e. for the stored connection.
-    pub fn for_account(
-        state: &AppState,
-        account: Account,
-        credentials: Option<Credentials>,
-    ) -> Self {
+    /// With the sending account loaded before (the test email from
+    /// Administration › Email, which checks it first).
+    pub fn for_account(state: &AppState, account: Account, credentials: Credentials) -> Self {
         Self {
             account,
             credentials,
             public_url: state.public_url.clone(),
-            brand: Brand::default(),
         }
     }
 
@@ -86,7 +78,6 @@ impl Delivery {
         render: impl FnOnce(&Context<'_>) -> anyhow::Result<Mail>,
     ) -> anyhow::Result<Result<(), MailError>> {
         let ctx = Context {
-            brand: &self.brand,
             theme: Theme::Light,
             format,
             public_url: &self.public_url,
@@ -94,9 +85,8 @@ impl Delivery {
         };
         let mail = render(&ctx)?;
         let result = state.mailer.send(&self.account, &mail).await;
-        if let (Some(credentials), Some(outcome)) =
-            (self.credentials.clone(), Outcome::of_send(&result))
-        {
+        if let Some(outcome) = Outcome::of_send(&result) {
+            let credentials = self.credentials.clone();
             // The status is secondary: if writing it fails, the
             // send still counts.
             let written = db::call(&state.db, move |conn| {

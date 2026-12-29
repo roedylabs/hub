@@ -12,7 +12,7 @@ Gerät: {{ v.device }}
 
 Ihre bisherige Adresse bleibt gültig, bis die neue Adresse über den Link in der Bestätigungsmail bestätigt wird. Der Link ist 24 Stunden gültig.
 
-Waren Sie das nicht? Melden Sie alle anderen Geräte ab, ändern Sie Ihr Passwort und verwerfen Sie die Änderung unter Konto > Profil:
+Waren Sie das nicht? Verwerfen Sie die Änderung unter Konto > Profil, melden Sie alle anderen Geräte ab und ändern Sie Ihr Passwort:
 {{ v.link }}
 
 Waren Sie es selbst, müssen Sie nichts tun.

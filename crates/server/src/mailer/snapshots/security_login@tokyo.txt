@@ -10,6 +10,4 @@ Waren Sie das nicht? Melden Sie das Gerät ab und ändern Sie Ihr Passwort:
 https://hub.example.com/hub/account/security
 
 --
-Example Ltd · support@example.com
-Impressum: https://example.com/imprint
-Datenschutz: https://example.com/privacy
+Roedy Hub

@@ -8,8 +8,9 @@
 //! ([`trim_bell`]) and is from then on like one that was only delivered. A
 //! notification the user removes is only marked ([`delete`]) and kept
 //! [`KEY_DAYS`], so that its sender's key still finds it; the job
-//! `notification_retention` deletes it then, and every notification after
-//! [`KEEP_DAYS`] or beyond the newest [`MAX_PER_USER`] ([`retain`]).
+//! `notification_retention` deletes it then, every notification after
+//! [`KEEP_DAYS`], and what lies beyond the newest [`MAX_PER_USER`] once no
+//! email or push waits for it any more ([`retain`]).
 //!
 //! Taken over from Roedy Mail (`db/repo/notifications.rs`) with texts by
 //! language instead of an event and its details, the sending app and the
@@ -23,7 +24,8 @@ use rusqlite::{Connection, OptionalExtension as _};
 /// Notifications are kept this many days.
 pub const KEEP_DAYS: u32 = 90;
 /// At most this many per user; older ones go first: off the bell at once
-/// ([`trim_bell`]), deleted once a day ([`retain`]).
+/// ([`trim_bell`]), deleted once a day unless their email or push still waits
+/// ([`retain`]).
 pub const MAX_PER_USER: usize = 200;
 /// A removed notification is kept this many days for its key.
 pub const KEY_DAYS: u32 = 7;
@@ -253,7 +255,10 @@ pub struct Retained {
 /// `keep_days` and, per user, those beyond the newest `max_per_user` not
 /// removed. One beyond the limit whose sender gave a key and that is younger
 /// than `key_days` is only marked removed, so that its key still answers
-/// for `key_days`.
+/// for `key_days`. One beyond the limit whose email or push still waits stays
+/// as it is until that went out or was given up: neither a deleted nor a
+/// removed one is delivered. It counts all the same: which ones are the newest
+/// does not depend on what waits.
 pub fn retain(
     conn: &Connection,
     keep_days: u32,
@@ -281,7 +286,7 @@ pub fn retain(
     let beyond = "SELECT id FROM ( \
            SELECT id, row_number() OVER (PARTITION BY user_id ORDER BY rowid DESC) AS n \
            FROM notifications WHERE deleted_at IS NULL) \
-         WHERE n > ?1";
+         WHERE n > ?1 AND id NOT IN (SELECT notification_id FROM notification_deliveries)";
     let mut deleted = collect(
         &format!(
             "DELETE FROM notifications WHERE created_at < {} OR deleted_at < {} \
@@ -405,6 +410,7 @@ pub(crate) mod tests {
     use crate::db::repo::{
         app_access,
         apps::{self, tests::manifest},
+        notification_deliveries as deliveries,
         users::{self, Role, tests::conn},
     };
 
@@ -443,6 +449,23 @@ pub(crate) mod tests {
 
     fn ids(list: &[Notification]) -> Vec<&str> {
         list.iter().map(|n| n.id.as_str()).collect()
+    }
+
+    /// The IDs of the stored notifications: those not removed and those marked
+    /// removed.
+    fn stored(conn: &Connection) -> (String, String) {
+        let ids = |removed: bool| -> String {
+            conn.prepare(
+                "SELECT id FROM notifications WHERE (deleted_at IS NOT NULL) = ?1 ORDER BY id",
+            )
+            .unwrap()
+            .query_map([removed], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<String>>>()
+            .unwrap()
+            .join(" ")
+        };
+        (ids(false), ids(true))
     }
 
     #[test]
@@ -645,6 +668,10 @@ pub(crate) mod tests {
         age("N0", "created_at", 91);
         age("N1", "deleted_at", 8);
         age("N2", "deleted_at", 6);
+        // An email that still waits keeps neither of the first two.
+        for id in ["N0", "N1"] {
+            deliveries::insert(&conn, id, &alex, Channel::Email).unwrap();
+        }
         // N0 too old, N1 removed long enough; of N2 (removed), N3 and N4 the
         // newest one not removed stays.
         let alex2 = alex.clone();
@@ -655,14 +682,7 @@ pub(crate) mod tests {
                 users: vec![alex2]
             }
         );
-        let left: Vec<String> = conn
-            .prepare("SELECT id FROM notifications ORDER BY id")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        assert_eq!(left, ["N2", "N4"]);
+        assert_eq!(stored(&conn), ("N4".into(), "N2".into()));
     }
 
     #[test]
@@ -686,6 +706,65 @@ pub(crate) mod tests {
             retain(&conn, KEEP_DAYS, KEY_DAYS, 1).unwrap(),
             Retained::default()
         );
+    }
+
+    /// The digest or the end of the quiet hours may come after the daily run:
+    /// a notification it deleted or marked removed by then would never be
+    /// delivered.
+    #[test]
+    fn the_limit_spares_what_waits_for_email_or_push() {
+        let (conn, _) = conn_with_app();
+        let alex = add(&conn, "alex", Role::User);
+        let (email, push) = (Some(Channel::Email), Some(Channel::Push));
+        for (id, key, waits) in [
+            ("E1", None, email),
+            ("E2", Some("e2"), email),
+            ("P1", None, push),
+            ("P2", Some("p2"), push),
+            ("N1", None, None),
+            ("N2", Some("n2"), None),
+            // The newest two; a waiting one counts like any other.
+            ("N3", None, email),
+            ("N4", None, None),
+        ] {
+            insert(&conn, new(id, &alex, None, key)).unwrap();
+            if let Some(channel) = waits {
+                deliveries::insert(&conn, id, &alex, channel).unwrap();
+            }
+        }
+        let run = || retain(&conn, KEEP_DAYS, KEY_DAYS, 2).unwrap();
+        assert_eq!(run().deleted, 1);
+        assert_eq!(stored(&conn), ("E1 E2 N3 N4 P1 P2".into(), "N2".into()));
+        // Nor does a later run take them while they wait.
+        assert_eq!(run(), Retained::default());
+
+        // The emails went out, the pushes were given up: now they go, those
+        // with a recent key only marked.
+        let now = "2999-01-01T00:00:00Z";
+        let pending = |channel| -> Vec<String> {
+            deliveries::pending(&conn, channel, &alex, now)
+                .unwrap()
+                .into_iter()
+                .filter(|p| p.live && p.notification_id != "N3")
+                .map(|p| p.id)
+                .collect()
+        };
+        assert_eq!(
+            deliveries::delete(&conn, &pending(Channel::Email)).unwrap(),
+            2
+        );
+        assert_eq!(
+            deliveries::failed(&conn, &pending(Channel::Push), now, 1).unwrap(),
+            2
+        );
+        assert_eq!(
+            run(),
+            Retained {
+                deleted: 2,
+                users: vec![alex.clone()]
+            }
+        );
+        assert_eq!(stored(&conn), ("N3 N4".into(), "E2 N2 P2".into()));
     }
 
     #[test]

@@ -5,9 +5,9 @@
 //!   "Last checked" and the account's identities.
 //! - `PUT admin/system-mail`: changes the given fields; the hub checks a new
 //!   connection right afterwards and responds with the result.
-//! - `POST admin/system-mail/test`: checks the draft (missing fields from the
-//!   stored account) without saving; with `to` a test email then goes to this
-//!   address.
+//! - `POST admin/system-mail/test`: checks the stored account again; with `to`
+//!   a test email then goes to this address. Without an account 502
+//!   `mail_failed`.
 //!
 //! The account is the hub's own on a Stalwart server: its address
 //! (`server_url`), the email address (`user`) and an app password. Another
@@ -50,9 +50,10 @@ use crate::{
         repo::audit_log::{self, Category, Entry},
     },
     mailer::{
-        Account, MailError,
+        MailError,
         delivery::Delivery,
         format::Format,
+        mail_failed,
         system_mail::{self, Credentials, Identity, Outcome, SystemMail},
         templates::SystemTest,
     },
@@ -157,8 +158,8 @@ async fn show(State(state): State<AppState>, _: AdminUser) -> Result<Json<View>,
     Ok(Json(db::call(&state.db, |conn| View::load(conn)).await?))
 }
 
-/// Body of `PUT` and `test`: the changed fields of the draft; `to` only for
-/// the test. No `Debug`, like `Changes`: both hold the secret in plain text.
+/// Body of `PUT`: the changed fields. No `Debug`, like `Changes`: both hold
+/// the secret in plain text.
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Body {
@@ -175,7 +176,6 @@ struct Body {
     #[serde(default, deserialize_with = "nullable")]
     reply_to: Option<Option<String>>,
     keep_sent: Option<bool>,
-    to: Option<String>,
 }
 
 /// Validated changes; `None` = unchanged, for the optional fields
@@ -216,8 +216,8 @@ fn optional_text(value: Option<Option<String>>) -> Option<Option<String>> {
 
 impl Body {
     /// Checks the fields one by one; [`apply`] checks required
-    /// fields on the result. Returns the changes and `to`.
-    fn checked(self) -> Result<(Changes, Option<String>), ApiError> {
+    /// fields on the result.
+    fn checked(self) -> Result<Changes, ApiError> {
         let mut errors = FieldErrors::default();
         let server_url = match self
             .server_url
@@ -269,6 +269,32 @@ impl Body {
                 errors.code("reply_to", "invalid");
             }
         }
+        if !errors.is_empty() {
+            return Err(errors.into_error());
+        }
+        Ok(Changes {
+            server_url,
+            user,
+            app_password,
+            identity_id,
+            sender_name,
+            reply_to,
+            keep_sent: self.keep_sent,
+        })
+    }
+}
+
+/// Body of `test`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TestBody {
+    /// Recipient of a test email; without it only the check.
+    to: Option<String>,
+}
+
+impl TestBody {
+    fn checked(self) -> Result<Option<String>, ApiError> {
+        let mut errors = FieldErrors::default();
         let to = self.to.map(|to| to.trim().to_owned());
         if let Some(to) = &to {
             if to.chars().count() > MAX_REPLY_TO {
@@ -280,16 +306,7 @@ impl Body {
         if !errors.is_empty() {
             return Err(errors.into_error());
         }
-        let changes = Changes {
-            server_url,
-            user,
-            app_password,
-            identity_id,
-            sender_name,
-            reply_to,
-            keep_sent: self.keep_sent,
-        };
-        Ok((changes, to))
+        Ok(to)
     }
 }
 
@@ -391,10 +408,7 @@ async fn update(
     ip: ClientIp,
     JsonBody(body): JsonBody<Body>,
 ) -> Result<Json<View>, ApiError> {
-    if body.to.is_some() {
-        return Err(ApiError::BadRequest("unknown field `to`".into()));
-    }
-    let (changes, _) = body.checked()?;
+    let changes = body.checked()?;
     let secrets = state.secrets.clone();
     let saved = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
@@ -466,53 +480,34 @@ pub(super) fn rejection(error: &MailError) -> ApiError {
     }
 }
 
-/// What a test needs: the draft's account and, if it is the stored one, its
-/// connection for the status.
-struct Draft {
-    account: Account,
-    saved: Option<Credentials>,
-    /// Language and formats of the administrator for the test email.
-    format: Format,
-}
-
-/// "Test connection" and "Send" (Test section) with the draft.
+/// "Test connection" and "Send" (Test section) with the stored account.
 async fn test(
     State(state): State<AppState>,
     AdminUser(admin): AdminUser,
-    JsonBody(body): JsonBody<Body>,
+    JsonBody(body): JsonBody<TestBody>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let (changes, to) = body.checked()?;
+    let to = body.checked()?;
     let secrets = state.secrets.clone();
     let admin_id = admin.id.clone();
-    let draft = db::call(&state.db, move |conn| {
-        let current = system_mail::load(conn)?;
-        let applied = match apply(&secrets, current.as_ref(), changes)? {
-            Ok(applied) => applied,
-            Err(errors) => return Ok(Err(errors.into_error())),
-        };
-        let saved = (!applied.new_connection).then(|| applied.mail.credentials());
-        let account = applied.mail.account(&secrets)?;
-        let format: Format = settings::format_of(conn, &admin_id)?;
-        Ok(Ok(Draft {
-            account,
-            saved,
-            format,
-        }))
+    let (stored, format) = db::call(&state.db, move |conn| {
+        let stored = system_mail::account_with_credentials(conn, &secrets)?;
+        // Language and formats of the administrator for the test email.
+        Ok((stored, settings::format_of(conn, &admin_id)?))
     })
-    .await??;
+    .await?;
+    let Some((account, credentials)) = stored else {
+        return Err(mail_failed());
+    };
 
-    let identities: Vec<Identity> = match state.mailer.test(&draft.account).await {
+    let identities: Vec<Identity> = match state.mailer.test(&account).await {
         Ok(identities) => identities.into_iter().map(Into::into).collect(),
         Err(error) => {
-            if let Some(saved) = draft.saved {
-                record(&state, saved, Outcome::failed(&error)).await?;
-            }
+            record(&state, credentials, Outcome::failed(&error)).await?;
             return Err(rejection(&error));
         }
     };
-    if let Some(saved) = draft.saved.clone() {
-        record(&state, saved, Outcome::Ok(Some(identities.clone()))).await?;
-    }
+    let outcome = Outcome::Ok(Some(identities.clone()));
+    record(&state, credentials.clone(), outcome).await?;
     let Some(to) = to else {
         return Ok(Json(json!({ "identities": identities, "sent": false })));
     };
@@ -520,21 +515,23 @@ async fn test(
     state
         .limiter
         .acquire(&TEST_MAIL, Key::User(admin.id.clone()))?;
-    send_test(&state, draft, to).await?;
+    let delivery = Delivery::for_account(&state, account, credentials);
+    send_test(&state, delivery, format, to).await?;
     Ok(Json(json!({ "identities": identities, "sent": true })))
 }
 
 /// Sends the test email in a separate task: if the call aborts, sending still
-/// does not stop halfway. With the stored account's connection,
-/// [`Delivery`] writes the result to the status.
-async fn send_test(state: &AppState, draft: Draft, to: String) -> Result<(), ApiError> {
+/// does not stop halfway.
+async fn send_test(
+    state: &AppState,
+    delivery: Delivery,
+    format: Format,
+    to: String,
+) -> Result<(), ApiError> {
     let worker = state.clone();
     let task = tokio::spawn(async move {
-        let delivery = Delivery::for_account(&worker, draft.account, draft.saved);
         let sent = delivery
-            .send(&worker, &draft.format, |ctx| {
-                SystemTest { to: &to }.render(ctx)
-            })
+            .send(&worker, &format, |ctx| SystemTest { to: &to }.render(ctx))
             .await?;
         Ok::<_, anyhow::Error>(sent.map_err(|error| rejection(&error)))
     });
@@ -566,24 +563,33 @@ mod tests {
 
     use super::*;
 
-    fn checked(value: Value) -> Result<(Changes, Option<String>), Value> {
-        let body: Body = serde_json::from_value(value).unwrap();
-        body.checked().map_err(|error| match error {
+    /// `fields` of a 422.
+    fn fields(error: ApiError) -> Value {
+        match error {
             ApiError::Rejected { status, extra, .. } => {
                 assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
                 extra["fields"].clone()
             }
             other => panic!("not a 422: {other:?}"),
-        })
+        }
+    }
+
+    fn checked(value: Value) -> Result<Changes, Value> {
+        let body: Body = serde_json::from_value(value).unwrap();
+        body.checked().map_err(fields)
+    }
+
+    fn recipient(value: Value) -> Result<Option<String>, Value> {
+        let body: TestBody = serde_json::from_value(value).unwrap();
+        body.checked().map_err(fields)
     }
 
     #[test]
     fn fields_are_trimmed_and_emptied() {
-        let (changes, to) = checked(json!({
+        let changes = checked(json!({
             "server_url": " https://Mail.Example.com/ ", "user": " noreply@example.org ",
             "app_password": "", "identity_id": "",
             "sender_name": "  ", "reply_to": null, "keep_sent": false,
-            "to": " max@example.com ",
         }))
         .unwrap();
         assert_eq!(
@@ -596,12 +602,11 @@ mod tests {
         assert_eq!(changes.sender_name, Some(None));
         assert_eq!(changes.reply_to, Some(None));
         assert_eq!(changes.keep_sent, Some(false));
-        assert_eq!(to.as_deref(), Some("max@example.com"));
 
-        let (changes, to) = checked(json!({})).unwrap();
-        assert!(changes.identity_id.is_none() && changes.server_url.is_none() && to.is_none());
+        let changes = checked(json!({})).unwrap();
+        assert!(changes.identity_id.is_none() && changes.server_url.is_none());
         // The password stays as it is – even with spaces.
-        let (changes, _) = checked(json!({
+        let changes = checked(json!({
             "app_password": " a b ", "server_url": "https://mail.example.com",
         }))
         .unwrap();
@@ -614,7 +619,7 @@ mod tests {
             "server_url": "http://mail.example.com", "user": "no reply",
             "app_password": "a\u{7}b",
             "identity_id": "i\n1", "sender_name": "x".repeat(101),
-            "reply_to": "no-at", "to": "",
+            "reply_to": "no-at",
         }))
         .unwrap_err();
         let code = |field: &str| errors[field]["code"].as_str().unwrap().to_owned();
@@ -624,20 +629,17 @@ mod tests {
         assert_eq!(code("identity_id"), "invalid");
         assert_eq!(code("sender_name"), "too_long");
         assert_eq!(code("reply_to"), "invalid");
-        assert_eq!(code("to"), "required");
 
         let errors = checked(json!({
             "server_url": "", "user": "",
             "sender_name": "Ex\u{200b}ample",
             "reply_to": format!("{}@example.org", "a".repeat(250)),
-            "to": "max@",
         }))
         .unwrap_err();
         assert_eq!(errors["server_url"]["code"], "required");
         assert_eq!(errors["user"]["code"], "required");
         assert_eq!(errors["sender_name"]["code"], "invalid");
         assert_eq!(errors["reply_to"]["code"], "too_long");
-        assert_eq!(errors["to"]["code"], "invalid");
 
         // A new app password only with the address the form showed.
         let errors = checked(json!({ "app_password": "new" })).unwrap_err();
@@ -645,10 +647,29 @@ mod tests {
     }
 
     #[test]
+    fn the_test_takes_a_recipient() {
+        assert_eq!(recipient(json!({})).unwrap(), None);
+        let to = recipient(json!({ "to": " max@example.com " })).unwrap();
+        assert_eq!(to.as_deref(), Some("max@example.com"));
+        let long = format!("{}@example.org", "a".repeat(250));
+        for (to, code) in [("", "required"), ("max@", "invalid"), (&long, "too_long")] {
+            let errors = recipient(json!({ "to": to })).unwrap_err();
+            assert_eq!(errors, json!({ "to": { "code": code } }), "{to}");
+        }
+    }
+
+    #[test]
     fn unknown_fields_are_rejected() {
-        for field in ["url", "pass", "server_id", "auth", "token"] {
+        for field in ["url", "pass", "server_id", "auth", "token", "to"] {
             assert!(
                 serde_json::from_value::<Body>(json!({ field: "x" })).is_err(),
+                "{field}"
+            );
+        }
+        // The test takes no draft.
+        for field in ["server_url", "user", "app_password", "identity_id"] {
+            assert!(
+                serde_json::from_value::<TestBody>(json!({ field: "x" })).is_err(),
                 "{field}"
             );
         }

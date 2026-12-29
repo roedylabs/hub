@@ -16,6 +16,4 @@ https://hub.example.com/hub/account/security
 You receive this message whenever an access token is created for your account.
 
 --
-Example Ltd · support@example.com
-Legal notice: https://example.com/imprint
-Privacy policy: https://example.com/privacy
+Roedy Hub

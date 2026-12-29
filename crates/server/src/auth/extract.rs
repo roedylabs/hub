@@ -25,7 +25,7 @@
 use std::convert::Infallible;
 
 use axum::{
-    extract::{FromRequestParts, MatchedPath, OptionalFromRequestParts, Request, State},
+    extract::{FromRequestParts, OptionalFromRequestParts, Request, State},
     http::{HeaderValue, StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse as _, Response},
@@ -116,14 +116,10 @@ async fn with_token(
         None => None,
     };
     let user = found.ok_or(ApiError::Unauthorized)?;
-    // The route the router matched (it routes before this middleware runs),
-    // not the path: no value in it is taken for another route. Without one –
-    // no route, the API's fallback – nothing is reached.
-    let route = request
-        .extensions()
-        .get::<MatchedPath>()
-        .and_then(|matched| matched.as_str().strip_prefix(api::PREFIX));
-    if !route.is_some_and(|route| access_token::reaches(request.method(), route)) {
+    // Without a route – the API's fallback – nothing is reached.
+    if !api::matched_route(request)
+        .is_some_and(|route| access_token::reaches(request.method(), route))
+    {
         return Err(token_not_allowed());
     }
     request.extensions_mut().insert(user);

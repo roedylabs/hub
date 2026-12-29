@@ -30,7 +30,6 @@ use crate::{
         repo::audit_log::{self, Category, Entry},
     },
     instance::Localized,
-    mailer::templates::is_link,
 };
 
 /// Longest texts per language in characters.
@@ -47,12 +46,14 @@ async fn show(State(state): State<AppState>, _: AdminUser) -> Json<Banner> {
     Json(state.instance.banner())
 }
 
-/// The link as the page checks it: `https://` only, with a dot in the host.
+/// The link as the page checks it: `https://` only, with a dot in the host
+/// and without whitespace and control characters (which the URL parser would
+/// otherwise silently remove).
 pub fn is_banner_link(value: &str) -> bool {
-    is_link(value)
-        && value
-            .get(..8)
-            .is_some_and(|start| start.eq_ignore_ascii_case("https://"))
+    value
+        .get(..8)
+        .is_some_and(|start| start.eq_ignore_ascii_case("https://"))
+        && !value.chars().any(|c| c.is_whitespace() || c.is_control())
         && Url::parse(value).is_ok_and(|url| url.host_str().is_some_and(|host| host.contains('.')))
 }
 
@@ -289,6 +290,10 @@ mod tests {
             "https://localhost",
             "example.com",
             "javascript:alert(1)",
+            "data:text/html,x",
+            "https://",
+            "https://exa mple.com",
+            "https://example.com/\n",
         ] {
             assert!(!is_banner_link(bad), "{bad}");
         }

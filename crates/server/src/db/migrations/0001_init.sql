@@ -508,8 +508,8 @@ CREATE TABLE tls_certificates (
 
 -- Notifications (`notifications`), from an app over the internal API or from
 -- the hub itself (no app). Texts are stored by language and picked when
--- reading. One the user gets only by email or push is stored too (`bell` 0),
--- for its key and as the source of the deliveries.
+-- reading. One that is not at the bell (`bell` 0) is stored too, for its key
+-- and as the source of the deliveries.
 CREATE TABLE notifications (
     -- ULID; the order of the bell is the `rowid`'s (insertion).
     id         TEXT PRIMARY KEY,
@@ -527,9 +527,11 @@ CREATE TABLE notifications (
     key        TEXT CHECK (key IS NULL OR length(key) BETWEEN 1 AND 128),
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     read_at    TEXT,
-    -- Removed by the user: no longer shown, kept a while for its `key`.
+    -- Removed, by the user or as beyond the newest: no longer shown, kept a
+    -- while for its `key`.
     deleted_at TEXT,
-    -- 1: shown at the bell; 0: only delivered by email or push.
+    -- 1: shown at the bell; 0: only delivered by email or push, or pushed off
+    -- the bell by newer ones.
     bell       INTEGER NOT NULL DEFAULT 1 CHECK (bell IN (0, 1))
 ) STRICT;
 
