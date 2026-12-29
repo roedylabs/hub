@@ -167,24 +167,32 @@ describe('the frame of a page', () => {
     expect(shown()).toEqual(['Robin Example', 'Contacts', 'For Robin']);
   });
 
-  it('shows them in the switcher once that is back in the page, though an answer from before came outside', async () => {
-    const hub = mockHub();
-    const switcher = document.createElement(SWITCHER);
-    document.body.append(switcher);
-    await settle();
-    const answered = Promise.withResolvers<void>();
-    hub.late[APPS_URL] = answered.promise;
-    element(SWITCHER).refresh();
-    switcher.remove();
-    hub.now = hub.robin;
-    answered.resolve();
-    await settle();
-    document.body.append(switcher);
-    await settle();
-    element(SWITCHER).show();
-    expect(switcher.shadowRoot!.querySelector('[data-label="Contacts"]')).not.toBeNull();
-    expect(switcher.shadowRoot!.querySelector('[data-label="Mail"]')).toBeNull();
-  });
+  it.each([
+    ['came outside', true],
+    ['comes after all', false],
+  ])(
+    'shows them in the switcher once that is back in the page, though an answer from before %s',
+    async (_, outside) => {
+      const hub = mockHub();
+      const switcher = document.createElement(SWITCHER);
+      document.body.append(switcher);
+      await settle();
+      const answered = Promise.withResolvers<void>();
+      hub.late[APPS_URL] = answered.promise;
+      element(SWITCHER).refresh();
+      switcher.remove();
+      hub.now = hub.robin;
+      if (outside) answered.resolve();
+      await settle();
+      document.body.append(switcher);
+      await settle();
+      answered.resolve();
+      await settle();
+      element(SWITCHER).show();
+      expect(switcher.shadowRoot!.querySelector('[data-label="Contacts"]')).not.toBeNull();
+      expect(switcher.shadowRoot!.querySelector('[data-label="Mail"]')).toBeNull();
+    },
+  );
 
   it.each([
     ['the menu', MENU],
