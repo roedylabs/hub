@@ -197,7 +197,7 @@
   });
 </script>
 
-<svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
+<svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 
 {#if notice}
   <InviteNotice {flow} kind={notice} {targets} hidden={net.open} />

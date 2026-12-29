@@ -214,7 +214,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} onoffline={() => net.show()} ononline={() => void net.attempt()} />
+<svelte:window onkeydown={onKey} onoffline={() => net.show()} ononline={() => net.online()} />
 
 {#snippet introText()}
   {#if loading}

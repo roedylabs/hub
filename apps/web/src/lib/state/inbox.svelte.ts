@@ -2,7 +2,11 @@
  * The signed-in user's notifications for the hub's own pages, as Svelte state: the list and the number of unread ones
  * that the bell in the header shows as well – one of each per document (`frame/notifications.ts`), so that the bell,
  * the page Notifications, the sidebar and the phone's tab always agree. Who shows them connects.
+ *
+ * The bell is part of the frame, which the apps get as well, and fetches the list without `network`: that the hub has
+ * answered, `network` hears from here, whoever shows the list.
  */
+import { network } from '@roedy/ui';
 import {
   notifications,
   type LoadFailure,
@@ -25,7 +29,13 @@ export class Inbox {
 
   constructor() {
     this.#follow();
-    notifications.listen(() => this.#follow());
+    notifications.listen((change) => {
+      const before = this.failure;
+      this.#follow();
+      const refused = this.failure !== before && !!this.failure?.status;
+      const signedOut = !!change.list && this.view.kind === 'signed-out';
+      if (change.fresh || refused || signedOut) network.record(location.origin, true);
+    });
   }
 
   #follow(): void {
