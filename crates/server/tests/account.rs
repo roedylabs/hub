@@ -6,8 +6,11 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{PASSWORD, code, env, wrong_code};
-use roedy_hub_server::{auth::session, db::repo::users::Role};
+use common::{CLIENT, PASSWORD, code, env, wrong_code};
+use roedy_hub_server::{
+    auth::{extract::ACCOUNT, session},
+    db::repo::users::Role,
+};
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -68,39 +71,197 @@ async fn profile_changes_the_name() {
     );
 }
 
+/// All tabs of a browser share the session's cookie: a page still shows Anna
+/// when another tab has signed in Max, and then its requests come in his
+/// session.
 #[tokio::test]
-async fn the_name_changes_only_in_the_account_the_change_names() {
+async fn a_request_counts_only_for_the_account_its_page_shows() {
     let env = env().await;
     let anna = env.add_user("anna@example.com", Role::User).await;
     let max = env.add_user("max@example.com", Role::User).await;
-    let maxs = env.session_for("max@example.com").await;
-    let patch = |body| env.as_user(&maxs, Method::PATCH, "/auth/me", Some(body));
+    let session = env.session_for("max@example.com").await;
+    let cookie = [(session::COOKIE, session.as_str())];
+    let account = ACCOUNT.as_str();
 
-    // Anna's tab, after another one has signed in Max: it does not matter whether the name would do.
-    for change in [
-        json!({ "id": anna, "display_name": "Anna Example" }),
-        json!({ "id": anna, "display_name": "Anna 2" }),
-        json!({ "id": anna }),
-    ] {
-        let reply = patch(change).await;
-        assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
-        assert_eq!(reply.json(), json!({ "error": "account_mismatch" }));
+    let named: [(&[(&str, &str)], bool); 6] = [
+        // A form, an image, a script.
+        (&[], true),
+        (&[(account, &max)], true),
+        (&[(account, &anna)], false),
+        (&[(account, "")], false),
+        (&[(account, &max), (account, &max)], false),
+        (&[(account, &max), (account, &anna)], false),
+    ];
+    for (headers, his) in named {
+        for (method, path, body) in [
+            (Method::GET, "/auth/me", None),
+            (
+                Method::PATCH,
+                "/auth/me",
+                Some(json!({ "display_name": "Max Miller" })),
+            ),
+            // Not for every signed-in user, or not there at all.
+            (Method::GET, "/users", None),
+            (Method::GET, "/no/such/path", None),
+        ] {
+            let what = format!("{method} {path} {headers:?}");
+            let reply = env.send(CLIENT, method, path, body, &cookie, headers).await;
+            assert_eq!(reply.status != StatusCode::CONFLICT, his, "{what}");
+            assert_eq!(reply.header("cache-control"), Some("no-store"), "{what}");
+            assert_eq!(
+                reply.header("cross-origin-resource-policy"),
+                Some("same-origin"),
+                "{what}"
+            );
+            if !his {
+                assert_eq!(
+                    reply.json(),
+                    json!({ "error": "account_mismatch" }),
+                    "{what}"
+                );
+            } else if path == "/auth/me" {
+                assert_eq!(reply.status, StatusCode::OK, "{what}: {}", reply.body);
+            }
+        }
     }
-    let names: i64 = env
-        .sql(|c| {
-            c.query_row(
-                "SELECT COUNT(*) FROM users WHERE display_name = 'Max Example'",
-                [],
-                |r| r.get(0),
+
+    // Who is signed in the page can always ask.
+    let reply = env
+        .as_page_of(&anna, &session, Method::GET, "/session", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["user"]["id"], json!(max));
+    // Without a session it hears that, as ever, and gets what needs none.
+    for (path, status) in [
+        ("/auth/me", StatusCode::UNAUTHORIZED),
+        ("/session", StatusCode::UNAUTHORIZED),
+        ("/notices", StatusCode::OK),
+    ] {
+        let headers = [(account, anna.as_str())];
+        let reply = env
+            .send(CLIENT, Method::GET, path, None, &[], &headers)
+            .await;
+        assert_eq!(reply.status, status, "{path}: {}", reply.body);
+    }
+    // It is the account that counts, not the session: Anna, signed in again,
+    // goes on with the page that was still open.
+    let again = env.session_for("anna@example.com").await;
+    let reply = env
+        .as_page_of(&anna, &again, Method::GET, "/auth/me", None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // A sign-in that waits for its recovery codes to be confirmed is no less
+    // somebody else's: "Sign out" on Anna's page does not end it.
+    let pending = |value: Option<&'static str>| {
+        let max = max.clone();
+        env.sql(move |c| {
+            c.execute(
+                "UPDATE sessions SET codes_pending = ?2 WHERE user_id = ?1",
+                (&max, value),
             )
         })
-        .await;
-    assert_eq!(names, 2, "both as they were");
-    assert_eq!(env.audit_actions().await, ["auth.login"]);
-
-    let reply = patch(json!({ "id": max, "display_name": "Max Miller" })).await;
+    };
+    pending(Some("app")).await;
+    let sign_out = |account| env.as_page_of(account, &session, Method::POST, "/auth/logout", None);
+    let reply = sign_out(&anna).await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    assert_eq!(reply.error(), "account_mismatch");
+    pending(None).await;
+    let reply = env.as_user(&session, Method::GET, "/session", None).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(reply.json()["user"]["display_name"], "Max Miller");
+    assert_eq!(sign_out(&max).await.status, StatusCode::NO_CONTENT);
+}
+
+/// Nothing on Anna's page changes anything for Max, who has signed in since:
+/// neither what is his own nor what he may do as an administrator.
+#[tokio::test]
+async fn a_page_changes_nothing_of_an_account_it_does_not_show() {
+    let env = env().await;
+    let anna = env.add_user("anna@example.com", Role::Admin).await;
+    env.add_user("max@example.com", Role::Admin).await;
+    let other = env.session_for("max@example.com").await;
+    let session = env.session_for("max@example.com").await;
+    let state = async |session: &str| {
+        let me = env.as_user(session, Method::GET, "/auth/me", None).await;
+        let settings = env.as_user(session, Method::GET, "/settings", None).await;
+        let export = env
+            .as_user(session, Method::GET, "/auth/me/export", None)
+            .await;
+        (me.json(), settings.json(), export.json())
+    };
+    let (before, log) = (state(&session).await, env.audit_actions().await);
+
+    let user = format!("/users/{anna}");
+    for (method, path, body, must_name) in [
+        // What the body says does not matter.
+        (
+            Method::PUT,
+            "/settings",
+            Some(json!({ "version": 0, "settings": { "mode": "dark" } })),
+            false,
+        ),
+        (
+            Method::PUT,
+            "/settings",
+            Some(json!({ "version": 7, "settings": { "font": "large" } })),
+            false,
+        ),
+        (
+            Method::PATCH,
+            "/auth/me",
+            Some(json!({ "display_name": "Anna Example" })),
+            false,
+        ),
+        (
+            Method::PUT,
+            "/auth/me/avatar",
+            Some(json!({ "image": "data:," })),
+            true,
+        ),
+        (Method::DELETE, "/auth/me/avatar", None, true),
+        (
+            Method::PUT,
+            "/auth/me/avatar/color",
+            Some(json!({ "color": "sky" })),
+            true,
+        ),
+        (Method::POST, "/auth/me/export", None, true),
+        (Method::DELETE, "/auth/me/export", None, true),
+        (
+            Method::DELETE,
+            "/auth/me",
+            Some(json!({ "confirm": "delete" })),
+            true,
+        ),
+        (Method::POST, "/auth/logout", None, false),
+        (Method::POST, "/auth/sessions/revoke-others", None, false),
+        (Method::POST, "/auth/me/email/resend", None, false),
+        (Method::DELETE, user.as_str(), None, false),
+    ] {
+        let what = format!("{method} {path}");
+        let reply = env
+            .as_page_of(&anna, &session, method.clone(), path, body.clone())
+            .await;
+        assert_eq!(
+            (reply.status, reply.error().as_str()),
+            (StatusCode::CONFLICT, "account_mismatch"),
+            "{what}"
+        );
+        if must_name {
+            // Nor may a page leave open which account it shows.
+            let reply = env.as_user(&session, method, path, body).await;
+            assert_eq!(
+                (reply.status, reply.error().as_str()),
+                (StatusCode::PRECONDITION_REQUIRED, "account_required"),
+                "{what}"
+            );
+        }
+    }
+    assert_eq!(state(&session).await, before);
+    assert_eq!(state(&other).await, before, "still signed in there");
+    assert_eq!(env.count("users").await, 2);
+    assert_eq!(env.audit_actions().await, log);
 }
 
 #[tokio::test]
@@ -471,72 +632,24 @@ async fn settings_with_versions() {
 }
 
 #[tokio::test]
-async fn settings_are_changed_only_in_the_account_the_change_names() {
+async fn settings_and_the_changes_to_them_say_whose_they_are() {
     let env = env().await;
     let anna = env.add_user("anna@example.com", Role::User).await;
     let max = env.add_user("max@example.com", Role::User).await;
-    let annas = env.session_for("anna@example.com").await;
     let maxs = env.session_for("max@example.com").await;
-    let put = |session, body| env.as_user(session, Method::PUT, "/settings", Some(body));
-    let dark = json!({ "mode": "dark" });
-    let reply = put(
-        &maxs,
-        json!({ "id": max, "version": 0, "settings": { "lang": "de" } }),
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-
-    // Anna's tab, after another one has signed in Max: neither the version nor the values matter, and nothing is said
-    // of Max's settings.
-    for (version, settings) in [
-        (1, dark.clone()),
-        (0, dark.clone()),
-        (1, json!({ "mode": "pink", "font": "large" })),
-        (1, json!({})),
-    ] {
-        let reply = put(
-            &maxs,
-            json!({ "id": anna, "version": version, "settings": settings }),
-        )
+    let body = json!({ "version": 0, "settings": { "lang": "de" } });
+    let reply = env
+        .as_page_of(&max, &maxs, Method::PUT, "/settings", Some(body))
         .await;
-        assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
-        assert_eq!(reply.json(), json!({ "error": "account_mismatch" }));
-    }
-    for (session, id, version, lang) in [(&annas, &anna, 0, "en"), (&maxs, &max, 1, "de")] {
-        let reply = env.as_user(session, Method::GET, "/settings", None).await;
-        let mut expected = default_settings();
-        expected["lang"] = json!(lang);
-        assert_eq!(
-            reply.json(),
-            json!({ "id": id, "version": version, "settings": expected })
-        );
-    }
-    // Max's change is the only one in the log.
-    let changes = async || {
-        let actions = env.audit_actions().await;
-        actions.iter().filter(|a| *a == "settings.change").count()
-    };
-    assert_eq!(changes().await, 1);
-
-    // It is the account that counts, not the session: Anna, signed in again, gets what was still waiting.
-    let again = env.session_for("anna@example.com").await;
-    let reply = put(
-        &again,
-        json!({ "id": anna, "version": 0, "settings": dark }),
-    )
-    .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(reply.json()["settings"]["mode"], "dark");
-    assert_eq!(changes().await, 2);
+    let mut expected = default_settings();
+    expected["lang"] = json!("de");
+    let stored = json!({ "id": max, "version": 1, "settings": expected });
+    assert_eq!(reply.json(), stored);
+    let reply = env.as_user(&maxs, Method::GET, "/settings", None).await;
+    assert_eq!(reply.json(), stored);
 
-    // Without the account it is for whoever asks. An access token has only the one, and may name it.
-    let reply = put(
-        &maxs,
-        json!({ "version": 1, "settings": { "shortcuts": false } }),
-    )
-    .await;
-    assert_eq!(reply.json()["id"], json!(max));
-    assert_eq!(reply.json()["version"], 2);
+    // An access token has only the one account, and may name it.
     let created = env
         .as_user(
             &maxs,
@@ -546,32 +659,24 @@ async fn settings_are_changed_only_in_the_account_the_change_names() {
         )
         .await;
     let bearer = format!("Bearer {}", created.json()["token"].as_str().unwrap());
-    let with_token = async |method: Method, body: Option<Value>| {
-        env.send(
-            common::CLIENT,
-            method,
-            "/settings",
-            body,
-            &[],
-            &[("authorization", &bearer)],
-        )
-        .await
+    let with_token = async |method: Method, body: Option<Value>, account: Option<&String>| {
+        let mut headers = vec![("authorization", bearer.as_str())];
+        headers.extend(account.map(|id| (ACCOUNT.as_str(), id.as_str())));
+        env.send(CLIENT, method, "/settings", body, &[], &headers)
+            .await
     };
-    assert_eq!(with_token(Method::GET, None).await.json()["id"], json!(max));
-    for (id, status) in [
-        (None, StatusCode::OK),
-        (Some(&max), StatusCode::OK),
-        (Some(&anna), StatusCode::CONFLICT),
+    for (version, account, mode, status) in [
+        (1, None, "dark", StatusCode::OK),
+        (2, Some(&max), "light", StatusCode::OK),
+        (3, Some(&anna), "dark", StatusCode::CONFLICT),
     ] {
-        let version = with_token(Method::GET, None).await.json()["version"].clone();
-        let mode = if id.is_some() { "light" } else { "dark" };
-        let mut body = json!({ "version": version, "settings": { "mode": mode } });
-        if let Some(id) = id {
-            body["id"] = json!(id);
-        }
-        let reply = with_token(Method::PUT, Some(body)).await;
-        assert_eq!(reply.status, status, "{id:?}: {}", reply.body);
+        let body = json!({ "version": version, "settings": { "mode": mode } });
+        let reply = with_token(Method::PUT, Some(body), account).await;
+        assert_eq!(reply.status, status, "{account:?}: {}", reply.body);
     }
+    let now = with_token(Method::GET, None, None).await.json();
+    assert_eq!((&now["id"], &now["version"]), (&json!(max), &json!(3)));
+    assert_eq!(now["settings"]["mode"], "light");
 }
 
 #[tokio::test]
@@ -743,11 +848,12 @@ async fn deleting_the_account() {
         })
         .await;
     let delete = async |token: &str, word: &str, id: &str| {
-        env.as_user(
+        env.as_page_of(
+            id,
             token,
             Method::DELETE,
             "/auth/me",
-            Some(json!({ "confirm": word, "id": id })),
+            Some(json!({ "confirm": word })),
         )
         .await
     };
@@ -759,12 +865,6 @@ async fn deleting_the_account() {
     let reply = delete(&anna, "delete", &anna_id).await;
     assert_eq!(reply.status, StatusCode::CONFLICT);
     assert_eq!(reply.error(), "last_admin");
-
-    // The confirmation named another account (another tab signed in someone else meanwhile): nothing happens.
-    let reply = delete(&max, "delete", &anna_id).await;
-    assert_eq!(reply.status, StatusCode::CONFLICT);
-    assert_eq!(reply.error(), "account_mismatch");
-    assert_eq!(env.count("users").await, 2);
 
     let reply = delete(&max, "delete", &max_id).await;
     assert_eq!(reply.status, StatusCode::NO_CONTENT);

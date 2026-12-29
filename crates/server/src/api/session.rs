@@ -15,8 +15,12 @@ use crate::{
     settings,
 };
 
+/// The route that says who is signed in, whichever account the page shows
+/// (`auth::extract::same_account`).
+pub const SESSION_ROUTE: &str = "/session";
+
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/session", get(current))
+    Router::new().route(SESSION_ROUTE, get(current))
 }
 
 /// `200` with user, session, the user's shared settings (`prefs`,

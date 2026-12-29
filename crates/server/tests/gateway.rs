@@ -1,7 +1,8 @@
 //! The gateway against the example app over real connections: path and
 //! query, header rules both ways, the identity at the app (including key
-//! rotation), SSE, WebSocket, large bodies, timeouts, the permission cases,
-//! the end of a session's streams and switching the app off and on.
+//! rotation), SSE, WebSocket, large bodies, timeouts, the permission cases, a
+//! page that shows another account, the end of a session's streams and
+//! switching the app off and on.
 
 mod common;
 
@@ -30,7 +31,7 @@ use roedy_hub_contract::{IDENTITY_HEADER, Identity};
 use roedy_hub_example::{Example, download_byte};
 use roedy_hub_server::{
     app::{internal_router, router},
-    auth::session::COOKIE,
+    auth::{extract::ACCOUNT, session::COOKIE},
     crypto::SecretKey,
     db,
     db::repo::users::Role,
@@ -194,6 +195,20 @@ impl Hub {
     /// `GET` and the whole body as JSON.
     async fn json(&self, path: &str, session: Option<&str>) -> (StatusCode, HeaderMap, Value) {
         json_of(self.get(path, session).await).await
+    }
+
+    /// From now on the hub finds the app at `address`.
+    async fn move_app(&self, address: SocketAddr) {
+        let table = self.env.state.apps.clone();
+        db::call(&self.env.state.db, move |conn| {
+            conn.execute(
+                "UPDATE apps SET internal_url = ?1 WHERE slug = 'example'",
+                [format!("http://{address}")],
+            )?;
+            table.reload(conn)
+        })
+        .await
+        .unwrap();
     }
 
     async fn user_id(&self, email: &'static str) -> String {
@@ -701,6 +716,108 @@ async fn permissions() {
     assert_eq!(body, json!({ "error": "origin_mismatch" }));
 }
 
+/// A page that still shows another account than the session's – another tab has
+/// signed in someone else since – does not reach the app: the hub refuses its
+/// requests before the app hears of them.
+#[tokio::test]
+async fn a_page_that_shows_another_account_does_not_reach_the_app() {
+    let hub = hub().await;
+    let anna = hub.user_id("anna@example.com").await;
+    let max = hub.user_id("max@example.com").await;
+    let eva = hub.user_id("eva@example.com").await;
+    let account = ACCOUNT.as_str();
+    let mismatch = json!({ "error": "account_mismatch" });
+    let named = async |path: &str, session: Option<&str>, headers: &[(&str, &str)]| {
+        json_of(hub.send(Method::GET, path, session, headers, empty()).await).await
+    };
+
+    // Its own account goes through, and the app does not see the header.
+    let (status, _, echo) = named("/example/echo", Some(&hub.max), &[(account, &max)]).await;
+    assert_eq!(status, StatusCode::OK, "{echo}");
+    assert_eq!(echo["identity"]["sub"], json!(max));
+    assert!(values(&echo["headers"], account).is_empty(), "{echo}");
+    // Signed out it is as ever: the app gets the request without identity.
+    let (status, _, body) = named("/example/whoami", None, &[(account, &max)]).await;
+    assert_eq!(
+        (status, &body["reason"]),
+        (StatusCode::UNAUTHORIZED, &json!("missing"))
+    );
+    // The page hears that the account changed, not that this one may not
+    // open the app.
+    let (status, _, body) = named("/example/echo", Some(&hub.eva), &[(account, &max)]).await;
+    assert_eq!((status, &body), (StatusCode::CONFLICT, &mismatch));
+    let (status, _, body) = named("/example/echo", Some(&hub.eva), &[(account, &eva)]).await;
+    assert_eq!(
+        (status, &body["error"]),
+        (StatusCode::FORBIDDEN, &json!("no_app_access"))
+    );
+
+    // From here on nobody but this test is where the hub finds the app.
+    let app = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    hub.move_app(app.local_addr().unwrap()).await;
+    let refused: [&[(&str, &str)]; 4] = [
+        &[(account, &anna)],
+        &[(account, "")],
+        &[(account, &max), (account, &max)],
+        &[(account, &max), (account, &anna)],
+    ];
+    for headers in refused {
+        let (status, answer, body) = named("/example/echo", Some(&hub.max), headers).await;
+        assert_eq!(
+            (status, &body),
+            (StatusCode::CONFLICT, &mismatch),
+            "{headers:?}"
+        );
+        assert_eq!(all(&answer, "cache-control"), ["no-store"]);
+    }
+    // Nor does the beginning of an upload get there.
+    let first = stream::iter([Ok::<_, Infallible>(Frame::data(Bytes::from_static(
+        b"half",
+    )))]);
+    let response = hub
+        .send(
+            Method::POST,
+            "/example/upload",
+            Some(&hub.max),
+            &[(account, &anna)],
+            http_body_util::BodyExt::boxed(StreamBody::new(first.chain(stream::pending()))),
+        )
+        .await;
+    let (status, _, body) = json_of(response).await;
+    assert_eq!((status, &body), (StatusCode::CONFLICT, &mismatch));
+    let reached = tokio::time::timeout(Duration::from_millis(200), app.accept()).await;
+    assert!(reached.is_err(), "the app was asked");
+    // It would have been: Max's own page gets there.
+    let own: [(&str, &str); 1] = [(account, &max)];
+    let ((status, _, _), ()) = tokio::join!(named("/example/echo", Some(&hub.max), &own), async {
+        let (mut connection, _) = app.accept().await.unwrap();
+        let mut head = [0; 8192];
+        let read = connection.read(&mut head).await.unwrap();
+        let head = String::from_utf8_lossy(&head[..read]).into_owned();
+        assert!(head.starts_with("GET /example/echo HTTP/1.1"), "{head}");
+        connection
+            .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+            .await
+            .unwrap();
+    });
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Maintenance mode and an app that is switched off come first; for an
+    // administrator, whom maintenance lets through, the account counts.
+    maintenance(&hub, json!({ "on": true })).await;
+    let (status, headers, body) = named("/example/echo", Some(&hub.max), &[(account, &anna)]).await;
+    assert_maintenance(status, &headers, &body, "another account");
+    let (status, _, body) = named("/example/echo", Some(&hub.anna), &[(account, &max)]).await;
+    assert_eq!((status, &body), (StatusCode::CONFLICT, &mismatch));
+    maintenance(&hub, json!({ "on": false })).await;
+    switch(&hub, false).await;
+    let (status, _, body) = named("/example/echo", Some(&hub.max), &[(account, &anna)]).await;
+    assert_eq!(
+        (status, &body["error"]),
+        (StatusCode::SERVICE_UNAVAILABLE, &json!("app_disabled"))
+    );
+}
+
 #[tokio::test]
 async fn error_pages_for_page_loads() {
     let web = tempfile::tempdir().unwrap();
@@ -867,16 +984,7 @@ async fn timeouts_and_unreachable_apps() {
     let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let closed_addr = closed.local_addr().unwrap();
     drop(closed);
-    let table = hub.env.state.apps.clone();
-    db::call(&hub.env.state.db, move |conn| {
-        conn.execute(
-            "UPDATE apps SET internal_url = ?1 WHERE slug = 'example'",
-            [format!("http://{closed_addr}")],
-        )?;
-        table.reload(conn)
-    })
-    .await
-    .unwrap();
+    hub.move_app(closed_addr).await;
     let (status, _, body) = hub.json("/example/echo", Some(&hub.max)).await;
     assert_eq!(
         (status, &body),

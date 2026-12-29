@@ -22,6 +22,7 @@ use roedy_hub_server::{
     app::{AppState, router},
     auth::{
         challenge,
+        extract::ACCOUNT,
         password::{Hasher, Params},
         policy::{self, MfaRequired},
         session, totp,
@@ -401,6 +402,22 @@ impl Env {
         body: Option<Value>,
     ) -> Reply {
         self.request(method, path, body, &[(session::COOKIE, session)])
+            .await
+    }
+
+    /// A request of a page that shows the account `account` (its ID), whoever
+    /// `session` is.
+    pub async fn as_page_of(
+        &self,
+        account: &str,
+        session: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Reply {
+        let cookies = [(session::COOKIE, session)];
+        let headers = [(ACCOUNT.as_str(), account)];
+        self.send(CLIENT, method, path, body, &cookies, &headers)
             .await
     }
 }
