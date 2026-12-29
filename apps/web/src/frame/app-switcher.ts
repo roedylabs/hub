@@ -332,7 +332,9 @@ export class RoedyAppSwitcher extends HTMLElement {
     this.#scheme?.removeEventListener('change', this.#applyTheme);
     this.#stop?.();
     this.#stop = null;
-    // Outside the page it does not hear of anyone else: back in it, it asks again.
+    // Outside the page it does not hear of anyone else: back in it, it asks again, whatever still arrives until then.
+    this.#generation++;
+    this.#loading = null;
     this.#loadedAt = 0;
     this.#layer.disconnect();
   }
