@@ -1,6 +1,5 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/LoginPage.test.ts`).
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
-import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
@@ -344,20 +343,14 @@ describe('page sign-in, password', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(pw));
   });
 
-  it('sets the address in two lines on a phone where a large font leaves less room than drawn', async () => {
-    await onPhone(async () => {
-      const view = show();
-      await toPassword(view);
-      const parts = () =>
-        [...view.container.querySelector('.addr')!.childNodes].map((n) => n.textContent).filter(Boolean);
-      expect(parts()).toEqual(['max@example.net']);
-      prefs.set({ font_size: 'large' });
-      await tick();
-      expect(view.container.querySelector('.addr')).toHaveClass('tight');
-      expect(parts()).toEqual(['max@', 'example.', 'net']);
-      expect(view.container.querySelectorAll('.addr wbr[aria-hidden="true"]')).toHaveLength(3);
-      expect(view.container.querySelector('.acct')).toHaveTextContent('max@example.net');
-    });
+  it('lets the address go on in a second line after "@" and "."', async () => {
+    const view = show();
+    await toPassword(view);
+    const addr = view.container.querySelector('.addr')!;
+    const parts = [...addr.childNodes].map((n) => n.textContent?.trim()).filter(Boolean);
+    expect(parts).toEqual(['max@', 'example.', 'net']);
+    expect(addr.querySelectorAll('wbr[aria-hidden="true"]')).toHaveLength(2);
+    expect(addr).toHaveTextContent('max@example.net');
   });
 
   it('goes back to the address with "Change" and with "Back"', async () => {
