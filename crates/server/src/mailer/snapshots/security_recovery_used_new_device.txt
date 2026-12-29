@@ -17,6 +17,4 @@ https://hub.example.com/hub/account/security
 Lost your authenticator app? Set up a new one under Account > Security.
 
 --
-Example Ltd · support@example.com
-Legal notice: https://example.com/imprint
-Privacy policy: https://example.com/privacy
+Roedy Hub

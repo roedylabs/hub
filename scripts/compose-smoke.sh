@@ -8,9 +8,9 @@
 # and checks HTTPS with that certificate for the public host only, HSTS, the
 # redirect and the ACME path on plain HTTP, the healthcheck over TLS and the
 # network layout: the hub's internal listener reachable from the apps' network
-# only, never published, the apps reachable from the apps' network only. Then a
-# backup and restore round trip with deploy/restore.sh. Needs no setup of the
-# hub; needs curl, jq and openssl.
+# only, never published, the apps reachable from the apps' network only. Then
+# that the example app stops by itself, and a backup and restore round trip
+# with deploy/restore.sh. Needs no setup of the hub; needs curl, jq and openssl.
 #
 #   scripts/compose-smoke.sh
 #
@@ -180,6 +180,12 @@ example_ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${project}_
 check "outside the apps' network the example app is unreachable" sh -c \
   "! docker run --rm '$alpine' wget -q -T 5 -O /dev/null http://$example_ip:8080/example/healthz"
 check "the example app is running" [ "$(docker inspect -f '{{.State.Running}}' roedy-hub-example)" = true ]
+
+# As process 1 of its container the example app has to handle SIGTERM itself;
+# otherwise Docker kills it after 10 s (exit code 137).
+compose stop roedy-hub-example >/dev/null
+stopped=$(docker inspect -f '{{.State.ExitCode}}' roedy-hub-example)
+check "the example app stops by itself (exit code: $stopped)" [ "$stopped" = 0 ]
 
 # Backup and restore as in docs/ops.md, with deploy/restore.sh: the setup token
 # lives in the database, so it shows which database the hub runs on.

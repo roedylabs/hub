@@ -16,7 +16,8 @@
 //!   and of `GET session` (docs/app-contract.md › Browser API of the hub).
 //! - `GET users/<id>/avatar`: the photo of any user, for every signed-in
 //!   user and app front end (`404` without one); the address carries the
-//!   photo's version (`?v=`), so it may be cached.
+//!   photo's version (`?v=`), so it may be cached. The one endpoint of the
+//!   API that pages load as an image (`super::require_csrf_header`).
 
 use axum::{
     Json, Router,
@@ -43,11 +44,14 @@ use crate::{
     images::{self, Image, Rejected},
 };
 
+/// The route of a user's photo.
+pub const PHOTO_ROUTE: &str = "/users/{id}/avatar";
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/me/avatar", put(set_photo).delete(remove_photo))
         .route("/auth/me/avatar/color", put(set_color))
-        .route("/users/{id}/avatar", get(photo))
+        .route(PHOTO_ROUTE, get(photo))
 }
 
 /// `{color, photo}`: the colour's name (`null`: apricot) and the photo's
@@ -218,6 +222,9 @@ async fn photo(
                 header::CACHE_CONTROL,
                 "private, max-age=31536000, immutable".to_owned(),
             ),
+            // What `super::require_csrf_header` decides by. Otherwise the
+            // browser would answer from its cache what the API refuses.
+            (header::VARY, "sec-fetch-dest, sec-fetch-site".to_owned()),
         ],
         data,
     )

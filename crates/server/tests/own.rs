@@ -5,7 +5,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{PASSWORD, code, env};
+use common::{CLIENT, Env, PASSWORD, Reply, code, env};
 use roedy_hub_server::{auth::session, db::repo::users::Role};
 use serde_json::{Value, json};
 
@@ -282,6 +282,115 @@ async fn the_avatar_has_a_photo_and_a_colour() {
         log["entries"][1]["details"],
         json!({ "fields": ["avatar_color"] })
     );
+}
+
+/// `GET path` for a part of a page: what the browser loads it as (`dest`)
+/// and how the page's origin relates to the hub's (`site`), as it says in
+/// its Fetch Metadata. Whatever the answer, the browser must refuse it to a
+/// page of another origin: from what it lets through, that page would see
+/// whether somebody is signed in.
+async fn embed(env: &Env, user: Option<&str>, path: &str, dest: &str, site: &str) -> Reply {
+    let cookies: Vec<(&str, &str)> = user
+        .map(|user| (session::COOKIE, user))
+        .into_iter()
+        .collect();
+    let headers = [
+        ("sec-fetch-dest", dest),
+        ("sec-fetch-mode", "no-cors"),
+        ("sec-fetch-site", site),
+    ];
+    let reply = env
+        .send(CLIENT, Method::GET, path, None, &cookies, &headers)
+        .await;
+    assert_eq!(
+        reply.header("cross-origin-resource-policy"),
+        Some("same-origin"),
+        "{path} as {dest}, {site}: {}",
+        reply.status
+    );
+    reply
+}
+
+#[tokio::test]
+async fn pages_show_the_photo_as_an_image_and_embed_nothing_else() {
+    let env = env().await;
+    let id = env.add_user("max@example.com", Role::User).await;
+    env.add_user("eva@example.com", Role::User).await;
+    env.add_user("anna@example.com", Role::Admin).await;
+    let max = env.session_for("max@example.com").await;
+    let eva = env.session_for("eva@example.com").await;
+    let anna = env.session_for("anna@example.com").await;
+    let reply = env
+        .as_user(
+            &max,
+            Method::PUT,
+            "/auth/me/avatar",
+            Some(json!({ "image": PNG, "id": id })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let photo = reply.json()["avatar"]["photo"].as_str().unwrap().to_owned();
+    let path = photo.trim_start_matches("/api/v1");
+
+    // The hub's pages and the apps' show it to every signed-in user.
+    let shown = embed(&env, Some(&eva), path, "image", "same-origin").await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.body);
+    assert_eq!(shown.header("content-type"), Some("image/png"));
+    assert_eq!(
+        shown.header("cache-control"),
+        Some("private, max-age=31536000, immutable")
+    );
+    // The copy in the browser's cache is for the same requests only.
+    assert_eq!(shown.header("vary"), Some("sec-fetch-dest, sec-fetch-site"));
+    // Nobody else, and the browser does not keep the refusal.
+    let guest = embed(&env, None, path, "image", "same-origin").await;
+    assert_eq!(guest.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(guest.error(), "unauthorized");
+    assert_eq!(guest.header("cache-control"), Some("no-store"));
+
+    // Not as anything else, not for another origin – on the same site its
+    // pages send the cookie, too – and no other address of the API.
+    let user = format!("/users/{id}");
+    let below = format!("/users/{id}/avatar/");
+    for (path, dest, site) in [
+        (path, "iframe", "same-origin"),
+        (path, "object", "same-origin"),
+        (path, "embed", "same-origin"),
+        (path, "script", "same-origin"),
+        (path, "style", "same-origin"),
+        (path, "image", "same-site"),
+        (path, "image", "cross-site"),
+        ("/session", "image", "same-origin"),
+        ("/auth/me", "image", "same-origin"),
+        ("/auth/me/avatar", "image", "same-origin"),
+        ("/directory", "image", "same-origin"),
+        ("/users", "image", "same-origin"),
+        (user.as_str(), "image", "same-origin"),
+        (below.as_str(), "image", "same-origin"),
+    ] {
+        let refused = embed(&env, Some(&anna), path, dest, site).await;
+        assert_eq!(
+            (refused.status, refused.body.as_str()),
+            (StatusCode::FORBIDDEN, r#"{"error":"csrf"}"#),
+            "{path} as {dest}, {site}"
+        );
+    }
+
+    // In maintenance mode only administrators see it, as everything else.
+    let mode = env
+        .as_user(
+            &anna,
+            Method::PUT,
+            "/admin/maintenance",
+            Some(json!({ "on": true })),
+        )
+        .await;
+    assert_eq!(mode.status, StatusCode::OK, "{}", mode.body);
+    let paused = embed(&env, Some(&eva), path, "image", "same-origin").await;
+    assert_eq!(paused.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(paused.error(), "maintenance");
+    let shown = embed(&env, Some(&anna), path, "image", "same-origin").await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.body);
 }
 
 #[tokio::test]

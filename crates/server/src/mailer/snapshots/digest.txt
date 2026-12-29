@@ -18,6 +18,4 @@ https://hub.example.com/hub/start
 To change the frequency, go to Account > Notifications.
 
 --
-Example Ltd · support@example.com
-Legal notice: https://example.com/imprint
-Privacy policy: https://example.com/privacy
+Roedy Hub

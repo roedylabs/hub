@@ -22,7 +22,7 @@
 //!
 //! Taken over from Roedy Mail (`crates/server/src/web/security_headers.rs`)
 //! without the `connect-src` from the mail server registry and without the
-//! sources for HTML mails (`img-src https:`, `frame-src blob:`).
+//! sources for HTML mails (`img-src blob: https:`, `frame-src blob:`).
 
 use axum::{
     extract::{Request, State},
@@ -50,11 +50,11 @@ pub fn policy(scripts: &[String]) -> HeaderValue {
         script_src.push_str(hash);
     }
     // `style-src 'unsafe-inline'`: Svelte sets styles in attributes
-    // (transitions, positions). `img-src data: blob:`: inline icons and the
-    // preview of an uploaded logo.
+    // (transitions, positions). `img-src data:`: small images, which Vite
+    // builds into the code.
     let policy = format!(
         "default-src 'self'; script-src {script_src}; style-src 'self' 'unsafe-inline'; \
-         img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; \
+         img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; \
          form-action 'self'; frame-ancestors 'none'"
     );
     // The hashes are Base64.
@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(
             policy(&["'sha256-abc='".into()]).to_str().unwrap(),
             "default-src 'self'; script-src 'self' 'sha256-abc='; \
-             style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; \
+             style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; \
              object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         );
         assert!(

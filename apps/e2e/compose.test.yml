@@ -53,8 +53,6 @@ services:
       ROEDY_PAIRING_CODE: ${ROEDY_EXAMPLE_PAIRING_CODE:-}
     networks:
       - apps
-    # The example stops on SIGINT only.
-    stop_signal: SIGINT
     read_only: true
     cap_drop:
       - ALL

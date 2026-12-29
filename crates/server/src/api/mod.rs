@@ -1,6 +1,7 @@
 //! HTTP handlers: operational endpoints (`/healthz`, `/readyz`) and the API
-//! under `/api/v1` with JSON errors, CSRF protection, sessions and
-//! `Cache-Control: no-store`.
+//! under `/api/v1` with JSON errors, CSRF protection, sessions,
+//! `Cache-Control: no-store` and `Cross-Origin-Resource-Policy:
+//! same-origin`.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/mod.rs`): the same
 //! middleware order and CSRF rules; maintenance mode refuses requests
@@ -42,8 +43,8 @@ pub mod users;
 
 use axum::{
     Router,
-    extract::{FromRequest, OptionalFromRequest, Request},
-    http::{HeaderMap, HeaderValue, Method, header},
+    extract::{FromRequest, MatchedPath, OptionalFromRequest, Request},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, header},
     middleware::{self, Next},
     response::{IntoResponse as _, Response},
 };
@@ -108,7 +109,8 @@ pub fn with_middleware(routes: Router<AppState>, state: AppState) -> Router<AppS
         .fallback(not_found)
         // Order from inside to outside: maintenance mode (needs the
         // session), session, CSRF (before any database query), then
-        // `no-store` for every response, errors included.
+        // `no-store` and the resource policy for every response, errors
+        // included.
         .layer(middleware::from_fn_with_state(
             state.clone(),
             crate::maintenance::guard,
@@ -119,6 +121,23 @@ pub fn with_middleware(routes: Router<AppState>, state: AppState) -> Router<AppS
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
+        // The browser gives a page of another origin nothing of the API,
+        // not even from its cache. The errors carry it as well: were only
+        // a photo refused and the 401 let through, such a page would see
+        // whether somebody is signed in.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("cross-origin-resource-policy"),
+            HeaderValue::from_static("same-origin"),
+        ))
+}
+
+/// The route under [`PREFIX`] that the router matched (it routes before the
+/// API's middleware runs), with its parameters: `/users/{id}/avatar`. Not the
+/// path, so no value in it is taken for another route. `None` without one:
+/// the API's fallback.
+pub fn matched_route(request: &Request) -> Option<&str> {
+    let matched = request.extensions().get::<MatchedPath>()?;
+    matched.as_str().strip_prefix(PREFIX)
 }
 
 /// 404 `not_found` as JSON, also for `/internal/…` on the public listener.
@@ -130,9 +149,10 @@ pub async fn not_found() -> ApiError {
 /// reading ones the browser loads as an image, stylesheet, font or the like:
 /// a page of an app on the same origin could otherwise embed
 /// `<img src="/api/v1/…">` and send the hub's cookie. The web app calls the
-/// API only via `fetch` (`empty`) and follows links as a `document`. A
-/// request with an access token needs neither: it never counts as the
-/// cookie's session (`auth::access_token`).
+/// API only via `fetch` (`empty`) and follows links as a `document`; the one
+/// thing pages do embed is a person's photo (`is_photo`). A request with an
+/// access token needs neither: it never counts as the cookie's session
+/// (`auth::access_token`).
 pub async fn require_csrf_header(request: Request, next: Next) -> Response {
     if access_token::bearer(request.headers()).is_some() {
         return next.run(request).await;
@@ -141,7 +161,7 @@ pub async fn require_csrf_header(request: Request, next: Next) -> Response {
         *request.method(),
         Method::GET | Method::HEAD | Method::OPTIONS
     );
-    if safe && is_subresource(request.headers()) {
+    if safe && is_subresource(request.headers()) && !is_photo(&request) {
         return ApiError::Csrf.into_response();
     }
     if safe || has_csrf_header(request.headers()) {
@@ -192,6 +212,19 @@ fn is_subresource(headers: &HeaderMap) -> bool {
         .get("sec-fetch-dest")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|dest| SUBRESOURCES.iter().any(|d| dest.eq_ignore_ascii_case(d)))
+}
+
+/// Whether a page of the hub or of an app loads a person's photo as an image:
+/// the contract gives its address to every app for that (docs/app-contract.md
+/// › Browser API of the hub), and reading it triggers nothing. The session
+/// and maintenance mode decide as for any other request. Only for pages of
+/// the same origin: one of another origin on the same site sends the cookie
+/// as well, and would learn from the image whether somebody is signed in.
+fn is_photo(request: &Request) -> bool {
+    let sent = |name: &str, value: &str| request.headers().get(name).is_some_and(|v| v == value);
+    sent("sec-fetch-dest", "image")
+        && sent("sec-fetch-site", "same-origin")
+        && matched_route(request) == Some(avatar::PHOTO_ROUTE)
 }
 
 /// For `PATCH` fields that can be missing (`None`), `null` (`Some(None)`) or

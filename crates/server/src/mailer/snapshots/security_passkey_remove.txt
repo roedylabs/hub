@@ -13,6 +13,4 @@ https://hub.example.com/hub/account/security
 You receive this message whenever your passkeys change.
 
 --
-Example Ltd · support@example.com
-Legal notice: https://example.com/imprint
-Privacy policy: https://example.com/privacy
+Roedy Hub

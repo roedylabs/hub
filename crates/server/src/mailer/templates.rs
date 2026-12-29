@@ -84,34 +84,9 @@ const INK: &str = "#3a1b06";
 /// absolute address.
 const LOGO_PATH: &str = "/_hub/mail-logo.png";
 
-/// The hub's name beside the logo and the details in the footer. The hub
-/// sends the default: "Roedy Hub" and no details (then the hub's name is in
-/// the footer).
-#[derive(Debug, Clone)]
-pub struct Brand {
-    pub app: String,
-    pub org: Option<String>,
-    pub support: Option<String>,
-    pub imprint: Option<String>,
-    pub privacy: Option<String>,
-}
-
-impl Default for Brand {
-    fn default() -> Self {
-        Self {
-            app: APP_NAME.into(),
-            org: None,
-            support: None,
-            imprint: None,
-            privacy: None,
-        }
-    }
-}
-
 /// What every mail needs.
 #[derive(Debug, Clone, Copy)]
 pub struct Context<'a> {
-    pub brand: &'a Brand,
     pub theme: Theme,
     /// Time zone, clock and language of the recipient.
     pub format: &'a Format,
@@ -160,13 +135,10 @@ struct Frame<'a> {
     /// The hub's colour (the logo's plate, the buttons) and its ink.
     acc: &'static str,
     acc_ink: &'static str,
-    app: &'a str,
+    /// The hub's name, beside the logo and in the footer.
+    app: &'static str,
     /// Absolute address of the logo.
     logo: String,
-    org: &'a str,
-    support: Option<&'a str>,
-    imprint: Option<&'a str>,
-    privacy: Option<&'a str>,
     /// Recipient for the footer.
     to: &'a str,
 }
@@ -177,8 +149,6 @@ impl<'a> Frame<'a> {
             Theme::Light => &LIGHT,
             Theme::Dark => &DARK,
         };
-        let brand = ctx.brand;
-        let some = |value: &'a Option<String>| value.as_deref().filter(|v| !v.trim().is_empty());
         Self {
             lang: ctx.lang().code(),
             subject,
@@ -190,48 +160,12 @@ impl<'a> Frame<'a> {
             soft: colors.soft,
             acc: COLOR,
             acc_ink: INK,
-            app: &brand.app,
+            app: APP_NAME,
             // Without a version: the file changes only with the hub's logo.
             logo: ctx.link(LOGO_PATH),
-            org: some(&brand.org).unwrap_or(&brand.app),
-            // Only addresses and `http(s)` links: no other scheme ever ends
-            // up as a link in a mail.
-            support: some(&brand.support).filter(|support| is_address(support)),
-            imprint: some(&brand.imprint).filter(|url| is_link(url)),
-            privacy: some(&brand.privacy).filter(|url| is_link(url)),
             to,
         }
     }
-
-    /// Separator between the legal notice and privacy policy links.
-    fn legal_sep(&self) -> bool {
-        self.imprint.is_some() && self.privacy.is_some()
-    }
-}
-
-/// A link for mails and the web app: `http://` or `https://` with a host, without
-/// whitespace and control characters (which the URL parser would otherwise silently remove) –
-/// otherwise no link (e.g. `javascript:` or `data:`). The banner's link is checked with the
-/// same rule (`api::banner`).
-pub fn is_link(value: &str) -> bool {
-    let scheme = ["http://", "https://"].iter().any(|prefix| {
-        value
-            .get(..prefix.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
-    });
-    scheme
-        && !value.chars().any(|c| c.is_whitespace() || c.is_control())
-        && Url::parse(value).is_ok_and(|url| url.host().is_some())
-}
-
-/// An address for `mailto:` – without whitespace, `?` and control characters.
-pub fn is_address(value: &str) -> bool {
-    value
-        .split_once('@')
-        .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty())
-        && !value
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || c == '?')
 }
 
 /// Mail from subject and rendered templates (HTML, text).
@@ -270,8 +204,8 @@ struct InviteView {
 
 impl Invite<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
-        let (lang, app) = (ctx.lang(), &ctx.brand.app);
-        let subject = tf(lang, "mail.invite.subject", &[("app", &app)]);
+        let lang = ctx.lang();
+        let subject = tf(lang, "mail.invite.subject", &[("app", &APP_NAME)]);
         let f = Frame::new(ctx, &subject, self.to);
         let v = InviteView {
             invitee: self.name.and_then(first_name),
@@ -313,8 +247,7 @@ struct LinkView {
 
 impl Reset<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
-        let app = &ctx.brand.app;
-        let subject = tf(ctx.lang(), "mail.reset.subject", &[("app", &app)]);
+        let subject = tf(ctx.lang(), "mail.reset.subject", &[("app", &APP_NAME)]);
         let f = Frame::new(ctx, &subject, self.to);
         let v = LinkView {
             first: first_name(self.name),
@@ -348,8 +281,8 @@ struct PasswordLinkView {
 
 impl PasswordLink<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
-        let (lang, app) = (ctx.lang(), &ctx.brand.app);
-        let subject = tf(lang, "mail.password_link.subject", &[("app", &app)]);
+        let lang = ctx.lang();
+        let subject = tf(lang, "mail.password_link.subject", &[("app", &APP_NAME)]);
         let f = Frame::new(ctx, &subject, self.to);
         let v = PasswordLinkView {
             first: first_name(self.name),
@@ -377,8 +310,11 @@ pub struct EmailConfirm<'a> {
 
 impl EmailConfirm<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
-        let app = &ctx.brand.app;
-        let subject = tf(ctx.lang(), "mail.email_confirm.subject", &[("app", &app)]);
+        let subject = tf(
+            ctx.lang(),
+            "mail.email_confirm.subject",
+            &[("app", &APP_NAME)],
+        );
         let f = Frame::new(ctx, &subject, self.to);
         let v = LinkView {
             first: first_name(self.name),
@@ -633,8 +569,11 @@ impl<'a> SecurityView<'a> {
 
 impl SecurityLogin<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
-        let app = &ctx.brand.app;
-        let subject = tf(ctx.lang(), "mail.security_login.subject", &[("app", &app)]);
+        let subject = tf(
+            ctx.lang(),
+            "mail.security_login.subject",
+            &[("app", &APP_NAME)],
+        );
         let f = Frame::new(ctx, &subject, self.to);
         let v = SecurityView::new(ctx, self.name, self.device, Some(self.place), self.at);
         let pair = security_login::pair(ctx.lang(), &f, &v)?;
@@ -668,8 +607,11 @@ impl SecurityPassword<'_> {
 
 impl SecurityEmail<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
-        let app = &ctx.brand.app;
-        let subject = tf(ctx.lang(), "mail.security_email.subject", &[("app", &app)]);
+        let subject = tf(
+            ctx.lang(),
+            "mail.security_email.subject",
+            &[("app", &APP_NAME)],
+        );
         let f = Frame::new(ctx, &subject, self.to);
         let v = SecurityView::new(ctx, self.name, self.device, Some(self.place), self.at);
         let pair = security_email::pair(ctx.lang(), &f, &v, self)?;
@@ -734,11 +676,10 @@ impl SecurityToken<'_> {
 
 impl SecurityRecoveryUsed<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
-        let app = &ctx.brand.app;
         let subject = tf(
             ctx.lang(),
             "mail.security_recovery_used.subject",
-            &[("app", &app)],
+            &[("app", &APP_NAME)],
         );
         let f = Frame::new(ctx, &subject, self.to);
         let v = SecurityView::new(ctx, self.name, self.device, Some(self.place), self.at);
@@ -829,8 +770,11 @@ pub struct SystemTest<'a> {
 
 impl SystemTest<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
-        let app = &ctx.brand.app;
-        let subject = tf(ctx.lang(), "mail.system_test.subject", &[("app", &app)]);
+        let subject = tf(
+            ctx.lang(),
+            "mail.system_test.subject",
+            &[("app", &APP_NAME)],
+        );
         let f = Frame::new(ctx, &subject, self.to);
         let pair = system_test::pair(ctx.lang(), &f)?;
         Ok(assemble("system_test", self.to, subject, pair))
@@ -883,8 +827,8 @@ struct DigestView<'a> {
 
 impl Digest<'_> {
     pub fn render(&self, ctx: &Context<'_>) -> anyhow::Result<Mail> {
-        let (lang, app) = (ctx.lang(), &ctx.brand.app);
-        let subject = tf(lang, "mail.digest.subject", &[("app", &app)]);
+        let lang = ctx.lang();
+        let subject = tf(lang, "mail.digest.subject", &[("app", &APP_NAME)]);
         let f = Frame::new(ctx, &subject, self.to);
         let count = u64::try_from(self.notices.len()).unwrap_or(u64::MAX);
         let v = DigestView {
@@ -1157,11 +1101,11 @@ pub(super) mod tests {
     /// subject comes from the German texts, body and HTML are translated,
     /// every placeholder is filled and the HTML declares German, the English
     /// one English.
-    fn assert_german(english: &Mail, german: &Mail, app: &str) {
+    fn assert_german(english: &Mail, german: &Mail) {
         let name = english.template;
         assert_eq!(german.template, name);
         assert_eq!(german.to, english.to, "{name}");
-        let args: [(&str, &dyn Display); 1] = [("app", &app)];
+        let args: [(&str, &dyn Display); 1] = [("app", &APP_NAME)];
         if name == "digest_instant" {
             // The subject is the notification's title in the recipient's
             // language.
@@ -1194,39 +1138,17 @@ pub(super) mod tests {
         text.parse().unwrap()
     }
 
-    /// Every detail of the footer filled in.
-    fn brand() -> Brand {
-        Brand {
-            org: Some("Example Ltd".into()),
-            support: Some("support@example.com".into()),
-            imprint: Some("https://example.com/imprint".into()),
-            privacy: Some("https://example.com/privacy".into()),
-            ..Brand::default()
-        }
+    fn with_context<T>(theme: Theme, f: impl FnOnce(&Context<'_>) -> T) -> T {
+        with_context_in(theme, Language::English, f)
     }
 
-    fn with_context<T>(brand: &Brand, theme: Theme, f: impl FnOnce(&Context<'_>) -> T) -> T {
-        with_context_in(brand, theme, Language::English, f)
+    fn with_context_in<T>(theme: Theme, lang: Language, f: impl FnOnce(&Context<'_>) -> T) -> T {
+        with_format(theme, Format::default().with_lang(lang), f)
     }
 
-    fn with_context_in<T>(
-        brand: &Brand,
-        theme: Theme,
-        lang: Language,
-        f: impl FnOnce(&Context<'_>) -> T,
-    ) -> T {
-        with_format(brand, theme, Format::default().with_lang(lang), f)
-    }
-
-    fn with_format<T>(
-        brand: &Brand,
-        theme: Theme,
-        format: Format,
-        f: impl FnOnce(&Context<'_>) -> T,
-    ) -> T {
+    fn with_format<T>(theme: Theme, format: Format, f: impl FnOnce(&Context<'_>) -> T) -> T {
         let public_url = Url::parse("https://hub.example.com/").unwrap();
         f(&Context {
-            brand,
             theme,
             format: &format,
             public_url: &public_url,
@@ -1660,8 +1582,7 @@ pub(super) mod tests {
 
     #[test]
     fn text_snapshots() {
-        let brand = brand();
-        with_context(&brand, Theme::Light, |ctx| {
+        with_context(Theme::Light, |ctx| {
             for (name, mail) in mails(ctx) {
                 snapshot(&format!("{name}.txt"), &mail.text);
             }
@@ -1670,9 +1591,8 @@ pub(super) mod tests {
 
     #[test]
     fn html_snapshots_light_and_dark() {
-        let brand = brand();
         for (theme, suffix) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
-            with_context(&brand, theme, |ctx| {
+            with_context(theme, |ctx| {
                 for (name, mail) in mails(ctx) {
                     snapshot(&format!("{name}.{suffix}.html"), &mail.html);
                 }
@@ -1684,8 +1604,7 @@ pub(super) mod tests {
     /// wording was agreed in both languages.
     #[test]
     fn password_link_in_german() {
-        let brand = brand();
-        with_context_in(&brand, Theme::Light, Language::German, |ctx| {
+        with_context_in(Theme::Light, Language::German, |ctx| {
             let (_, mail) = mails(ctx)
                 .into_iter()
                 .find(|(name, _)| *name == "password_link")
@@ -1716,10 +1635,9 @@ pub(super) mod tests {
 
     #[test]
     fn text_in_the_recipients_zone_and_clock() {
-        let brand = brand();
         for (suffix, zone, time, lang) in ZONES {
             let format = Format::new(zone, time, lang);
-            with_format(&brand, Theme::Light, format, |ctx| {
+            with_format(Theme::Light, format, |ctx| {
                 for (name, mail) in mails(ctx) {
                     if ["security_login", "invite"].contains(&name) {
                         snapshot(&format!("{name}@{suffix}.txt"), &mail.text);
@@ -1733,8 +1651,7 @@ pub(super) mod tests {
     /// one.
     #[test]
     fn no_stale_snapshots() {
-        let brand = brand();
-        let names: Vec<_> = with_context(&brand, Theme::Light, mails)
+        let names: Vec<_> = with_context(Theme::Light, mails)
             .into_iter()
             .map(|(name, _)| name)
             .collect();
@@ -1757,8 +1674,7 @@ pub(super) mod tests {
 
     #[test]
     fn subjects_and_recipients() {
-        let brand = brand();
-        with_context(&brand, Theme::Light, |ctx| {
+        with_context(Theme::Light, |ctx| {
             let subjects: Vec<_> = mails(ctx)
                 .into_iter()
                 .map(|(_, mail)| (mail.template, mail.to, mail.subject))
@@ -1833,8 +1749,7 @@ pub(super) mod tests {
     /// every template with such a link, and no other.
     #[test]
     fn mails_with_a_token_link_are_marked() {
-        let brand = brand();
-        with_context(&brand, Theme::Light, |ctx| {
+        with_context(Theme::Light, |ctx| {
             for (name, mail) in mails(ctx) {
                 let token = ["/invite/", "/login/reset/", "/confirm-email?token="]
                     .iter()
@@ -1846,13 +1761,12 @@ pub(super) mod tests {
 
     #[test]
     fn german_renderings() {
-        let brand = brand();
-        let english = with_context(&brand, Theme::Light, mails);
-        let german = with_context_in(&brand, Theme::Light, Language::German, mails);
+        let english = with_context(Theme::Light, mails);
+        let german = with_context_in(Theme::Light, Language::German, mails);
         assert_eq!(english.len(), german.len());
         for ((name, english), (german_name, german)) in english.iter().zip(&german) {
             assert_eq!(name, german_name);
-            assert_german(english, german, &brand.app);
+            assert_german(english, german);
         }
     }
 
@@ -1876,12 +1790,11 @@ pub(super) mod tests {
     /// under "Account" as the web app does, not under "Settings".
     #[test]
     fn html_and_text_name_the_same_pages() {
-        let brand = brand();
         for (lang, settings, download) in [
             (Language::English, "Settings", ("Account", "Profile")),
             (Language::German, "Einstellungen", ("Konto", "Profil")),
         ] {
-            with_context_in(&brand, Theme::Light, lang, |ctx| {
+            with_context_in(Theme::Light, lang, |ctx| {
                 for (name, mail) in mails(ctx) {
                     let mut html = pages(&mail.html, " › ");
                     let text = pages(&mail.text, " > ");
@@ -1900,40 +1813,42 @@ pub(super) mod tests {
         }
     }
 
+    /// In the text a link follows what it opens: a page named right before it
+    /// is the one it leads to.
+    #[test]
+    fn a_page_named_before_a_link_is_where_it_leads() {
+        let pages = [
+            ("Account > Profile:", "/hub/account/profile"),
+            ("Account > Security:", "/hub/account/security"),
+            ("Konto > Profil:", "/hub/account/profile"),
+            ("Konto > Sicherheit:", "/hub/account/security"),
+        ];
+        for lang in [Language::English, Language::German] {
+            with_context_in(Theme::Light, lang, |ctx| {
+                let mut named = 0;
+                for (name, mail) in mails(ctx) {
+                    let lines: Vec<_> = mail.text.lines().collect();
+                    for pair in lines.windows(2) {
+                        if let Some((_, path)) =
+                            pages.iter().find(|(page, _)| pair[0].ends_with(page))
+                        {
+                            assert!(pair[1].contains(path), "{name}: {pair:?}");
+                            named += 1;
+                        }
+                    }
+                }
+                assert!(named > 0, "no page named before a link");
+            });
+        }
+    }
+
     #[test]
     fn dark_uses_the_dark_colors() {
-        let brand = brand();
-        let light = with_context(&brand, Theme::Light, |ctx| invite().render(ctx).unwrap());
-        let dark = with_context(&brand, Theme::Dark, |ctx| invite().render(ctx).unwrap());
+        let light = with_context(Theme::Light, |ctx| invite().render(ctx).unwrap());
+        let dark = with_context(Theme::Dark, |ctx| invite().render(ctx).unwrap());
         assert!(light.html.contains(LIGHT.page) && !light.html.contains(DARK.page));
         assert!(dark.html.contains(DARK.page) && !dark.html.contains(LIGHT.page));
         assert_eq!(light.text, dark.text);
-    }
-
-    /// The hub's mails, as it sends them: every footer names the hub and
-    /// links nothing – no support address, legal notice or privacy policy, in
-    /// both languages and themes.
-    #[test]
-    fn defaults_without_details() {
-        let brand = Brand::default();
-        for lang in [Language::English, Language::German] {
-            for theme in [Theme::Light, Theme::Dark] {
-                with_context_in(&brand, theme, lang, |ctx| {
-                    for (name, mail) in mails(ctx) {
-                        assert!(
-                            mail.text.contains("\n--\nRoedy Hub"),
-                            "{name}: {}",
-                            mail.text
-                        );
-                        assert!(!mail.html.contains("mailto:"), "{name}: {}", mail.html);
-                        for word in ["Legal notice", "Privacy policy", "Impressum", "Datenschutz"] {
-                            assert!(!mail.text.contains(word), "{name}: {word}");
-                            assert!(!mail.html.contains(word), "{name}: {word}");
-                        }
-                    }
-                });
-            }
-        }
     }
 
     /// Every mail is headed by the hub's logo on its plate, in light and dark
@@ -1941,9 +1856,8 @@ pub(super) mod tests {
     /// The buttons have the hub's colour too.
     #[test]
     fn the_hubs_logo_heads_every_mail() {
-        let brand = brand();
         for theme in [Theme::Light, Theme::Dark] {
-            with_context(&brand, theme, |ctx| {
+            with_context(theme, |ctx| {
                 for (name, mail) in mails(ctx) {
                     assert!(mail.html.contains(
                         r##"<td width="40" height="40" bgcolor="#f5a06e" aria-hidden="true" style="width:40px;height:40px;padding:0;border-radius:13.33px;background:#f5a06e;vertical-align:middle"><img src="https://hub.example.com/_hub/mail-logo.png" width="40" height="40" alt="" style="display:block;width:40px;height:40px;border:0;border-radius:13.33px"></td>"##
@@ -1973,14 +1887,14 @@ pub(super) mod tests {
 
     #[test]
     fn html_escapes_values_text_does_not() {
-        let brand = Brand {
-            app: "<b>A&B</b>".into(),
-            ..Brand::default()
-        };
-        let mail = with_context(&brand, Theme::Light, |ctx| {
-            Invite {
-                name: Some("Jo\"<i>"),
-                ..invite()
+        // The title of an app's notification is the subject too.
+        let mut notice = digest_notices(Language::English).remove(0);
+        notice.title = "<b>A&B</b>".into();
+        let mail = with_context(Theme::Light, |ctx| {
+            DigestInstant {
+                to: "max@example.net",
+                name: "Jo\"<i>",
+                notice: &notice,
             }
             .render(ctx)
             .unwrap()
@@ -1989,48 +1903,20 @@ pub(super) mod tests {
         assert!(mail.html.contains("Hi Jo&#34;&#60;i&#62;,"));
         assert!(
             mail.html
-                .contains("<title>Invitation to &#60;b&#62;A&#38;B&#60;/b&#62;</title>")
+                .contains("<title>&#60;b&#62;A&#38;B&#60;/b&#62;</title>")
         );
         assert!(!mail.html.contains("<b>A&B</b>"));
-        assert!(mail.text.starts_with("Hi Jo\"<i>,"));
-        assert_eq!(mail.subject, "Invitation to <b>A&B</b>");
-    }
-
-    #[test]
-    fn links_only_http_with_host_and_without_spaces() {
-        for ok in ["https://example.com/imprint", "HTTP://example.com"] {
-            assert!(is_link(ok), "{ok}");
-        }
-        for bad in [
-            "javascript:alert(1)",
-            "data:text/html,x",
-            "https://",
-            "https://exa mple.com",
-            "https://example.com/\n",
-            "ftp://example.com",
-        ] {
-            assert!(!is_link(bad), "{bad}");
-        }
-        assert!(is_address("support@example.com"));
-        for bad in [
-            "support",
-            "@example.com",
-            "a@b?subject=x",
-            "a b@example.com",
-        ] {
-            assert!(!is_address(bad), "{bad}");
-        }
+        assert!(mail.text.starts_with("Hi Jo\"<i>,\n\n<b>A&B</b>\n"));
+        assert_eq!(mail.subject, "<b>A&B</b>");
     }
 
     /// The links lead to the hub's pages at the origin of the public address,
     /// where the logo is too.
     #[test]
     fn links_use_the_origin() {
-        let brand = Brand::default();
         let format = Format::default();
         let public_url = Url::parse("https://hub.example.com/subpath/").unwrap();
         let ctx = Context {
-            brand: &brand,
             theme: Theme::Light,
             format: &format,
             public_url: &public_url,
@@ -2119,8 +2005,7 @@ pub(super) mod tests {
     /// further apps it makes no difference.
     #[test]
     fn sole_admin_only_changes_its_variants() {
-        let brand = brand();
-        with_context(&brand, Theme::Light, |ctx| {
+        with_context(Theme::Light, |ctx| {
             let same = |a: Mail, b: Mail| a.text == b.text && a.html == b.html;
             let render = |mail: &dyn Fn(bool) -> Mail| same(mail(false), mail(true));
             assert!(render(&|sole| password(true, sole).render(ctx).unwrap()));
@@ -2198,7 +2083,10 @@ pub(super) mod tests {
                     "{name}: HTML tags"
                 );
             }
-            assert_ne!(english, german, "{name}: not translated");
+            // The text layout has no words of its own.
+            if name != "layout.txt" {
+                assert_ne!(english, german, "{name}: not translated");
+            }
         }
     }
 }

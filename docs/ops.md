@@ -142,7 +142,7 @@ volume takes owner 65532 from the image); for an existing volume change the owne
 
 ```sh
 docker compose stop roedy-hub
-docker run --rm -v roedy_roedy-hub-data:/data alpine:3.24 chown -R 1500:1500 /data
+docker run --rm -v roedy_roedy-hub-data:/data alpine:3.25 chown -R 1500:1500 /data
 docker compose up -d
 ```
 
@@ -193,7 +193,6 @@ services:
     image: roedy-hub-example:dev
     container_name: roedy-example
     restart: unless-stopped
-    stop_signal: SIGINT # only for the example app, which does not stop on SIGTERM
     user: "65532:65532"
     environment:
       ROEDY_PUBLIC_URL: https://app.example.com/example # the hub's, plus the slug
@@ -402,8 +401,8 @@ it was created, and never contains the token. The list shows when a token was la
 
 **Cleanup:** the server deletes expired sessions, links from mails and access tokens that expired more than 30 days
 ago every hour, audit log entries older than the retention chosen under Administration › Audit log (30, 90 or 365
-days, default 90), events for the apps older than 30 days ([Events](#events)) and notifications older than 90 days (at
-most the newest 200 per user) once a day.
+days, default 90), events for the apps older than 30 days ([Events](#events)) and notifications older than 90 days or
+beyond the newest 200 per user (these not before their email or push went out) once a day.
 
 ## TLS
 
@@ -645,7 +644,7 @@ account data:
 
 ```sh
 docker compose stop roedy-hub
-docker run --rm -v roedy_roedy-hub-data:/data:ro -v "$PWD":/backup alpine:3.24 \
+docker run --rm -v roedy_roedy-hub-data:/data:ro -v "$PWD":/backup alpine:3.25 \
   tar -czf "/backup/roedy-hub-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" -C /data --exclude=./secret.key --exclude=./backups \
   --exclude=./exports .
 docker compose start roedy-hub

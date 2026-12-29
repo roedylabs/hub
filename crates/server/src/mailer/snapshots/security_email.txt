@@ -10,12 +10,10 @@ IP address: 203.0.x.x
 
 Your current address stays valid until the new address is confirmed with the link in the confirmation email. The link is valid for 24 hours.
 
-Wasn’t this you? Sign out all other devices, change your password, and discard the change under Account > Profile:
+Wasn’t this you? Discard the change under Account > Profile, sign out all other devices, and change your password:
 https://hub.example.com/hub/account/security
 
 If this was you, you don’t need to do anything.
 
 --
-Example Ltd · support@example.com
-Legal notice: https://example.com/imprint
-Privacy policy: https://example.com/privacy
+Roedy Hub
