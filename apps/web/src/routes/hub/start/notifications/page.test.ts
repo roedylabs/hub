@@ -458,6 +458,26 @@ describe('notifications', () => {
     expect(await view.findByRole('radio', { name: 'All 4' })).toBeInTheDocument();
   });
 
+  test.each([
+    ['a list just fetched', 1],
+    ['one the bell fetches again by itself', 60],
+  ])('fetches the list once after an outage: %s', async (_, seconds) => {
+    const list = () => ({ body: inboxBody(mixed()) });
+    const view = await listed(mixed(), {
+      [INBOX]: [list(), list(), list()],
+      'GET public/config': [{ body: { setup_required: false } }],
+    });
+    window.dispatchEvent(new Event('offline'));
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    vi.setSystemTime(Date.now() + seconds * 1000);
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    const asked = () => view.calls.filter((call) => `GET ${call.path}` === INBOX).length;
+    await vi.waitFor(() => expect(asked()).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked()).toBe(2);
+  });
+
   test('says nothing of a failure from before it opened', async () => {
     const before = show({ [INBOX]: [{ status: 500, body: { error: 'internal' } }] });
     await before.findByRole('alert');

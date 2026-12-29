@@ -135,7 +135,12 @@
       return !(error instanceof NetworkError);
     }
   }
-  const net = new Reconnect({ probe, answered: () => void inbox.refresh() });
+  /** When "No connection" came: a list from after that is new enough. */
+  let lost = 0;
+  const net = new Reconnect({ probe, answered: () => void inbox.recover(lost) });
+  $effect(() => {
+    if (net.open) lost = Date.now();
+  });
   // The list without an answer: there is no connection only if the hub gives none at all. Until that is known, what
   // showed before stays, also the card while its "Try again" runs.
   $effect(() => {

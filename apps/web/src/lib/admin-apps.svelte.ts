@@ -250,8 +250,7 @@ export class AppsPage {
   #loadsOut = 0;
 
   start(): void {
-    void this.load();
-    this.#loadAside();
+    void this.retry();
   }
 
   async load(): Promise<void> {
@@ -311,31 +310,33 @@ export class AppsPage {
 
   /** The failed card's "Try again" is waiting for the list: the card stays until the answer. */
   get retrying(): boolean {
-    return this.#retry.running;
+    return this.status === 'failed' && this.#retry.running;
   }
 
+  /** The first load, and "Try again" on the failed card. */
   async retry(): Promise<void> {
-    if (this.retrying || this.#disposed) return;
-    this.#loadAside();
-    await this.#retry.run(
+    if (this.#disposed || this.#retry.running) return;
+    const list = this.#retry.run(
       () => this.load(),
       () => this.status === 'failed' && !this.#disposed,
     );
+    this.#loadAside();
+    await list;
   }
 
   /**
    * The connection is back (`network.onReturn`): everything loads again. A list that failed to load keeps its card;
-   * while "Try again" runs, its try is not dropped for a new one.
+   * the first load or "Try again", while on its way, is not dropped for a new one, as often its own answer is what
+   * brought the connection back, nor is what loads beside it.
    */
   reload(): void {
     if (this.#disposed) return;
-    if (this.status === 'failed' && !this.retrying) {
-      void this.retry();
-      return;
+    if (this.#retry.running) for (const load of [this.#retry, this.#people, this.#updates]) load.again();
+    else if (this.status === 'failed') void this.retry();
+    else {
+      this.#refresh();
+      this.#loadAside();
     }
-    if (this.retrying) this.#retry.again();
-    else this.#refresh();
-    this.#loadAside();
   }
 
   dispose(): void {

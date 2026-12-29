@@ -55,6 +55,11 @@ export class Inbox {
     return notifications.refresh();
   }
 
+  /** After an outage that was noticed at `since`: fetches the list again, unless that has happened by itself. */
+  recover(since: number): Promise<void> {
+    return notifications.recover(since);
+  }
+
   markRead(id: string): void {
     notifications.markRead(id);
   }

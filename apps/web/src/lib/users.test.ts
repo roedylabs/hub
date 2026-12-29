@@ -484,6 +484,40 @@ describe('List', () => {
     expect(sent(calls).filter((c) => c === 'GET users')).toHaveLength(3);
   });
 
+  it('does not drop the first load when its own answer brings the connection back: only what fails loads again', async () => {
+    const [users, mail, apps] = [held(), held(), held()];
+    const { calls } = mockApi({
+      'GET users': [users.reply],
+      'GET admin/system-mail': [mail.reply, { body: { status: 'none' } }],
+      'GET admin/apps': [apps.reply],
+    });
+    const p = new UsersPage();
+    p.start();
+    p.reload();
+    await tick();
+    expect(sent(calls)).toEqual(['GET users', 'GET admin/system-mail', 'GET admin/apps']);
+    users.release({ body: { users: USERS } });
+    apps.release({ body: { apps: [pairedApp()] } });
+    mail.release({ status: 500, body: { error: 'internal' } });
+    await vi.waitFor(() => expect(p.hasMail).toBe(false));
+    await tick();
+    expect([p.status, p.retrying, p.rows.length, p.apps.length]).toEqual(['ready', false, 6, 1]);
+    expect(sent(calls).slice(3)).toEqual(['GET admin/system-mail']);
+  });
+
+  it('shows the card with its busy "Try again" while a first load that failed is sent once more', async () => {
+    const [first, second] = [held(), held()];
+    mockApi({ 'GET users': [first.reply, second.reply], 'GET admin/system-mail': always({ body: { status: 'ok' } }) });
+    const p = new UsersPage();
+    p.start();
+    expect(p).toMatchObject({ status: 'loading', retrying: false });
+    p.reload();
+    first.release({ status: 500, body: { error: 'internal' } });
+    await vi.waitFor(() => expect(p).toMatchObject({ status: 'failed', retrying: true }));
+    second.release({ body: { users: USERS } });
+    await vi.waitFor(() => expect(p).toMatchObject({ status: 'ready', retrying: false }));
+  });
+
   it('loads no more if the try that ran when the connection returned succeeds', async () => {
     const slow = held();
     const { calls } = mockApi({
@@ -583,6 +617,23 @@ describe('A person’s details', () => {
     expect(person(p, 'u1').security).toMatchObject({ failed: true, loading: false });
     person(p, 'u1').security?.retry();
     await vi.waitFor(() => expect(p.details?.status).toBe('ready'));
+  });
+
+  it('loads them again once the connection is back if they had failed to, else not', async () => {
+    const { p, calls } = await opened('u1', {
+      'GET users/u1': [{ status: 500, body: { error: 'internal' } }, details([])],
+    });
+    const asked = () => sent(calls).filter((c) => c === 'GET users/u1').length;
+    await vi.waitFor(() => expect(p.details?.status).toBe('failed'));
+    // Not with every list.
+    await p.load();
+    await tick();
+    expect(asked()).toBe(1);
+    p.reload();
+    await vi.waitFor(() => expect(p.details?.status).toBe('ready'));
+    p.reload();
+    await tick();
+    expect(asked()).toBe(2);
   });
 
   it('reloads the list if the person is gone (`not_found`), without a toast', async () => {

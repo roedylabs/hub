@@ -93,6 +93,7 @@ import { copyPending, copyText } from '#lib/clipboard.svelte.ts';
 import { cardDate } from '#lib/datetime-input.ts';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { isEmail } from '#lib/email.ts';
+import { Aside, Retry } from '#lib/load.svelte.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { nameError, nameErrorText, normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -317,8 +318,6 @@ export class UsersPage {
   status = $state<ListStatus>('loading');
   /** Reason the first load failed (text of the card). */
   failure = $state('');
-  /** The card's "Try again" is waiting for the list (`retryList`). */
-  retrying = $state(false);
   /** Skeleton only after the skeleton delay. */
   readonly loading = new Loading();
   /** System mail set up (`GET admin/system-mail`, `system_mail` of `POST invites`); until known: yes. */
@@ -370,8 +369,8 @@ export class UsersPage {
   /** Counts changes and list requests in the order they go out (`Confirmed.at`). */
   #stamp = 0;
   #seq = 0;
-  /** The connection returned while "Try again" ran: if that try fails, the list loads once more. */
-  #againOnFail = false;
+  /** The first load and "Try again". */
+  readonly #retry = new Retry();
   #detailSeq = 0;
   #formId = 0;
   /** Counts mail states from `POST invites`: a `GET admin/system-mail` sent before writes nothing. */
@@ -458,11 +457,9 @@ export class UsersPage {
     return this.#known.includes(key) || this.#taken.has(key) ? 'dup' : 'ok';
   }
 
-  /** First load of the page: the list and whether a system mail is set up. */
+  /** First load of the page: the list, whether a system mail is set up and the apps. */
   start(): void {
-    void this.load();
-    void this.#loadMail();
-    void this.loadApps();
+    void this.retryList();
   }
 
   /**
@@ -476,26 +473,23 @@ export class UsersPage {
   }
 
   /** Apps for the access choices; on an error none are offered (the rows keep their `apps`). */
-  async loadApps(): Promise<void> {
+  readonly #apps = new Aside(async () => {
     const seq = ++this.#appsSeq;
-    try {
-      const { apps } = await api<{ apps: AdminApp[] }>('GET', 'admin/apps');
-      if (seq === this.#appsSeq && !this.#disposed) this.apps = apps;
-    } catch {
-      // Without the apps the page offers no access choices.
-    }
-  }
+    const { apps } = await api<{ apps: AdminApp[] }>('GET', 'admin/apps');
+    if (seq === this.#appsSeq && !this.#disposed) this.apps = apps;
+    return apps;
+  });
 
-  /** Whether invitations go out by mail: `GET admin/system-mail` (`status` `none` = no server). */
-  async #loadMail(): Promise<void> {
+  /**
+   * Whether invitations go out by mail: `GET admin/system-mail` (`status` `none` = no server). Unknown on an error:
+   * offer sending; "Resend" then reports `mail_failed`, `POST invites` its `system_mail`.
+   */
+  readonly #mail = new Aside(async () => {
     const rev = this.#mailRev;
-    try {
-      const res = await api<{ status: string }>('GET', 'admin/system-mail');
-      if (!this.#disposed && rev === this.#mailRev) this.hasMail = res.status !== 'none';
-    } catch {
-      // Unknown: offer sending; "Resend" then reports `mail_failed`, `POST invites` its `system_mail`.
-    }
-  }
+    const { status } = await api<{ status: string }>('GET', 'admin/system-mail');
+    if (rev === this.#mailRev && !this.#disposed) this.hasMail = status !== 'none';
+    return status;
+  });
 
   /** Loads the list; after the first load it stays as it is on an error. Only the latest load writes. */
   async load(): Promise<void> {
@@ -603,38 +597,49 @@ export class UsersPage {
   /** "Try again" on a person's page while the list failed: the page loads again (the frame's busy state). */
   async retry(): Promise<void> {
     this.status = 'loading';
-    await this.load();
+    await this.retryList();
+  }
+
+  /** The card's "Try again" is waiting for the list. */
+  get retrying(): boolean {
+    return this.status === 'failed' && this.#retry.running;
   }
 
   /**
-   * "Try again" of the list's card, as on the canvas: the card stays, its button busy, until the response; once more
-   * if the connection returned meanwhile and this try failed.
+   * Loads everything the page shows: the first time, and with "Try again" of the list's card. The card stays, its
+   * button busy, until the response; once more if the connection returned meanwhile and this try failed.
    */
   async retryList(): Promise<void> {
-    if (this.retrying || this.#disposed) return;
-    this.retrying = true;
-    try {
-      do {
-        this.#againOnFail = false;
-        await this.load();
-      } while (this.#againOnFail && this.status === 'failed' && !this.#disposed);
-    } finally {
-      this.retrying = false;
-      this.#againOnFail = false;
-    }
+    if (this.#disposed || this.#retry.running) return;
+    const list = this.#retry.run(
+      () => this.load(),
+      () => this.status === 'failed' && !this.#disposed,
+    );
+    this.#loadAside();
+    await list;
+  }
+
+  /** What the page needs beside the list. */
+  #loadAside(): void {
+    void this.#mail.load();
+    void this.#apps.load();
   }
 
   /**
    * The connection is back (`network.onReturn`): list, system mail and apps load again; a list that failed to load
-   * keeps its card with the busy "Try again" until the response. While "Try again" runs, its try is not dropped
-   * for a new one: the list loads once more only if that try fails.
+   * keeps its card with the busy "Try again" until the response. The first load or "Try again", while on its way, is
+   * not dropped for a new one, as often its own answer is what brought the connection back, nor is what loads beside
+   * it: only what fails loads once more. A person's devices and codes load again if they had failed to.
    */
   reload(): void {
     if (this.#disposed) return;
-    if (this.retrying) this.#againOnFail = true;
-    else void (this.status === 'failed' ? this.retryList() : this.load());
-    void this.#loadMail();
-    void this.loadApps();
+    if (this.#retry.running) for (const load of [this.#retry, this.#mail, this.#apps]) load.again();
+    else if (this.status === 'failed') void this.retryList();
+    else {
+      void this.load();
+      this.#loadAside();
+      if (this.details?.status === 'failed') void this.loadDetails(this.details.id);
+    }
   }
 
   /** Leave the page: late responses write nothing any more; failed actions still show their toast. */
@@ -709,8 +714,8 @@ export class UsersPage {
   }
 
   /**
-   * A person's page after a list: its account's details, once (later only "Try again" and the changes load them
-   * again); none for an invitation or a row the list no longer has.
+   * A person's page after a list: its account's details, once (later only "Try again", the changes and the return of
+   * the connection load them again); none for an invitation or a row the list no longer has.
    */
   #pinnedDetails(): void {
     const id = this.#pinned;
@@ -922,7 +927,7 @@ export class UsersPage {
         known = true;
         this.#setForm({ appErr });
         // The apps changed meanwhile: offer them as they are now.
-        void this.loadApps();
+        void this.#apps.load();
       }
       // The form already checks more than 50 addresses; if the server counts differently, the same text.
       if (fields.emails?.code === 'too_many') ui.toasts.error(m.users_invite_err_max({ n: MAX_INVITES }));
@@ -1382,7 +1387,7 @@ export class UsersPage {
             : m.users_access_gone(),
       );
       if (this.#disposed) return;
-      void this.loadApps();
+      void this.#apps.load();
       void this.load();
       return;
     }
