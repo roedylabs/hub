@@ -15,10 +15,10 @@
 //! |---|---|
 //! | `/<slug>` | Redirects to `/<slug>/` |
 //! | `/<slug>/` | A small page with the frame (notice bar, bell, app switcher, account menu), the signed-in user, their time zone and formats from the users endpoint, the link to the hub and "Send a test notification" |
-//! | `/<slug>/app.js` | The page's script: it follows the user's colour scheme, font size and language |
+//! | `/<slug>/app.js` | The page's script: it follows the user's colour scheme, font size and language, and sends the test notification in the name of the account the page shows |
 //! | `/<slug>/healthz`, `/<slug>/readyz` | `200` while running; `readyz` only once paired and while [`Example::set_ready`] allows it |
 //! | `/<slug>/whoami` | The verified identity, otherwise `401` |
-//! | `/<slug>/notify` | `POST` from the page: a notification of the topic `greetings` to the signed-in user, then back to the page |
+//! | `/<slug>/notify` | `POST` from the page's script: a notification of the topic `greetings` to the signed-in user, `204` |
 //! | `/<slug>/echo[/…]` | Any method: method, path, query, headers, identity and body size as JSON |
 //! | `/<slug>/sse?count=&interval_ms=` | Server-Sent Events: the first at once, then one per interval; `count=0` runs until the client leaves |
 //! | `/<slug>/ws` | WebSocket echo (text and binary); `403` for a foreign `Origin`; held before the `101` while [`Example::hold_websockets`] says so |
@@ -740,15 +740,16 @@ async fn home(State(example): State<Example>, headers: HeaderMap) -> Response {
                 ),
                 Err(_) => String::new(),
             };
-            // A form without script (the CSP allows none inline): the
-            // example's topic `greetings` on the user's bell.
-            let form = format!(
-                "<form method=\"post\" action=\"/{slug}/notify\">\
-                 <button type=\"submit\">Send a test notification</button></form>",
-                slug = escape(example.slug())
+            // The example's topic `greetings` on the user's bell. The page
+            // tells its script whose it is (contract § 4.6); a form that the
+            // browser sends could not name the account.
+            let button = format!(
+                "<button type=\"button\" id=\"notify\" data-account=\"{}\">\
+                 Send a test notification</button>",
+                escape(&identity.sub)
             );
             format!(
-                "<p>Signed in as {}</p>{prefs}{form}",
+                "<p>Signed in as {}</p>{prefs}{button}",
                 escape(&identity.name)
             )
         }
@@ -776,7 +777,8 @@ async fn home(State(example): State<Example>, headers: HeaderMap) -> Response {
 /// (contract § 6.1) from the browser's copy at once, then from the hub, and
 /// after that whenever another tab or the page's own account menu changes them.
 /// The page is in English alone, so the language goes to the parts of the frame
-/// only; the font size zooms the page, and the frame with it.
+/// only; the font size zooms the page, and the frame with it. "Send a test
+/// notification" names the account the page shows (contract § 4.6).
 const SCRIPT: &str = r"const KEY = 'roedy.hub.prefs';
 const parts = document.querySelectorAll(
   'roedy-notice-bar, roedy-notification-bell, roedy-app-switcher, roedy-account-menu',
@@ -823,6 +825,25 @@ fetch('/api/v1/session')
     if (session && !changed) apply(session.prefs);
   })
   .catch(() => {});
+
+// With someone else signed in by now, in another tab, the hub refuses the request before the app gets it. Nothing has
+// happened then, and nobody sends it again: the page loads anew, for them.
+const button = document.getElementById('notify');
+button?.addEventListener('click', async () => {
+  try {
+    const reply = await fetch('notify', {
+      method: 'POST',
+      headers: { 'X-Roedy-Account': button.dataset.account },
+    });
+    if (reply.ok) return location.assign('?sent=1');
+    const { error } = await reply.json();
+    if (error === 'account_mismatch') location.reload();
+    else button.textContent = `Not sent: ${error}`;
+  } catch {
+    // It may have arrived all the same: that is for the bell to tell, and nothing is sent again by itself.
+    button.textContent = 'No answer: see the bell whether it was sent';
+  }
+});
 ";
 
 async fn script() -> Response {
@@ -865,8 +886,8 @@ async fn readyz(State(example): State<Example>) -> Response {
 }
 
 /// "Send a test notification" on the page: the topic `greetings` to the
-/// signed-in user (contract § 7.1), then back to the page. Only from a page
-/// of the same origin (`Sec-Fetch-Site`, where the browser sends it).
+/// signed-in user (contract § 7.1). Only from a page of the same origin
+/// (`Sec-Fetch-Site`, where the browser sends it).
 async fn notify(State(example): State<Example>, headers: HeaderMap) -> Response {
     let foreign = headers
         .get("sec-fetch-site")
@@ -893,7 +914,7 @@ async fn notify(State(example): State<Example>, headers: HeaderMap) -> Response 
         "key": format!("greeting-{at}"),
     });
     match example.notify(&identity.sub, &body).await {
-        Ok(_) => Redirect::to(&format!("/{slug}/?sent=1")).into_response(),
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => (
             StatusCode::BAD_GATEWAY,
             Json(json!({ "error": "hub", "status": error.status, "body": error.body })),
@@ -1399,6 +1420,11 @@ mod tests {
             page.contains("Alex &lt;Example&gt;") && page.contains("href=\"/hub/start\""),
             "{page}"
         );
+        // It tells its script whose it is.
+        assert!(
+            page.contains(&format!("data-account=\"{}\"", claims.sub)),
+            "{page}"
+        );
         assert!(
             headers[header::CONTENT_SECURITY_POLICY]
                 .to_str()
@@ -1464,6 +1490,8 @@ mod tests {
         // The font size of the shared settings, as the contract gives it (§ 6.1).
         assert!(script.contains("{ small: 0.92, medium: 1, large: 1.1 }"));
         assert!(script.contains("document.body.style.zoom"));
+        // Nobody is signed in, so there is no account to send for.
+        assert!(!page.contains("data-account"), "{page}");
         // The policy allows no inline script: each one has an address.
         assert_eq!(page.matches("<script").count(), 2);
         for src in ["/example/app.js", FRAME] {

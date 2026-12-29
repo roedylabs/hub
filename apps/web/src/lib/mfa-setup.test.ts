@@ -119,7 +119,7 @@ describe('MfaSetupFlow', () => {
     await vi.waitFor(() => expect(flow.loading).toBe(true));
     flow.dispose();
     reply.resolve({ body: { status: 'ok', user: USER, recovery_codes: CODES } });
-    await vi.waitFor(() => expect(h.signOut).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(h.signOut).toHaveBeenCalledExactlyOnceWith(USER.id));
     expect(flow.step).toBe(4);
     expect(flow.codes).toEqual([]);
   });
@@ -128,7 +128,7 @@ describe('MfaSetupFlow', () => {
     const h = hooks();
     const { flow } = await atCodes(h);
     flow.dispose();
-    expect(h.signOut).toHaveBeenCalledOnce();
+    expect(h.signOut).toHaveBeenCalledExactlyOnceWith(USER.id);
 
     const opening = hooks();
     opening.signedIn.mockImplementationOnce(() => new Promise<boolean>(() => {}));
@@ -303,7 +303,7 @@ describe('MfaSetupFlow', () => {
     reply.resolve({ status: 204 });
     await finishing;
     expect(h.signedIn).not.toHaveBeenCalled();
-    expect(h.signOut).toHaveBeenCalledOnce();
+    expect(h.signOut).toHaveBeenCalledExactlyOnceWith(USER.id);
   });
 
   it('stays on the codes with the error toast when the confirmation fails', async () => {

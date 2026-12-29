@@ -12,8 +12,9 @@
 //! - `PUT auth/me/avatar/color` (`{color}`): one of [`avatars::COLORS`], or
 //!   `null` for apricot; 422 `fields.color` = `invalid`.
 //!
-//!   All three answer `{avatar}` ([`avatar_json`]), also part of `auth/me`
-//!   and of `GET session` (docs/app-contract.md › Browser API of the hub).
+//!   All three want the account the page shows named ([`NamedUser`]) and
+//!   answer `{avatar}` ([`avatar_json`]), also part of `auth/me` and of `GET
+//!   session` (docs/app-contract.md › Browser API of the hub).
 //! - `GET users/<id>/avatar`: the photo of any user, for every signed-in
 //!   user and app front end (`404` without one); the address carries the
 //!   photo's version (`?v=`), so it may be cached. The one endpoint of the
@@ -32,7 +33,7 @@ use serde_json::{Value, json};
 use super::{ApiError, FieldErrors, JsonBody};
 use crate::{
     app::AppState,
-    auth::CurrentUser,
+    auth::{CurrentUser, NamedUser},
     client_ip::ClientIp,
     db::{
         self,
@@ -85,21 +86,14 @@ pub fn check_photo(url: &str) -> Result<Image, &'static str> {
 #[serde(deny_unknown_fields)]
 struct PhotoBody {
     image: String,
-    /// The account the page shows (its ID): if the session belongs to another
-    /// account by now – another tab signed in someone else –, nothing is
-    /// stored: 409 `account_mismatch`.
-    id: String,
 }
 
 async fn set_photo(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    NamedUser(user): NamedUser,
     ip: ClientIp,
     JsonBody(body): JsonBody<PhotoBody>,
 ) -> Result<Json<Value>, ApiError> {
-    if body.id != user.id {
-        return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
-    }
     let image = state.images.photo(&body.image).await?.map_err(|code| {
         let mut errors = FieldErrors::default();
         errors.code("image", code);
@@ -123,22 +117,11 @@ async fn set_photo(
     Ok(Json(json!({ "avatar": avatar })))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RemoveBody {
-    /// As in [`PhotoBody`].
-    id: String,
-}
-
 async fn remove_photo(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    NamedUser(user): NamedUser,
     ip: ClientIp,
-    JsonBody(body): JsonBody<RemoveBody>,
 ) -> Result<Json<Value>, ApiError> {
-    if body.id != user.id {
-        return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
-    }
     let avatar = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         if avatars::remove_photo(&tx, &user.id)? {
@@ -162,19 +145,14 @@ async fn remove_photo(
 #[serde(deny_unknown_fields)]
 struct ColorBody {
     color: Option<String>,
-    /// As in [`PhotoBody`].
-    id: String,
 }
 
 async fn set_color(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    NamedUser(user): NamedUser,
     ip: ClientIp,
     JsonBody(body): JsonBody<ColorBody>,
 ) -> Result<Json<Value>, ApiError> {
-    if body.id != user.id {
-        return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
-    }
     if body
         .color
         .as_deref()

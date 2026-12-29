@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { firstDayOfWeek, formatDate, settings, ui } from '@roedy/ui';
+import { connectAccount, firstDayOfWeek, formatDate, settings, ui } from '@roedy/ui';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { knownSettings, prefs, RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
 
@@ -1627,24 +1627,31 @@ describe('the account that settings belong to', () => {
     return { reply: () => promise, answer };
   }
   const rest = () => new Promise((resolve) => setTimeout(resolve, 5));
-  const asked = (calls: Call[]) => calls.map((c) => (c.body ? [c.method, c.body] : [c.method]));
+  /** What was sent, and in whose name. */
+  const asked = (calls: Call[]) => calls.map((c) => (c.body ? [c.method, c.account, c.body] : [c.method, c.account]));
 
   /** Whose account the page shows, once it knows. */
   let shown: string | undefined;
+  /** The settings and the page are not the same person's. */
   const mismatched = vi.fn();
+  /** The hub has refused a request in the name of the account the page shows. */
+  const refused = vi.fn();
   beforeEach(() => {
     shown = 'alex';
     mismatched.mockReset();
+    refused.mockReset();
     prefs.onMismatch(() => shown, mismatched);
+    connectAccount({ id: () => shown, refused });
   });
-  afterEach(() =>
+  afterEach(() => {
     prefs.onMismatch(
       () => undefined,
       () => {},
-    ),
-  );
+    );
+    connectAccount(null);
+  });
 
-  it('goes out with every change, also again and before the page knows whose it shows', async () => {
+  it('is named with every change, also again and before the page knows whose it shows', async () => {
     const { calls } = mockApi({
       'GET settings': [{ body: of('robin', { lang: 'de' }) }, { body: of('alex') }],
       'PUT settings': [
@@ -1663,12 +1670,13 @@ describe('the account that settings belong to', () => {
     const saved = prefs.save({ mode: 'dark' });
     await loading;
     expect(await saved).toBe(true);
+    // Reading asks for whoever is signed in: the answer says who that is.
     expect(asked(calls)).toEqual([
-      ['GET'],
-      ['PUT', { id: 'alex', version: 1, settings: { mode: 'dark' } }],
-      ['PUT', { id: 'alex', version: 2, settings: { mode: 'dark' } }],
+      ['GET', null],
+      ['PUT', 'alex', { version: 1, settings: { mode: 'dark' } }],
+      ['PUT', 'alex', { version: 2, settings: { mode: 'dark' } }],
     ]);
-    expect(mismatched).not.toHaveBeenCalled();
+    expect([mismatched.mock.calls, refused.mock.calls]).toEqual([[], []]);
   });
 
   it.each<[string, { status?: number; body: unknown }[], Record<string, unknown>]>([
@@ -1694,7 +1702,8 @@ describe('the account that settings belong to', () => {
     expect(prefs.values).toEqual({ ...RESET0, ...before });
     expect(JSON.parse(localStorage.getItem(KEY) ?? '')).toMatchObject({ theme: 'system', density: 'normal' });
     expect([prefs.error, ui.toast]).toEqual([null, null]);
-    expect(mismatched).toHaveBeenCalledOnce();
+    // The page hears of it once, from the request.
+    expect([mismatched.mock.calls.length, refused.mock.calls.length]).toEqual([0, 1]);
   });
 
   it('has the time zone refused too that this device reports by itself', async () => {
@@ -1702,9 +1711,9 @@ describe('the account that settings belong to', () => {
     const { calls } = mockApi({ 'GET settings': [{ body: of('alex') }], 'PUT settings': [mismatch] });
     await prefs.load();
     await prefs.settled();
-    expect(asked(calls).slice(1)).toEqual([['PUT', { id: 'alex', version: 1, settings: { time_zone: 'Asia/Tokyo' } }]]);
+    expect(asked(calls).slice(1)).toEqual([['PUT', 'alex', { version: 1, settings: { time_zone: 'Asia/Tokyo' } }]]);
     expect([prefs.values.time_zone, prefs.error]).toEqual([RESET0.time_zone, null]);
-    expect(mismatched).toHaveBeenCalledOnce();
+    expect([mismatched.mock.calls.length, refused.mock.calls.length]).toEqual([0, 1]);
   });
 
   it.each<[string, () => Promise<unknown>]>([
@@ -1745,7 +1754,7 @@ describe('the account that settings belong to', () => {
     expect(saved).not.toHaveBeenCalled();
     // From now on Robin's.
     expect(await prefs.save({ density: 'compact' })).toBe(true);
-    expect(asked(calls).at(-1)).toEqual(['PUT', { id: 'robin', version: 1, settings: { density: 'compact' } }]);
+    expect(asked(calls).at(-1)).toEqual(['PUT', 'robin', { version: 1, settings: { density: 'compact' } }]);
     prefs.onSaved(() => {});
   });
 
@@ -1778,11 +1787,15 @@ describe('the account that settings belong to', () => {
     expect([await chosen, prefs.values.mode, mismatched.mock.calls.length]).toEqual([false, null, 1]);
     expect(await prefs.save({ mode: 'dark' })).toBe(false);
     expect([prefs.values.mode, prefs.error, mismatched.mock.calls.length]).toEqual([null, null, 2]);
-    expect(asked(calls)).toEqual([['GET']]);
+    expect(asked(calls)).toEqual([['GET', null]]);
     await prefs.follow();
     expect([prefs.values.font_size, prefs.mismatched]).toEqual([RESET0.font_size, false]);
     expect(await prefs.save({ mode: 'dark' })).toBe(true);
-    expect(asked(calls).slice(1)).toEqual([['GET'], ['PUT', { id: 'robin', version: 1, settings: { mode: 'dark' } }]]);
+    expect(asked(calls).slice(1)).toEqual([
+      ['GET', null],
+      ['PUT', 'robin', { version: 1, settings: { mode: 'dark' } }],
+    ]);
+    expect(refused).not.toHaveBeenCalled();
   });
 
   it.each<[string, () => void]>([
@@ -1800,9 +1813,7 @@ describe('the account that settings belong to', () => {
     await prefs.load();
     await prefs.settled();
     const formats = { date_format: null, time_format: null, week_start: null, number_format: null };
-    expect(asked(calls).slice(2)).toEqual([
-      ['PUT', { id: 'robin', version: 0, settings: { ...formats, region: 'GB' } }],
-    ]);
+    expect(asked(calls).slice(2)).toEqual([['PUT', 'robin', { version: 0, settings: { ...formats, region: 'GB' } }]]);
     expect([prefs.values.mode, prefs.values.lang]).toEqual([null, RESET0.lang]);
   });
 

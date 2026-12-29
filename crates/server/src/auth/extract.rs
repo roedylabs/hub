@@ -20,13 +20,21 @@
 //! unknown, expired or revoked token or a locked account is 401, a route
 //! outside the tokens' reach 403 `token_not_allowed` – before any handler.
 //!
+//! All tabs of a browser share the session's cookie, so a page can still show
+//! one account when another one has signed in since, in another tab. Its
+//! requests therefore name the account it shows ([`ACCOUNT`]), and
+//! [`same_account`] – in the gateway [`names_account`] – refuses them once
+//! the session is another one's, before anything happens. Where the wrong
+//! account must never be hit, such as when it is deleted, the handler takes
+//! [`NamedUser`]: a page cannot leave the header out there.
+//!
 //! Taken over from Roedy Mail (`crates/server/src/auth/extract.rs`).
 
 use std::convert::Infallible;
 
 use axum::{
     extract::{FromRequestParts, OptionalFromRequestParts, Request, State},
-    http::{HeaderValue, StatusCode, header, request::Parts},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse as _, Response},
 };
@@ -36,7 +44,7 @@ use super::{
     session::{self, AuthUser, Token},
 };
 use crate::{
-    api::{self, ApiError},
+    api::{self, ApiError, session::SESSION_ROUTE},
     app::AppState,
     db,
     db::repo::{access_tokens, sessions},
@@ -143,6 +151,41 @@ pub fn token_not_allowed() -> ApiError {
     ApiError::rejected(StatusCode::FORBIDDEN, "token_not_allowed")
 }
 
+/// The account a page shows, as the user's ID (docs/app-contract.md › The
+/// account of a page). Its requests carry it, to the hub's API and to the
+/// apps, which never see it (`gateway::headers`).
+pub static ACCOUNT: HeaderName = HeaderName::from_static("x-roedy-account");
+
+/// Whether a request may act as the user `id`: it names no account – a form,
+/// an image, a script with an access token –, or this one. With an empty
+/// value or several it names none that anybody has.
+pub fn names_account(headers: &HeaderMap, id: &str) -> bool {
+    let mut named = headers.get_all(&ACCOUNT).iter();
+    match (named.next(), named.next()) {
+        (None, _) => true,
+        (Some(account), None) => account.as_bytes() == id.as_bytes(),
+        (Some(_), Some(_)) => false,
+    }
+}
+
+/// Middleware right after [`resolve`]: a page that shows another account than
+/// the one signed in by now neither changes nor sees anything of it, 409
+/// `account_mismatch`. Without a session nothing is refused here, the handler
+/// answers as ever. `GET session` ignores the header: there the page learns
+/// who is signed in.
+pub async fn same_account(request: Request, next: Next) -> Response {
+    let user = match request.extensions().get::<Unconfirmed>() {
+        Some(Unconfirmed(user)) => Some(user),
+        None => request.extensions().get::<AuthUser>(),
+    };
+    if user.is_some_and(|user| !names_account(request.headers(), &user.id))
+        && api::matched_route(&request) != Some(SESSION_ROUTE)
+    {
+        return ApiError::rejected(StatusCode::CONFLICT, "account_mismatch").into_response();
+    }
+    next.run(request).await
+}
+
 /// The user of a session whose recovery codes are unconfirmed (see the
 /// module).
 #[derive(Debug, Clone)]
@@ -170,6 +213,30 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentUser {
             return Err(codes_unconfirmed());
         }
         Err(ApiError::Unauthorized)
+    }
+}
+
+/// Signed-in user whose page names the account it shows ([`ACCOUNT`]; whether
+/// it is this one, [`same_account`] has checked). Without the header 428
+/// `account_required`, and nothing happens. An access token always acts as its
+/// own account and need not name it.
+#[derive(Debug, Clone)]
+pub struct NamedUser(pub AuthUser);
+
+impl<S: Send + Sync> FromRequestParts<S> for NamedUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let CurrentUser(user) =
+            <CurrentUser as FromRequestParts<S>>::from_request_parts(parts, state).await?;
+        if parts.headers.contains_key(&ACCOUNT) || access_token::bearer(&parts.headers).is_some() {
+            Ok(Self(user))
+        } else {
+            Err(ApiError::rejected(
+                StatusCode::PRECONDITION_REQUIRED,
+                "account_required",
+            ))
+        }
     }
 }
 

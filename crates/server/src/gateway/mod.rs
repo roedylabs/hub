@@ -12,7 +12,9 @@
 //! 2. reads the hub session from its cookie through the [`SessionCache`]
 //!    (10 s; ending a session clears it at once) and decides: in
 //!    maintenance mode everyone but the hub's administrators gets `503
-//!    maintenance` with `Retry-After` (`crate::maintenance`); a paired app
+//!    maintenance` with `Retry-After` (`crate::maintenance`); a page that
+//!    still shows another account than the session's gets `409
+//!    account_mismatch` (`auth::extract::names_account`); a paired app
 //!    gets the request without identity when signed out, with
 //!    `X-Roedy-Identity` when the user has access (`app_access`), else
 //!    `403 no_app_access`; a pending app only from hub administrators,
@@ -76,7 +78,10 @@ use self::{
 use crate::{
     app::AppState,
     apps::App,
-    auth::session::{self, Token},
+    auth::{
+        extract::names_account,
+        session::{self, Token},
+    },
     db::{
         self,
         repo::{app_access, apps::Status, sessions as repo},
@@ -176,6 +181,7 @@ pub enum GatewayError {
     NotFound,
     NoAccess,
     OriginMismatch,
+    AccountMismatch,
     Unreachable,
     NotReady,
     Disabled,
@@ -190,6 +196,7 @@ impl GatewayError {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::NoAccess | Self::OriginMismatch => StatusCode::FORBIDDEN,
+            Self::AccountMismatch => StatusCode::CONFLICT,
             Self::Unreachable => StatusCode::BAD_GATEWAY,
             Self::NotReady | Self::Disabled | Self::Maintenance => StatusCode::SERVICE_UNAVAILABLE,
             Self::Timeout => StatusCode::GATEWAY_TIMEOUT,
@@ -203,6 +210,7 @@ impl GatewayError {
             Self::NotFound => "not_found",
             Self::NoAccess => "no_app_access",
             Self::OriginMismatch => "origin_mismatch",
+            Self::AccountMismatch => "account_mismatch",
             Self::Unreachable => "app_unreachable",
             Self::NotReady => "app_not_ready",
             Self::Disabled => "app_disabled",
@@ -214,8 +222,9 @@ impl GatewayError {
     }
 
     /// Whether the web app has a page for it (`apps/web/src/lib/errors.ts`).
+    /// Loading a page names no account.
     fn has_page(self) -> bool {
-        !matches!(self, Self::HeadersTooLarge)
+        !matches!(self, Self::HeadersTooLarge | Self::AccountMismatch)
     }
 }
 
@@ -475,6 +484,11 @@ async fn forward(
     let in_maintenance = || state.instance.maintenance_on() && !admin;
     if in_maintenance() {
         return Err(GatewayError::Maintenance);
+    }
+    // Before what the session's user may open: the page is not theirs, so it
+    // hears that the account changed, not that this one has no access.
+    if signed.is_some_and(|signed| !names_account(request.headers(), &signed.user.id)) {
+        return Err(GatewayError::AccountMismatch);
     }
     let role = match access(app, signed)? {
         Access::Anonymous => None,
@@ -1013,6 +1027,7 @@ mod tests {
             (GatewayError::NotFound, 404, "not_found"),
             (GatewayError::NoAccess, 403, "no_app_access"),
             (GatewayError::OriginMismatch, 403, "origin_mismatch"),
+            (GatewayError::AccountMismatch, 409, "account_mismatch"),
             (GatewayError::Unreachable, 502, "app_unreachable"),
             (GatewayError::NotReady, 503, "app_not_ready"),
             (GatewayError::Disabled, 503, "app_disabled"),

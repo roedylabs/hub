@@ -88,8 +88,8 @@ async fn a_photo_without_a_place_is_refused_for_now() {
     let id = env.add_user("max@example.com", Role::User).await;
     let session = env.session_for("max@example.com").await;
     let upload = || {
-        let body = json!({ "image": PHOTO, "id": id });
-        env.as_user(&session, Method::PUT, "/auth/me/avatar", Some(body))
+        let body = json!({ "image": PHOTO });
+        env.as_page_of(&id, &session, Method::PUT, "/auth/me/avatar", Some(body))
     };
     let mut waiting: Vec<_> = (0..Kind::Photo.places())
         .map(|_| Box::pin(env.state.images.photo(PHOTO)))

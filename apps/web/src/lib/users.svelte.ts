@@ -74,6 +74,7 @@ import {
   type KeyInput,
   loadFailText,
   Loading,
+  pageAccount,
   retryAfter,
   type SettingsFilterChip,
   ui,
@@ -1418,7 +1419,8 @@ export class UsersPage {
 
   /**
    * "Apply": `users/bulk` with `access` per changed app, one after another, for the accounts the dialog was opened
-   * for; then the list loads again. Not while a chosen role has left its app (`roleGone`).
+   * for; then the list loads again. Each names who applied it: the hub refuses the rest once someone else is signed in.
+   * Not while a chosen role has left its app (`roleGone`).
    */
   async applyBulkAccess(): Promise<void> {
     const b = this.bulkAccess;
@@ -1431,10 +1433,11 @@ export class UsersPage {
     if (!b || b.busy || !ids.length || !changes.length || gone) return;
     this.bulkAccess = { ...b, busy: true };
     const changed: string[] = [];
+    const account = pageAccount();
     try {
       for (const [slug, value] of changes) {
         const body = { action: 'access', ids, slug, access: value !== null, ...(value ? { app_role: value } : {}) };
-        const res = await api<{ changed: string[] }>('POST', 'users/bulk', body);
+        const res = await api<{ changed: string[] }>('POST', 'users/bulk', body, { account });
         for (const id of res.changed) if (!changed.includes(id)) changed.push(id);
       }
     } catch (error) {

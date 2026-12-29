@@ -3,12 +3,8 @@
 //! - `GET settings`: `{id, version, settings}` with all fields; `id` is the
 //!   account they belong to. Without stored settings the defaults with
 //!   version 0.
-//! - `PUT settings` (`{id, version, settings}`): takes over the given fields,
-//!   the others stay, and answers as `GET`. `id` is the account the change was
-//!   made in: if the session belongs to another one by now (another tab signed
-//!   in someone else), 409 `account_mismatch`, before anything else is looked
-//!   at. Without it the change is for whoever asks, as with an access token,
-//!   which never changes its account. `version` is the version the change is
+//! - `PUT settings` (`{version, settings}`): takes over the given fields, the
+//!   others stay, and answers as `GET`. `version` is the version the change is
 //!   based on; if another one applies by now (second tab, other device), 409
 //!   `version_conflict` with the current state (`version`, `settings`), so the
 //!   client can apply its change to it again. Unknown fields and values the
@@ -85,10 +81,6 @@ async fn get_settings(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PutBody {
-    /// The account the change was made in (its ID): if the session belongs to
-    /// another account by now – another tab signed in someone else –, nothing
-    /// is stored: 409 `account_mismatch`.
-    id: Option<String>,
     version: i64,
     settings: Map<String, Value>,
 }
@@ -105,9 +97,6 @@ async fn put_settings(
     CurrentUser(user): CurrentUser,
     JsonBody(body): JsonBody<PutBody>,
 ) -> Result<Json<Value>, ApiError> {
-    if body.id.as_ref().is_some_and(|id| *id != user.id) {
-        return Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"));
-    }
     let id = user.id.clone();
     let outcome = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;

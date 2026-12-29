@@ -1,7 +1,7 @@
 //! HTTP handlers: operational endpoints (`/healthz`, `/readyz`) and the API
-//! under `/api/v1` with JSON errors, CSRF protection, sessions,
-//! `Cache-Control: no-store` and `Cross-Origin-Resource-Policy:
-//! same-origin`.
+//! under `/api/v1` with JSON errors, CSRF protection, sessions, the check of
+//! the account a page shows, `Cache-Control: no-store` and
+//! `Cross-Origin-Resource-Policy: same-origin`.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/mod.rs`): the same
 //! middleware order and CSRF rules; maintenance mode refuses requests
@@ -108,13 +108,14 @@ pub fn with_middleware(routes: Router<AppState>, state: AppState) -> Router<AppS
     routes
         .fallback(not_found)
         // Order from inside to outside: maintenance mode (needs the
-        // session), session, CSRF (before any database query), then
-        // `no-store` and the resource policy for every response, errors
-        // included.
+        // session), the account the page shows (needs it as well), session,
+        // CSRF (before any database query), then `no-store` and the resource
+        // policy for every response, errors included.
         .layer(middleware::from_fn_with_state(
             state.clone(),
             crate::maintenance::guard,
         ))
+        .layer(middleware::from_fn(extract::same_account))
         .layer(middleware::from_fn_with_state(state, extract::resolve))
         .layer(middleware::from_fn(require_csrf_header))
         .layer(SetResponseHeaderLayer::if_not_present(

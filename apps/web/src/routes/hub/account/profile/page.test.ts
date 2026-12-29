@@ -311,8 +311,8 @@ describe('Profile page', () => {
     await input(view, 'Display name', 'Alex Rivera');
     await fireEvent.click(view.getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
-    expect(view.calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
-      { display_name: 'Alex Rivera', id: ME.id },
+    expect(view.calls.filter((c) => c.method === 'PATCH').map((c) => [c.account, c.body])).toEqual([
+      [ME.id, { display_name: 'Alex Rivera' }],
     ]);
     expect(view.queryByLabelText('Display name')).toBeNull();
     expect(view.getAllByText('Alex Rivera').length).toBeGreaterThan(0);
@@ -687,7 +687,9 @@ describe('Profile page', () => {
     await fireEvent.click(sky);
     expect(sky).toHaveAttribute('aria-checked', 'true');
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
-    expect(view.calls.find((c) => c.method === 'PUT')?.body).toEqual({ color: 'sky', id: '01JUSER' });
+    expect(view.calls.filter((c) => c.method === 'PUT').map((c) => [c.account, c.body])).toEqual([
+      [ME.id, { color: 'sky' }],
+    ]);
     expect(session.avatar.color).toBe('sky');
   });
 
@@ -916,7 +918,7 @@ describe('"Your data" on the profile page', () => {
     answer(PREPARING, 202);
     await vi.waitFor(() => expect(buttons(view)).toEqual(['Cancel']));
     expect(ui.toast?.text).toBe('Preparing your copy');
-    expect(view.calls.find((c) => c.method === 'POST')?.body).toEqual({ id: ME.id });
+    expect(view.calls.find((c) => c.method === 'POST')).toMatchObject({ account: ME.id, body: undefined });
     // Not on "Cancel": a second Enter would drop the request.
     await vi.waitFor(() => expect(text()).toHaveFocus());
   });
@@ -930,7 +932,7 @@ describe('"Your data" on the profile page', () => {
       await press(view, name);
       await vi.waitFor(() => expect(buttons(view)).toEqual(['Request a copy']));
       expect(ui.toast?.text).toBe(toast);
-      expect(view.calls.find((c) => c.method === 'DELETE')?.body).toEqual({ id: ME.id });
+      expect(view.calls.find((c) => c.method === 'DELETE')).toMatchObject({ account: ME.id, body: undefined });
       await vi.waitFor(() => expect(text()).toHaveFocus());
       view.unmount();
       resetSignedIn();
@@ -1094,6 +1096,6 @@ describe('"Your data" on the profile page', () => {
     expect(ui.toast).toBeNull();
     await press(view, 'Request a copy');
     await vi.waitFor(() => expect(text()).toHaveTextContent('we’ll email you at jordan@example.com.'));
-    expect(view.calls.find((c) => c.method === 'POST')?.body).toEqual({ id: other.id });
+    expect(view.calls.find((c) => c.method === 'POST')).toMatchObject({ account: other.id, body: undefined });
   });
 });

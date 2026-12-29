@@ -9,10 +9,19 @@
  * Order: the copy in `localStorage["roedy.hub.prefs"]` first (before the
  * first request, no flash), then `GET /api/v1/session`; changes in another
  * tab arrive as `storage` events, a choice in the frame's account menu of
- * this one as its event `change`. The hub's own web app connects its state
- * with `connectSettings()` instead.
+ * this one as its event `change`.
+ *
+ * It also makes the account of that session the page's: `appFetch` and `api`
+ * name it in every request and wait until it is known (docs/app-contract.md ›
+ * The account of a page). Once the hub refuses one, as someone else is signed
+ * in by now, the package asks who that is and tells the app
+ * (`accountChanged`), or loads the page anew.
+ *
+ * The hub's own web app connects its state with `connectSettings()` and
+ * `connectAccount()` instead.
  */
-import { api } from './api.ts';
+import { connectAccount, waitFor } from './account.ts';
+import { api, isApiError, isRecord } from './api.ts';
 import {
   applyDisplay,
   browserStorage,
@@ -24,6 +33,7 @@ import {
   type HubPrefs,
 } from './prefs.ts';
 import { browserLang, connectSettings, type Lang } from './settings.svelte.ts';
+import { network } from './state/network.svelte.ts';
 
 const state = $state<{ prefs: HubPrefs; browserLang: Lang }>({ prefs: { ...DEFAULT_PREFS }, browserLang: 'en' });
 
@@ -37,18 +47,65 @@ export function hubLang(prefs: Pick<HubPrefs, 'language'> = state.prefs, browser
   return prefs.language === 'system' ? browser : prefs.language;
 }
 
+/** Who is signed in, as `GET /api/v1/session` names them (`user`). */
+export interface SignedInUser {
+  id: string;
+  name: string;
+  email: string;
+}
+
 export interface ConnectHubOptions {
   /** Element for `data-font-size`, `data-density` and `data-animations`; default `<html>`, `null` for none. */
   root?: HTMLElement | null;
   /** Storage with the copy; default `localStorage`. */
   storage?: Pick<Storage, 'getItem'>;
-  /** Without `GET /api/v1/session` (e.g. the app already loaded it): only the copy and the events after it. */
-  session?: false | { prefs?: unknown };
+  /**
+   * The answer of `GET /api/v1/session`, if the app has already loaded it: then no request has to wait for it. `false`:
+   * only the copy and the events after it; the package then does not know whose the page is, and its requests name no
+   * account.
+   */
+  session?: false | { user?: unknown; prefs?: unknown };
+  /**
+   * The page shows an account that is no longer the one signed in: the hub has refused a request for that, nothing of it
+   * happened, and `now` is signed in instead, or nobody (`null`). Or the hub had not said yet whose the page is when it
+   * refused one: then `now` can be the very person the page was opened for, so an app that names someone compares first.
+   * Without this the page loads anew, and with it what is not saved is gone: an app that may have something of the kind
+   * asks first, as before a sign-out, and loads the page itself. Until then the hub refuses every further request too;
+   * this runs again for one of them only once the promise returned here has settled.
+   */
+  accountChanged?: (now: SignedInUser | null) => void | Promise<void>;
 }
 
 /**
- * Connects the hub's shared settings; returns the disconnect (listeners and effect end, the package's defaults
- * apply again). Fields the hub does not send or that this version does not know keep the hub's defaults.
+ * So long the hub may take to say who is signed in. Requests wait for that at the start, though a service worker may have
+ * answers to them, and after a refusal nothing else is asked meanwhile.
+ */
+const ANSWER_MS = 10_000;
+
+/** The user of a `GET /api/v1/session` body, else `null`. */
+function userOf(body: unknown): SignedInUser | null {
+  const user = isRecord(body) ? body.user : null;
+  if (!isRecord(user) || typeof user.id !== 'string') return null;
+  const text = (value: unknown) => (typeof value === 'string' ? value : '');
+  return { id: user.id, name: text(user.name), email: text(user.email) };
+}
+
+/** Who is signed in now, `null` for nobody; without an answer that says so it fails. */
+async function signedIn(): Promise<SignedInUser | null> {
+  try {
+    const user = userOf(await api('GET', 'session', undefined, { signal: AbortSignal.timeout(ANSWER_MS) }));
+    if (user) return user;
+  } catch (error) {
+    if (isApiError(error, 401)) return null;
+    throw error;
+  }
+  throw new Error('No session in the answer');
+}
+
+/**
+ * Connects the hub's shared settings and the account of the page; returns the disconnect (listeners and effect end, the
+ * package's defaults apply again, requests name no account). Fields the hub does not send or that this version does not
+ * know keep the hub's defaults.
  */
 export function connectHub(options: ConnectHubOptions = {}): () => void {
   const storage = options.storage ?? browserStorage();
@@ -110,24 +167,72 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
       })
     : () => {};
 
-  if (options.session !== false) {
+  /**
+   * Whose the page is: the account signed in when it loaded. That stays until the page loads anew. `undefined` if nobody
+   * was, or if it is not to be asked (`session: false`). `''` until the hub has said: what gets through to it meanwhile
+   * it refuses, rather than answer for whoever is signed in just then.
+   */
+  let account = options.session === false ? undefined : (userOf(options.session)?.id ?? '');
+  /** The hub has refused a request, and who is signed in is being asked, or the app told. */
+  let asking = false;
+  const refused = async (named: string) => {
+    if (asking) return;
+    asking = true;
+    try {
+      // Without an answer the next refusal asks again.
+      const now = await signedIn().catch(() => undefined);
+      // Signed in again meanwhile: the page goes on.
+      if (!live || now === undefined || now?.id === named) return;
+      if (options.accountChanged) await options.accountChanged(now);
+      else location.reload();
+    } finally {
+      asking = false;
+    }
+  };
+
+  const load = async (session: Promise<unknown>) => {
     const before = changes;
-    const session = options.session
-      ? Promise.resolve(options.session)
-      : api<{ prefs?: unknown } | null>('GET', 'session');
-    session.then(
-      (body) => {
-        // A change after the request started is newer than this answer.
-        if (!live || before !== changes) return;
-        if (body && typeof body.prefs === 'object' && body.prefs !== null) take(knownPrefs(body.prefs));
-      },
-      // Signed out or no connection: the copy stays.
-      () => {},
-    );
+    let body: unknown;
+    try {
+      body = await session;
+    } catch (error) {
+      // The copy stays. Signed out, the page is nobody's. Any other answer is not the hub's word on that, but that of a
+      // proxy while the hub starts, say: whose it is stays open, as without an answer.
+      if (isApiError(error, 401)) account = undefined;
+      return;
+    }
+    // Also after the disconnect: a request may still wait for it.
+    if (account === '') account = userOf(body)?.id ?? '';
+    // A change after the request started is newer than this answer.
+    if (live && before === changes && isRecord(body) && isRecord(body.prefs)) take(knownPrefs(body.prefs));
+  };
+  const ask = () => {
+    const signal = AbortSignal.timeout(ANSWER_MS);
+    // `api` alone would take longer than that, as it finds out first whether the hub is there at all.
+    return waitFor(load(api('GET', 'session', undefined, { signal })), signal);
+  };
+  /** The question whose the page is, while it is on its way. */
+  let question: Promise<void> | undefined;
+  /** Asks that, as long as the hub has not said so: at the start, with every request and once it can be reached again. */
+  const asked = () => {
+    if (account !== '') return undefined;
+    question ??= ask().finally(() => (question = undefined));
+    return question;
+  };
+  connectAccount({ id: () => account, asked, refused: (named) => void refused(named) });
+
+  let stopReturn = () => {};
+  if (options.session) void load(Promise.resolve(options.session));
+  else if (options.session === undefined) {
+    void asked();
+    // Opened without a connection, as an installed app may be: the answer is still to come.
+    stopReturn = network.onReturn(() => void asked());
   }
 
   return () => {
     live = false;
+    stopReturn();
+    connectAccount(null);
     globalThis.removeEventListener?.('storage', onStorage);
     globalThis.removeEventListener?.('change', onChange);
     globalThis.removeEventListener?.('languagechange', onLanguage);

@@ -87,8 +87,8 @@ export interface LoginHooks {
    * a session (it ended in the meantime).
    */
   signedIn?: () => Promise<boolean | 'out'>;
-  /** A session just created no longer applies (the step was left meanwhile): sign out. */
-  signOut?: () => void;
+  /** The session just created for `account` (its ID) no longer applies (the step was left meanwhile): sign out. */
+  signOut?: (account: string) => void;
   /** Password changed via the link: all sessions have ended, also one in this browser. */
   passwordReset?: () => void;
   /** A request got no answer: "No connection" (everything typed stays); without it an error toast. */
@@ -555,7 +555,7 @@ export class LoginFlow {
       });
       if (req !== this.req) {
         // Step left meanwhile: do not leave a created session behind.
-        if (res.status === 'ok') this.hooks.signOut?.();
+        if (res.status === 'ok') this.hooks.signOut?.(res.user.id);
         return;
       }
       await this.answered(res);
@@ -685,7 +685,7 @@ export class LoginFlow {
       const res = await api<{ status: 'ok'; user: SignedInUser }>('POST', path, body);
       if (req !== this.req) {
         // Step left meanwhile: do not leave a created session behind.
-        this.hooks.signOut?.();
+        this.hooks.signOut?.(res.user.id);
         return;
       }
       await this.finish(res.user);
@@ -1106,7 +1106,7 @@ export class LoginFlow {
       const res = await api<LoginAnswer>('POST', 'auth/passkey', { credential, remember });
       if (req !== this.req) {
         // Step left meanwhile: do not leave a created session behind.
-        if (res.status === 'ok') this.hooks.signOut?.();
+        if (res.status === 'ok') this.hooks.signOut?.(res.user.id);
         return;
       }
       await this.answered(res);

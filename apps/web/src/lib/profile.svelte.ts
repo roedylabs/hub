@@ -24,9 +24,12 @@
  * - "Sign-in & security": password age, authenticator apps, recovery codes
  *   and signed-in devices (`auth/totp/devices`, `auth/sessions`).
  * - "Delete account" asks for the word first and is locked for the only
- *   active administrator (`sole_admin`, 409 `last_admin`); it names the
- *   account, so nothing is deleted once the session belongs to another one
- *   (409 `account_mismatch`); afterwards the sign-in opens.
+ *   active administrator (`sole_admin`, 409 `last_admin`); afterwards the
+ *   sign-in opens.
+ *
+ * Every change goes out in the name of the account whose profile this is: once
+ * someone else is signed in, the hub refuses it (409 `account_mismatch`), and
+ * the tab catches up (`#lib/state/account.ts`).
  *
  * Only the latest read writes the state, a change saved in the meantime wins
  * over an older read, and nothing is written once the page is left. After a
@@ -59,7 +62,7 @@ import { nameError, nameErrorText, normalizeName } from '#lib/name.ts';
 import { loginHref } from '#lib/next.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { CODE_LENGTH, needsReauth, reauthError } from '#lib/reauth.ts';
-import { forgetAccount, resync } from '#lib/state/account.ts';
+import { forgetAccount } from '#lib/state/account.ts';
 import { session, type Me } from '#lib/state/session.svelte.ts';
 
 /** Address of the page (`next` of a fresh sign-in). */
@@ -436,8 +439,7 @@ export class ProfilePage {
     const account = this.#account;
     const owner = user.id;
     try {
-      // The server saves nothing if the session's account is another by now (409 `account_mismatch`).
-      const res = await api<ProfileResponse>('PATCH', 'auth/me', { display_name: name, id: owner });
+      const res = await api<ProfileResponse>('PATCH', 'auth/me', { display_name: name }, { account: owner });
       // Header and account menu follow a saved name also after the page was left, and so do the other tabs.
       this.#syncSession();
       session.announce();
@@ -690,8 +692,7 @@ export class ProfilePage {
       }
       // Another account signed in while the picture was cut: it must not get this one.
       if (!this.#owns(owner)) return;
-      // The server stores nothing if the session's account is another by now (409 `account_mismatch`).
-      const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar', { image, id: owner });
+      const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar', { image }, { account: owner });
       session.announce();
       if (!this.#avatar(owner, res.avatar)) return;
       ui.toasts.show(m.prof_photo_done(), 'ti-photo');
@@ -710,8 +711,7 @@ export class ProfilePage {
     if (this.photoBusy || !owner) return;
     this.photoBusy = true;
     try {
-      // The server removes nothing if the session's account is another by now (409 `account_mismatch`).
-      const res = await api<{ avatar: AvatarValues }>('DELETE', 'auth/me/avatar', { id: owner });
+      const res = await api<{ avatar: AvatarValues }>('DELETE', 'auth/me/avatar', undefined, { account: owner });
       session.announce();
       if (!this.#avatar(owner, res.avatar)) return;
       this.photoErr = null;
@@ -760,7 +760,7 @@ export class ProfilePage {
       const { owner, color } = next;
       this.#colorInFlight = owner;
       try {
-        const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color, id: owner });
+        const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color }, { account: owner });
         session.announce();
         this.#colorSaved[owner] = res.avatar.color as AvatarColor | null;
         // A newer choice of the same account is on its way: it decides what shows.
@@ -792,13 +792,12 @@ export class ProfilePage {
   }
 
   /**
-   * The server refused a change of account `id` since someone else is signed in by now (409 `account_mismatch`). Nothing
-   * is said of it, but the tab reads who that is: it may not have heard of that sign-in. If it knows of someone else
-   * already and only the page has the profile of the one before, as when it loaded meanwhile, the page follows.
+   * The hub refused a change of account `id` since someone else is signed in by now (409 `account_mismatch`). Nothing is
+   * said of it: the tab catches up by itself. If it knows of someone else already and only the page has the profile of
+   * the one before, as when it loaded meanwhile, the page follows.
    */
   #mismatch(id: string, error: unknown): boolean {
     if (!isApiError(error, 409, 'account_mismatch')) return false;
-    void resync();
     if (session.user?.id !== id) this.follow(session.user?.id);
     return true;
   }
@@ -844,22 +843,20 @@ export class ProfilePage {
   }
 
   /**
-   * Deletes the account the confirmation names. `DELETE auth/me` deletes the account of the session cookie, which
-   * another tab may already have replaced: the request names the ID, and the server deletes nothing if the session
-   * belongs to a different account (409 `account_mismatch`).
+   * Deletes the account the confirmation names. If someone else is signed in by now, nothing is deleted, and a toast
+   * says so: it stays when the page then shows them.
    */
   async deleteAccount(): Promise<void> {
     const id = this.me?.id;
     if (!id || this.deleting || session.user?.id !== id) return;
     this.deleting = true;
     try {
-      await api('DELETE', 'auth/me', { confirm: DELETE_CONFIRM, id });
+      await api('DELETE', 'auth/me', { confirm: DELETE_CONFIRM }, { account: id });
     } catch (error) {
       this.deleting = false;
       this.deleteOpen = false;
       if (isApiError(error, 409, 'account_mismatch')) {
         ui.toasts.error(m.profile_delete_switched());
-        this.#syncSession();
         return;
       }
       if (isApiError(error, 409, 'last_admin')) {

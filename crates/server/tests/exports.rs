@@ -69,24 +69,14 @@ async fn state(env: &Env, session: &str) -> Value {
 
 /// "Request a copy" for the account `id` the page shows.
 async fn request(env: &Env, session: &str, id: &str) -> Reply {
-    env.as_user(
-        session,
-        Method::POST,
-        "/auth/me/export",
-        Some(json!({ "id": id })),
-    )
-    .await
+    env.as_page_of(id, session, Method::POST, "/auth/me/export", None)
+        .await
 }
 
 /// "Cancel" or "Delete copy" for the account `id` the page shows.
 async fn remove(env: &Env, session: &str, id: &str) -> Reply {
-    env.as_user(
-        session,
-        Method::DELETE,
-        "/auth/me/export",
-        Some(json!({ "id": id })),
-    )
-    .await
+    env.as_page_of(id, session, Method::DELETE, "/auth/me/export", None)
+        .await
 }
 
 /// One run of the job `data_export`.
@@ -333,11 +323,12 @@ async fn the_copy_holds_the_account_without_secrets() {
     let secret = t.env.add_device(&t.max_id, "Pixel").await;
     let picture = t
         .env
-        .as_user(
+        .as_page_of(
+            &t.max_id,
             &t.user,
             Method::PUT,
             "/auth/me/avatar",
-            Some(json!({ "image": PNG, "id": t.max_id })),
+            Some(json!({ "image": PNG })),
         )
         .await;
     assert_eq!(picture.status, StatusCode::OK, "{}", picture.body);
@@ -395,6 +386,7 @@ async fn the_copy_holds_the_account_without_secrets() {
     let bell = json_of(&files, "notifications.json");
     assert!(bell["notifications"].is_array(), "{bell}");
     assert!(bell.get("session").is_none(), "{bell}");
+    assert!(bell.get("account").is_none(), "{bell}");
 
     // No secret, hash or code in any file.
     let text: String = files
@@ -436,7 +428,7 @@ async fn nobody_reaches_another_accounts_copy() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let reply = remove(&t.env, &t.admin, &t.anna_id).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    // Another account's ID in the body changes nothing.
+    // A page that shows another account changes nothing.
     let reply = request(&t.env, &t.admin, &t.max_id).await;
     assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
     assert_eq!(reply.error(), "account_mismatch");

@@ -12,6 +12,7 @@ vi.mock('./live.ts', () => ({
 
 const { ALL, byDay, localPath, newest, Notifications, PAGE, parseList, READ_URL, sourceOf, when } =
   await import('./notifications.ts');
+const { onReplaced, replaced } = await import('./base.ts');
 type Change = import('./notifications.ts').NotificationsChange;
 
 const NOW = Date.parse('2026-11-28T15:00:00Z');
@@ -30,14 +31,16 @@ const sent = (id: string, age: number, read = false, more: object = {}) => ({
   ...more,
 });
 
-/** The session the hub answers in. */
+/** The session the hub answers in, and whose it is. */
 const SESSION = 'S1';
+const ACCOUNT = '01J';
 
 const listOf = (entries: ReturnType<typeof sent>[], more = false) => ({
   notifications: entries,
   unread: entries.filter((n) => !n.read).length,
   more,
   session: SESSION,
+  account: ACCOUNT,
 });
 
 const LIST = listOf([sent('N3', 5), sent('N2', 180), sent('N1', 60 * 30, true)]);
@@ -111,8 +114,8 @@ describe('parseList', () => {
     expect(list?.items.map((n) => n.id)).toEqual(['N3', 'N2', 'N1', 'N0']);
     expect(list?.items[3]).toMatchObject({ link: null, app: null, read: false, body: null });
     expect(list?.unread).toBe(2);
-    expect(list?.session).toBe(SESSION);
-    expect(parseList({ ...LIST, session: undefined })?.session).toBeNull();
+    expect([list?.session, list?.account]).toEqual([SESSION, ACCOUNT]);
+    expect(parseList({ ...LIST, session: undefined, account: 7 })).toMatchObject({ session: null, account: null });
     expect(parseList({})).toBeNull();
   });
 
@@ -127,7 +130,7 @@ describe('newest', () => {
   it('gives the newest rows of a list that has as many or all there are, else none', () => {
     const { items } = parseList(LIST)!;
     const ids = (more: boolean, limit: number, rows: number) =>
-      newest({ kind: 'ready', items, more, limit, session: SESSION }, rows)?.map((n) => n.id);
+      newest({ kind: 'ready', items, more, limit, session: SESSION, account: ACCOUNT }, rows)?.map((n) => n.id);
     // The list may hold more, for one who shows more.
     expect(ids(true, 2, 2)).toEqual(['N3', 'N2']);
     expect(ids(false, 2, 2)).toEqual(['N3', 'N2']);
@@ -814,6 +817,84 @@ describe('the session of the list', () => {
     await store.markAll();
     expect(sentBodies().at(-1)).toEqual({ all: true, session: 'S2' });
     expect(shown(store)).toBe('M1');
+  });
+});
+
+describe('the account of the list', () => {
+  /** The requests, each with the account it names. */
+  const named = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.map(([, init]) => (init?.headers as Record<string, string | undefined>)['X-Roedy-Account']);
+  const mismatch = () => new Response(JSON.stringify({ error: 'account_mismatch' }), { status: 409 });
+  const theirs = () => ok({ ...listOf([sent('M1', 1)]), session: 'S2', account: '02K' });
+  type Store = InstanceType<typeof Notifications>;
+
+  it('is named in everything that is sent once the hub has said whose it is', async () => {
+    mockHub(ok(LIST), ok({ unread: 1 }), new Response(null, { status: 204 }), ok(LIST));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    store.markRead('N3');
+    await settle();
+    await store.remove('N1');
+    await store.refresh();
+    expect(named()).toEqual([undefined, ACCOUNT, ACCOUNT, ACCOUNT]);
+    // A hub that does not say gets the requests without it.
+    mockHub(ok({ ...LIST, account: undefined }), ok({ ...LIST, account: undefined }));
+    const other = new Notifications();
+    connect(other);
+    await settle();
+    await other.refresh();
+    expect(named()).toEqual([undefined, undefined]);
+  });
+
+  it.each<[string, (store: Store) => unknown]>([
+    ['reading one', (store) => store.markRead('N3')],
+    ['reading all', (store) => store.markAll()],
+    ['a removal', (store) => store.remove('N3')],
+    ['a new look', (store) => store.refresh()],
+  ])('gives way to that of someone else who has signed in: found by %s', async (_, ask) => {
+    const anew = pending();
+    const calls = mockHub(ok(LIST), mismatch(), anew.response);
+    const store = new Notifications();
+    const told = vi.fn();
+    const stop = onReplaced(told);
+    leave.push(stop);
+    const changes: Change[] = [];
+    connect(store);
+    await settle();
+    store.listen((change) => changes.push(change));
+    await ask(store);
+    await settle();
+    // Nothing of it is left, and whose the next list is only that one says.
+    expect([shown(store), store.unread, store.failure]).toEqual(['loading', 0, null]);
+    expect(calls.slice(2)).toEqual([`GET /api/v1/notifications?limit=${PAGE}`]);
+    expect(named()).toEqual([undefined, ACCOUNT, undefined]);
+    expect(told.mock.calls).toEqual([[ACCOUNT]]);
+    anew.answer(theirs());
+    await settle();
+    expect([shown(store), store.unread, calls.length]).toEqual(['M1*', 1, 3]);
+    // They are not announced as new.
+    expect(changes.at(-1)?.fresh).toEqual([]);
+  });
+
+  it('gives way also when another part of the frame finds out, but only for its own account', async () => {
+    const calls = mockHub(ok(LIST), theirs());
+    const store = new Notifications();
+    const stop = connect(store);
+    await settle();
+    replaced('03L');
+    await settle();
+    expect([shown(store), calls.length]).toEqual(['N3* N2* N1', 1]);
+    replaced(ACCOUNT);
+    await settle();
+    expect([shown(store), calls.length]).toEqual(['M1*', 2]);
+    // Nobody is there to show them any more.
+    stop();
+    replaced('02K');
+    await settle();
+    expect([shown(store), calls.length]).toEqual(['M1*', 2]);
   });
 });
 

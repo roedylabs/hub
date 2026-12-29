@@ -1,21 +1,21 @@
 //! "Download your data" (Account › Profile): the copy of the own account's
 //! data (`data_export`). Every route acts on the signed-in account; none
-//! takes a copy's ID, so no other account's copy can even be named.
+//! takes a copy's ID, so no other account's copy can even be named. The two
+//! that change something want the account the page shows named
+//! ([`NamedUser`]).
 //!
 //! - `GET auth/me/export`: `{export}` ([`export_json`]): `null` (none, also
 //!   once it expired), `{state: "preparing", requested_at}` or
 //!   `{state: "ready", requested_at, ready_at, expires_at, file, size}`
 //!   (`file` the download's name, `size` in bytes).
-//! - `POST auth/me/export` (`{id}`: the account the page shows; if the
-//!   session belongs to another one by now, 409 `account_mismatch`): asks
-//!   for a new copy, which replaces a ready one. 202 with `{export}` (being
-//!   prepared); while one is being prepared 200 with it and nothing changes.
-//!   At most [`REQUEST`]: five new copies per account and hour, then 429
-//!   `rate_limited` with `Retry-After` (asking again while one is being
-//!   prepared does not count and answers 200 past the limit too).
-//! - `DELETE auth/me/export` (`{id}` as for `POST`): cancels the copy being
-//!   prepared or deletes the ready one with its file; 200 `{export: null}`,
-//!   also without a copy.
+//! - `POST auth/me/export`: asks for a new copy, which replaces a ready one.
+//!   202 with `{export}` (being prepared); while one is being prepared 200
+//!   with it and nothing changes. At most [`REQUEST`]: five new copies per
+//!   account and hour, then 429 `rate_limited` with `Retry-After` (asking
+//!   again while one is being prepared does not count and answers 200 past the
+//!   limit too).
+//! - `DELETE auth/me/export`: cancels the copy being prepared or deletes the
+//!   ready one with its file; 200 `{export: null}`, also without a copy.
 //! - `GET auth/me/export/download`: the ZIP file as an attachment; 404
 //!   `not_found` without a ready copy.
 //!
@@ -33,14 +33,13 @@ use axum::{
     response::{IntoResponse as _, Response},
     routing::get,
 };
-use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::fs::File;
 
-use super::{ApiError, JsonBody, backups::chunks};
+use super::{ApiError, backups::chunks};
 use crate::{
     app::AppState,
-    auth::{AuthUser, CurrentUser},
+    auth::{AuthUser, CurrentUser, NamedUser},
     client_ip::ClientIp,
     data_export,
     db::{
@@ -100,30 +99,11 @@ async fn show(
     Ok(Json(export_json(export.as_ref())))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AccountBody {
-    /// The account the page shows (its ID): if the session belongs to another
-    /// account by now – another tab signed in someone else –, nothing
-    /// happens: 409 `account_mismatch`.
-    id: String,
-}
-
-fn same_account(body: &AccountBody, user: &AuthUser) -> Result<(), ApiError> {
-    if body.id == user.id {
-        Ok(())
-    } else {
-        Err(ApiError::rejected(StatusCode::CONFLICT, "account_mismatch"))
-    }
-}
-
 async fn request(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    NamedUser(user): NamedUser,
     ip: ClientIp,
-    JsonBody(body): JsonBody<AccountBody>,
 ) -> Result<Response, ApiError> {
-    same_account(&body, &user)?;
     let id = data_export::new_id()?;
     let limiter = state.limiter.clone();
     // Limit, request and count in one database job: once it has started it
@@ -173,11 +153,9 @@ async fn request(
 
 async fn remove(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    NamedUser(user): NamedUser,
     ip: ClientIp,
-    JsonBody(body): JsonBody<AccountBody>,
 ) -> Result<Json<Value>, ApiError> {
-    same_account(&body, &user)?;
     let removed = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         let removed = data_exports::delete(&tx, &user.id)?;

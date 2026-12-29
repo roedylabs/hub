@@ -844,10 +844,13 @@ async fn administration_shows_status_and_sets_order_and_access_default() {
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     let id = hub.user_id("anna@example.com").await;
     let reply = hub
-        .admin(
+        .env
+        .as_page_of(
+            &id,
+            &hub.anna,
             Method::PUT,
             "/auth/me/avatar/color",
-            Some(json!({ "color": "honey", "id": id })),
+            Some(json!({ "color": "honey" })),
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);

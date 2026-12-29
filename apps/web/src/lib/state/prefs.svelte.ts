@@ -33,12 +33,13 @@
  * the settings again (`follow()`). `account.ts` connects the two.
  *
  * What is changed here belongs to the account whose settings these are, and
- * goes out for that one only (`id`). If another tab has signed in someone else
- * by then, the server refuses it (409 `account_mismatch`): it goes back, with
- * all that waits behind it and without an error, and `onMismatch()` has the
- * settings and the account read again. Until both are the same person's
- * nothing goes out (`mismatched`). Settings that load for another account than
- * the one before take its place, with nothing left of that one.
+ * goes out in its name only. If another tab has signed in someone else by
+ * then, the hub refuses it (409 `account_mismatch`): it goes back, with all
+ * that waits behind it and without an error, while the tab catches up
+ * (`account.ts`). `onMismatch()` has the settings and the account read again
+ * when they are not the same person's; until they are, nothing goes out
+ * (`mismatched`). Settings that load for another account than the one before
+ * take its place, with nothing left of that one.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/prefs.svelte.ts`) with
  * the hub's settings: Mail's own (list design, swipe gestures, external
@@ -373,7 +374,11 @@ export class Prefs {
 
   async #load(run: number, signal?: AbortSignal): Promise<void> {
     const confirmed = this.#confirmed;
-    const stored = await api<StoredSettings>('GET', 'settings', undefined, signal ? { signal } : {});
+    // Of whoever is signed in: the answer says who that is.
+    const stored = await api<StoredSettings>('GET', 'settings', undefined, {
+      account: null,
+      ...(signal ? { signal } : {}),
+    });
     // Replaced by a newer load or a sign-out.
     if (run !== this.#loads) return;
     if (this.#account !== undefined && stored.id !== this.#account) {
@@ -492,8 +497,8 @@ export class Prefs {
   }
 
   /**
-   * `shown` names the account the page shows, once there is one. `handler` runs when these settings are another one's,
-   * and when the server has refused a change because someone else is signed in by now: the time to read both again.
+   * `shown` names the account the page shows, once there is one. `handler` runs when these settings are another one's:
+   * the time to read both again.
    */
   onMismatch(shown: () => string | undefined, handler: () => void): void {
     this.#shown = shown;
@@ -508,14 +513,14 @@ export class Prefs {
 
   /**
    * What was changed here is not for the account that is signed in now: it goes back, also what still waits, and nothing
-   * of it is an error. Who is signed in and with which settings is read again.
+   * of it is an error. Who is signed in and with which settings is read again; where the hub refused it, by the tab.
    */
   #refuse(): void {
     this.#pending = {};
     this.values = { ...this.#confirmed };
     this.#reverts++;
     this.share();
-    this.#mismatch?.();
+    if (this.mismatched) this.#mismatch?.();
   }
 
   /** The newest load is over, or a sign-out ended it. */
@@ -631,11 +636,8 @@ export class Prefs {
         if (refused) break;
         let stored: StoredSettings;
         try {
-          stored = await api<StoredSettings>('PUT', 'settings', {
-            id: this.#account,
-            version: this.version,
-            settings: patch,
-          });
+          const change = { version: this.version, settings: patch };
+          stored = await api<StoredSettings>('PUT', 'settings', change, { account: this.#account });
         } catch (error) {
           if (generation !== this.#generation) return;
           refused = isApiError(error, 409, 'account_mismatch');

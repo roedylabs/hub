@@ -6,10 +6,13 @@
  * `change` and the rest of the frame from `setTimeFormat`, the apps in other tabs from the copy of the settings
  * (`storage` events), and the hub's tabs, like the menus in the others, on the hub's own channel. Those read the
  * account again, and only read: reading never tells anyone, or two tabs would tell each other without end.
+ *
+ * What is sent names the account the menu shows. Once someone else is signed in, the hub refuses it, and the menu reads
+ * who that is – as it does when another part of the frame finds out (`onReplaced`), which hears of it from here, too.
  */
 import { AVATAR_DEFAULT, PALETTE, type PaletteName } from '@roedy/tokens';
 import { initialsOf } from '#lib/initials.ts';
-import { localPath, request, SESSION_URL, STALE_MS } from './base.ts';
+import { AccountMismatch, localPath, onReplaced, replaced, request, SESSION_URL, STALE_MS } from './base.ts';
 import { BACKOFF_MS } from './live.ts';
 import { PREFS_KEY, setTimeFormat } from './time.ts';
 
@@ -39,6 +42,9 @@ export interface Choice {
 
 /** What became of a choice at the hub: `refused` as someone else is signed in by now. */
 type Outcome = 'stored' | 'lost' | 'refused';
+
+/** What became of a sign-out: with `switched` someone else is signed in by now, and stays so. */
+export type SignOut = 'out' | 'failed' | 'switched';
 
 export interface Account {
   id: string;
@@ -153,6 +159,10 @@ export class AccountState {
     };
     addEventListener('online', retry);
     document.addEventListener('visibilitychange', retry);
+    // Also when it shows nobody: someone is signed in, after all.
+    const stop = onReplaced((id) => {
+      if (this.#who === null || id === this.#who) this.#read();
+    });
     // Also when it is back in the page: outside, it heard of no other tab, and an answer from then may be out of date.
     this.#read();
     return () => {
@@ -160,6 +170,7 @@ export class AccountState {
       this.#channel = null;
       removeEventListener('online', retry);
       document.removeEventListener('visibilitychange', retry);
+      stop();
     };
   }
 
@@ -201,15 +212,17 @@ export class AccountState {
       // From before the sign-out: there is nothing left to show or to tell.
       if (ended !== this.#ended) break;
       const account = parseAccount(body);
+      const before = this.#who;
       this.#missed = account || status === 401 ? 0 : this.#missed + 1;
       if (account) {
         // What someone else chose before them is not theirs, nor is it for them to hear that it is lost.
-        if (account.id !== this.#who) this.#drop();
+        if (account.id !== before) this.#drop();
         this.#account = account;
         this.#loadedAt = Date.now();
       } else if (status === 401) this.#end();
       else this.#kind = 'failed';
       this.#changed();
+      if (account && before !== null && account.id !== before) replaced(before);
       if (account && this.#told !== stored) {
         this.#told = stored;
         this.#tell(record(record(body).prefs));
@@ -227,6 +240,7 @@ export class AccountState {
     this.#sent = {};
     this.#next = {};
     this.#lost.clear();
+    this.#version = null;
   }
 
   /** Nobody is signed in any more. */
@@ -266,8 +280,9 @@ export class AccountState {
       this.#next = {};
       const outcome = await (this.#sending = this.#put(this.#sent));
       this.#sending = null;
-      // First who is signed in now: if it is someone else, nothing of this is theirs. Only the sign-out does not wait.
-      if (outcome === 'refused') await this.load();
+      // First who is signed in now, which is being read: if it is someone else, nothing of this is theirs. Only the
+      // sign-out does not wait.
+      if (outcome === 'refused') await this.#loading;
       const taken = outcome === 'stored';
       if (taken) {
         this.#stored++;
@@ -303,44 +318,41 @@ export class AccountState {
   }
 
   /**
-   * Sends a choice; where the settings are newer than their version here, on top of what they are now. It names the
-   * account the menu shows, whoever's the version is: if someone else is signed in by now, the server refuses it (409
-   * `account_mismatch`). The request outlives a navigation that follows (`keepalive`).
+   * Sends a choice in the name of the account the menu shows; where the settings are newer than their version here, on
+   * top of what they are now. The request outlives a navigation that follows (`keepalive`).
    */
   async #put(settings: Choice): Promise<Outcome> {
-    const id = this.#who;
-    if (id === null) return 'lost';
+    const who = this.#who;
+    if (who === null) return 'lost';
     try {
       for (let attempt = 1; attempt <= MAX_CONFLICTS; attempt++) {
-        this.#version ??= await this.#fetchVersion();
-        if (this.#version === null || this.#who !== id) return 'lost';
-        const body = JSON.stringify({ id, version: this.#version, settings });
-        const response = await this.#settings({ method: 'PUT', body, keepalive: true });
+        this.#version ??= await this.#fetchVersion(who);
+        if (this.#version === null || this.#who !== who) return 'lost';
+        const body = JSON.stringify({ version: this.#version, settings });
+        const response = await this.#settings(who, { method: 'PUT', body, keepalive: true });
         if (!response.ok && response.status !== 409) return 'lost';
-        const answer: unknown = await response.json();
-        this.#version = versionOf(answer);
+        this.#version = versionOf(await response.json());
         if (response.ok) return 'stored';
-        if (record(answer).error === 'account_mismatch') return 'refused';
       }
-    } catch {
-      // Out of reach.
+    } catch (error) {
+      if (error instanceof AccountMismatch) return 'refused';
+      // Else out of reach.
     }
     return 'lost';
   }
 
-  async #fetchVersion(): Promise<number | null> {
-    const response = await this.#settings();
+  async #fetchVersion(who: string): Promise<number | null> {
+    const response = await this.#settings(who);
     return response.ok ? versionOf(await response.json()) : null;
   }
 
   /**
-   * A request about the settings. If it finds nobody signed in, who is signed in is read again: an answer on its way may
-   * be from before that, and this one from before a new sign-in. Of someone else, who is known to be signed in by now, it
-   * says nothing.
+   * A request about the settings of `who`. If it finds nobody signed in, who is signed in is read again: an answer on its
+   * way may be from before that, and this one from before a new sign-in. Of someone else, who is known to be signed in by
+   * now, it says nothing.
    */
-  async #settings(init?: RequestInit): Promise<Response> {
-    const who = this.#who;
-    const response = await request(SETTINGS_URL, init);
+  async #settings(who: string, init?: RequestInit): Promise<Response> {
+    const response = await request(SETTINGS_URL, init, who);
     if (response.status === 401 && this.#who === who) {
       this.#end();
       this.#read();
@@ -350,17 +362,18 @@ export class AccountState {
 
   /**
    * Ends the session at the server, after a choice that is on its way, whether that is stored or not: nobody stays
-   * signed in for a colour scheme. `false` if it failed or its answer was lost: then everything here stays as it is.
-   * That it had ended already (401) is as good.
+   * signed in for a colour scheme. `failed` also if its answer was lost: then everything here stays as it is. That it
+   * had ended already (401) is as good. It is the one shown now who signs out: a session of someone else stays.
    */
-  async signOut(): Promise<boolean> {
+  async signOut(): Promise<SignOut> {
+    const who = this.#who;
     // Also for the one that waits behind it, which goes out right after.
     while (this.#sending) await this.#sending;
     try {
-      const { ok, status } = await request(LOGOUT_URL, { method: 'POST' });
-      if (!ok && status !== 401) return false;
-    } catch {
-      return false;
+      const { ok, status } = await request(LOGOUT_URL, { method: 'POST' }, who);
+      if (!ok && status !== 401) return 'failed';
+    } catch (error) {
+      return error instanceof AccountMismatch ? 'switched' : 'failed';
     }
     // The page goes; if it stays after all, the menu asks who is signed in as soon as it opens.
     this.#loadedAt = 0;
@@ -369,7 +382,7 @@ export class AccountState {
     this.#unsaid = false;
     trimPrefs();
     this.#announce(null);
-    return true;
+    return 'out';
   }
 }
 

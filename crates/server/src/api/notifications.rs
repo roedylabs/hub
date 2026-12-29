@@ -3,7 +3,7 @@
 //!
 //! - `GET notifications?before=<id>&limit=<n>`: the newest visible ones,
 //!   texts in the user's language, with the sending app (`null`: the hub),
-//!   `unread`, `more` and the request's `session`.
+//!   `unread`, `more` and the request's `account` and `session`.
 //! - `POST notifications/read`: `{"ids": […]}` marks those, `{"all": true}`
 //!   all as read; answers `unread`. With the `session` of the list they are
 //!   in, only as long as that is the request's ([`same_session`]).
@@ -143,19 +143,21 @@ async fn list(
             "limit must be 1 to {MAX_PER_USER}"
         )));
     }
-    let session = user.session_id.clone();
+    let AuthUser { id, session_id, .. } = user;
+    let account = id.clone();
     let mut body = db::call(&state.db, move |conn| {
-        page_json(conn, &user.id, page.before.as_deref(), limit)
+        page_json(conn, &id, page.before.as_deref(), limit)
     })
     .await?;
-    body["session"] = session.into();
+    body["account"] = account.into();
+    body["session"] = session_id.into();
     Ok(Json(body))
 }
 
 /// A page of the bell, newest first, as `GET notifications` answers it but
-/// for the `session`: at most `limit` notifications before `before` (from the
-/// newest without it), `unread` and `more`. Also the bell in the copy of the
-/// account's data.
+/// for the `account` and the `session`: at most `limit` notifications before
+/// `before` (from the newest without it), `unread` and `more`. Also the bell in
+/// the copy of the account's data.
 pub(crate) fn page_json(
     conn: &Connection,
     user_id: &str,

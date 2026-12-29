@@ -388,8 +388,9 @@ once, signs nobody out and is recorded in the audit log.
 use the hub's API (at most 20 valid ones per account, each with a name of its own). Creating one asks for the current
 password and, with an authenticator app, a code; the token (`rh_pat_` and 43 letters and digits) is shown once, the
 database keeps only its SHA-256. A request with `Authorization: Bearer rh_pat_…` acts as the account – the session
-cookie does not count then, and no `X-Requested-With` is needed – but reaches only the hub's own API: its own account
-read-only, its settings, avatar and notifications, the home page's data and, for administrators, the administration.
+cookie does not count then, and neither `X-Requested-With` nor `X-Roedy-Account` is needed – but reaches only the hub's
+own API: its own account read-only, its settings, avatar and notifications, the home page's data and, for
+administrators, the administration.
 Signing in and out, the steps of invitations and "Forgot password", the password, authenticator apps, recovery codes,
 passkeys, signed-in devices, the tokens themselves, changing name or address, deleting the account, `GET session` and
 push answer `403 token_not_allowed`, as does any path outside this list. The apps behind the gateway never see a token.

@@ -298,6 +298,80 @@ describe('root layout', () => {
     expect(document.documentElement.lang).toBe('de');
   });
 
+  it.each(['/hub/start', '/hub/account/log'])(
+    'opens %s anew for someone else who has signed in, once the hub refuses what it asks for the one before',
+    async (path) => {
+      /** What the page asks for when it opens, once each time. */
+      const LIST = 'GET auth/log';
+      const opened = createRawSnippet(() => ({
+        render: () => '<p>Page content</p>',
+        setup: () => void api('GET', 'auth/log').catch(() => {}),
+      }));
+      const next = sessionOf({ id: '01K', email: 'jordan@example.com', name: 'Jordan Example' });
+      const { view, calls } = renderAt(
+        path,
+        true,
+        {},
+        {
+          'GET session': [{ body: SESSION }, { body: next }, { body: next }],
+          'GET settings': Array.from({ length: 2 }, () => ({ body: { version: 1, settings: { lang: 'en' } } })),
+          [LIST]: [{ body: {} }, { status: 409, body: { error: 'account_mismatch' } }, { body: {} }],
+        },
+        opened,
+      );
+      const asked = () => calls.filter((c) => `${c.method} ${c.path}` === LIST).map((c) => c.account);
+      const page = await view.findByText('Page content');
+      expect(asked()).toEqual([SESSION.user.id]);
+      await expect(api('GET', 'auth/log')).rejects.toThrow();
+      await vi.waitFor(() => expect(session.user?.id).toBe(next.user.id));
+      await vi.waitFor(() => expect(asked()).toEqual([SESSION.user.id, SESSION.user.id, next.user.id]));
+      expect(page).not.toBeInTheDocument();
+      expect(view.getByText('Page content')).toBeInTheDocument();
+      expect(nav.goto).not.toHaveBeenCalled();
+
+      // The same account, read again, keeps its page as it is.
+      const theirs = view.getByText('Page content');
+      session.user = { ...session.user!, name: 'Jordan Rivera' };
+      await tick();
+      expect(theirs).toBeInTheDocument();
+      expect(asked()).toHaveLength(3);
+    },
+  );
+
+  it.each([
+    ['/hub/start', '<h1>Page heading</h1>'],
+    ['/hub/account/log', '<h1 id="st-h1" tabindex="-1">Page heading</h1>'],
+  ])(
+    'gives the focus of a control that goes with %s to the heading then, and leaves it on others',
+    async (path, h1) => {
+      const opened = createRawSnippet(() => ({ render: () => `<div>${h1}<button type="button">In it</button></div>` }));
+      const next = sessionOf({ id: '01K', email: 'jordan@example.com', name: 'Jordan Example' });
+      // Each account is read twice: to find out, and with its settings.
+      const { view } = renderAt(
+        path,
+        true,
+        {},
+        {
+          'GET session': [SESSION, next, next, SESSION, SESSION].map((body) => ({ body })),
+          'GET settings': Array.from({ length: 3 }, () => ({ body: { version: 1, settings: { lang: 'en' } } })),
+        },
+        opened,
+      );
+      const inside = await view.findByRole('button', { name: 'In it' });
+      inside.focus();
+      await session.refreshUser();
+      await vi.waitFor(() => expect(inside).not.toBeInTheDocument());
+      await vi.waitFor(() => expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toHaveFocus());
+
+      const outside = view.getByRole('button', { name: 'Jordan Example' });
+      outside.focus();
+      await session.refreshUser();
+      await vi.waitFor(() => expect(outside).toHaveAccessibleName(SESSION.user.name));
+      await tick();
+      expect(outside).toHaveFocus();
+    },
+  );
+
   it('shows a signed-in account without administrator rights only the maintenance page', async () => {
     const maintenance = {
       message: { en: 'Moving to a new server.', de: 'Umzug auf einen neuen Server.' },

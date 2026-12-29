@@ -8,8 +8,9 @@
 // app → SSE and WebSocket
 // through the browser → an invitation that leaves the authenticator app for
 // later, a user without access gets the 403 page → tabs that still show the
-// administrator once that user has signed in change nothing there and follow →
-// the administrator requires multi-factor of everyone, that account without an
+// administrator once that user has signed in, the hub's and an app's, change
+// nothing there, sign nobody out and follow → the administrator requires
+// multi-factor of everyone, that account without an
 // app sets one up at sign-in → switching the example off (503 page) and on
 // again → every page state in desktop and mobile, light and dark → adding a
 // passkey with Chromium's virtual authenticator, signing in with it (button,
@@ -837,6 +838,12 @@ test('the example app sends a notification; the bell shows it live in every tab'
   });
   await app.goto('/example/');
   await state(app, 'Example', 'example app with the bell');
+  // Without an answer the page says so and sends nothing again.
+  await app.route('**/example/notify', (route) => route.abort());
+  await app.getByRole('button', { name: 'Send a test notification' }).click();
+  await expect(app.getByRole('button', { name: /^No answer: / })).toBeVisible();
+  await app.unroute('**/example/notify');
+  await app.reload();
   await app.getByRole('button', { name: 'Send a test notification' }).click();
   await expect(app).toHaveURL(/\/example\/\?sent=1$/);
 
@@ -1106,27 +1113,50 @@ test('a user without access gets the 403 page', async ({ browser }) => {
   member.state = await context.storageState();
 });
 
-test('a tab that missed another account’s sign-in changes nothing there, and shows that account', async ({
+test('tabs that missed another account’s sign-in change nothing there, sign nobody out, and show that account', async ({
   browser,
 }) => {
   const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
-  /** A tab of the administrator's that hears nothing from the others. */
+  /**
+   * A tab of the administrator's that hears nothing from the others, nor from the hub: without the channel each would
+   * keep a stream of its own open, and the browser has six connections for all of them.
+   */
   const alone = async (path: string) => {
     const tab = await newPage(context);
-    await tab.addInitScript(() => Reflect.deleteProperty(window, 'BroadcastChannel'));
+    await tab.addInitScript(() => {
+      for (const name of ['BroadcastChannel', 'EventSource']) Reflect.deleteProperty(window, name);
+    });
     await tab.goto(path);
     return tab;
   };
-  const [settings, profile, app] = [
+  const [settings, profile, log, security, start, app] = [
     await alone('/hub/account/appearance'),
     await alone('/hub/account/profile'),
+    await alone('/hub/account/log'),
+    await alone('/hub/admin/security'),
+    await alone('/hub/start'),
     await alone('/example/'),
   ];
   await expect(settings.getByRole('radio', { name: 'System' })).toBeChecked();
   await profile.getByRole('button', { name: 'Edit display name' }).click();
   await profile.getByLabel('Display name').fill('Robin Admin');
+  await button(log, 'Sign out all others').click();
+  const question = log.getByRole('alertdialog', { name: 'Sign out all other devices?' });
+  await expect(question).toBeVisible();
+  await expect(security.getByRole('radio', { name: 'Administrators' })).toHaveAttribute('aria-checked', 'true');
+  await start.getByRole('banner').getByRole('button', { name: admin.name }).click();
   await app.getByRole('button', { name: admin.name }).click();
   await expect(app.getByRole('group', { name: admin.name })).toContainText(admin.email);
+  // After one choice this menu knows the version of the settings and sends the next one at once. Then back to the
+  // system's, as the tests after this one expect it.
+  const chosen = app.waitForResponse((response) => response.request().method() === 'PUT');
+  await app.getByRole('radio', { name: 'Light' }).click();
+  const { version } = (await (await chosen).json()) as { version: number };
+  const reset = await context.request.put('/api/v1/settings', {
+    headers: { 'X-Requested-With': 'fetch' },
+    data: { version, settings: { mode: null } },
+  });
+  expect(reset.status()).toBe(200);
 
   // The browser gets the member's session; the administrator's goes on, as the tests after this one need it.
   await context.clearCookies();
@@ -1141,33 +1171,65 @@ test('a tab that missed another account’s sign-in changes nothing there, and s
     page.evaluate(async () => {
       const get = async (path: string) =>
         (await fetch(`/api/v1/${path}`, { headers: { 'X-Requested-With': 'fetch' } })).json() as Promise<unknown>;
-      return [await get('settings'), await get('auth/me')];
+      const { sessions } = (await get('auth/sessions')) as { sessions: { id: string }[] };
+      return [await get('settings'), await get('auth/me'), sessions.map(({ id }) => id), await get('notifications')];
     });
   const before = await stored();
-  expect(before).toMatchObject([{ settings: { mode: null } }, { display_name: member.name }]);
+  // With the phone on which the member accepted the invitation.
+  expect(before).toMatchObject([{ settings: { mode: null } }, { display_name: member.name }, { length: 2 }, {}]);
 
-  /** The hub refuses the change that `act` sends from `tab`. */
-  const refused = async (tab: Page, method: string, act: () => Promise<void>) => {
-    const answer = tab.waitForResponse((response) => response.request().method() === method);
+  /** The hub refuses what `act` sends from `tab`: `what` is its method and path. */
+  const refused = async (tab: Page, what: string, act: () => Promise<void>) => {
+    const answer = tab.waitForResponse(
+      (response) => `${response.request().method()} ${new URL(response.url()).pathname}` === what,
+    );
     await act();
     expect([(await answer).status(), await (await answer).json()]).toEqual([409, { error: 'account_mismatch' }]);
   };
-  await refused(settings, 'PUT', () => settings.getByRole('radio', { name: 'Dark' }).click());
+  await refused(settings, 'PUT /api/v1/settings', () => settings.getByRole('radio', { name: 'Dark' }).click());
   await expect(settings.getByRole('button', { name: member.name })).toBeVisible();
   await expect(settings.getByRole('radio', { name: 'System' })).toBeChecked();
   await expect(settings.locator('html')).toHaveAttribute('data-mode', 'system');
 
-  await refused(profile, 'PATCH', () => profile.getByRole('button', { name: 'Save' }).click());
+  await refused(profile, 'PATCH /api/v1/auth/me', () => profile.getByRole('button', { name: 'Save' }).click());
   // In the hero, in its tile and on the header's button.
   await expect(profile.getByText(member.name)).toHaveCount(3);
   await expect(profile.getByRole('button', { name: 'Edit display name' })).toBeVisible();
 
-  await refused(app, 'PUT', () => app.getByRole('radio', { name: 'Dark' }).click());
+  // Signing out ends nobody else's session: the tab stays, for the member.
+  await refused(start, 'POST /api/v1/auth/logout', () => start.getByRole('button', { name: 'Sign out' }).click());
+  await expect(start.getByRole('heading', { level: 1, name: 'Hello, Sam' })).toBeVisible();
+  await expect(start).toHaveURL(`${env.url}/hub/start`);
+
+  // The frame in the app names the account too, also in a request that would outlive the page (`keepalive`).
+  await refused(app, 'PUT /api/v1/settings', () => app.getByRole('radio', { name: 'Dark' }).click());
   const menu = app.getByRole('group', { name: member.name });
   await expect(menu).toContainText(member.email);
   await expect(menu.getByRole('radio', { name: 'Light' })).toBeChecked();
+  for (const tab of [settings, profile, start, app]) await expect(tab.getByRole('alert')).toHaveCount(0);
 
-  for (const tab of [settings, profile, app]) await expect(tab.getByRole('alert')).toHaveCount(0);
+  // The app's own page still shows the administrator. The app never gets to see what that sends, and the member hears of
+  // no access only from the page that loads anew.
+  await expect(app.getByText(`Signed in as ${admin.name}`)).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  const answer = app.waitForResponse('**/example/notify');
+  await button(app, 'Send a test notification').click();
+  // Not 403, though the member has no access. The body is gone with the page.
+  expect((await answer).status()).toBe(409);
+  await state(app, 'No access to this app', 'the app after the refusal');
+
+  // That these did not work is said, still when the page is the member's.
+  await refused(log, 'POST /api/v1/auth/sessions/revoke-others', () =>
+    question.getByRole('button', { name: 'Sign out all others' }).click(),
+  );
+  await expect(log.getByText('Couldn’t sign out the other devices')).toBeVisible();
+  await expect(log.getByRole('button', { name: member.name })).toBeVisible();
+  await expect(question).toBeHidden();
+  await refused(security, 'PUT /api/v1/admin/security', () => security.getByRole('radio', { name: 'Nobody' }).click());
+  await expect(security.getByText('That didn’t work. Please try again.')).toBeVisible();
+  await expect(security.getByRole('button', { name: member.name })).toBeVisible();
+
   expect(await stored()).toEqual(before);
 });
 

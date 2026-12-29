@@ -288,6 +288,17 @@ async fn a_token_is_shown_once_and_acts_as_the_account() {
     )
     .await;
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    // A script shows no account that could be another one than the token's:
+    // it need not name it where a page has to.
+    let painted = with_token(
+        &t.env,
+        &token,
+        Method::PUT,
+        "/auth/me/avatar/color",
+        Some(json!({ "color": "sky" })),
+    )
+    .await;
+    assert_eq!(painted.status, StatusCode::OK, "{}", painted.body);
     // Its use is recorded.
     let used = &list(&t.env, &t.user).await[0];
     assert!(used["last_used_at"].is_string(), "{used}");
@@ -322,23 +333,15 @@ async fn the_reach_leaves_out_credentials_and_sign_in() {
         (
             Method::DELETE,
             "/auth/me",
-            Some(json!({ "confirm": "delete", "id": t.max_id })),
+            Some(json!({ "confirm": "delete" })),
         ),
         (Method::GET, "/auth/totp/devices", None),
         (Method::GET, "/auth/passkeys", None),
         (Method::GET, "/auth/sessions", None),
         (Method::POST, "/auth/sessions/revoke-others", None),
         (Method::GET, "/auth/me/export", None),
-        (
-            Method::POST,
-            "/auth/me/export",
-            Some(json!({ "id": t.max_id })),
-        ),
-        (
-            Method::DELETE,
-            "/auth/me/export",
-            Some(json!({ "id": t.max_id })),
-        ),
+        (Method::POST, "/auth/me/export", None),
+        (Method::DELETE, "/auth/me/export", None),
         (Method::GET, "/auth/me/export/download", None),
         (Method::POST, "/auth/logout", None),
         (Method::GET, "/session", None),

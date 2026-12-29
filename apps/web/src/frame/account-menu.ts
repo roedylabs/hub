@@ -196,16 +196,19 @@ export class RoedyAccountMenu extends HTMLElement {
 
   /**
    * Signs out and leads to the sign-in, without asking the app (`signout`), which calls this itself once it is ready.
-   * `false` if that failed or its answer was lost: the menu stays as it is, and a message says so.
+   * `false` if that failed or its answer was lost: the menu stays as it is, and a message says so. Where someone else has
+   * signed in meanwhile, in another tab, they stay signed in: the page loads anew, for them.
    */
   async signOut(): Promise<boolean> {
     this.#toast.hide();
-    if (await this.#state.signOut()) {
-      location.replace('/login');
-      return true;
+    const outcome = await this.#state.signOut();
+    if (outcome === 'failed') {
+      this.#say('notSignedOut');
+      return false;
     }
-    this.#say('notSignedOut');
-    return false;
+    if (outcome === 'out') location.replace('/login');
+    else location.reload();
+    return true;
   }
 
   /** "Sign out": an app may hold it back, to ask first. The menu then makes room for its question. */
