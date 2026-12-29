@@ -60,7 +60,8 @@ loads the page anew. An app that may have something unsaved asks first:
 
 ```ts
 connectHub({
-  // `now` is who is signed in instead, `null` for nobody.
+  // `now` is who is signed in instead, `null` for nobody. If the hub had not said
+  // yet whose the page is, it can be the person the page was opened for.
   accountChanged: async (now) => {
     if (!hasDraft() || (await mayDiscardDraft(now))) location.reload();
   },

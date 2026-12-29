@@ -21,7 +21,7 @@
  * `connectAccount()` instead.
  */
 import { connectAccount } from './account.ts';
-import { api, ApiError, isApiError, isRecord } from './api.ts';
+import { api, isApiError, isRecord } from './api.ts';
 import {
   applyDisplay,
   browserStorage,
@@ -67,10 +67,11 @@ export interface ConnectHubOptions {
   session?: false | { user?: unknown; prefs?: unknown };
   /**
    * The page shows an account that is no longer the one signed in: the hub has refused a request for that, nothing of it
-   * happened, and `now` is signed in instead, or nobody (`null`). Without this the page loads anew, and with it what is
-   * not saved is gone: an app that may have something of the kind asks first, as before a sign-out, and loads the page
-   * itself. Until then the hub refuses every further request too; this runs again for one of them only once the promise
-   * returned here has settled.
+   * happened, and `now` is signed in instead, or nobody (`null`). Or the hub had not said yet whose the page is when it
+   * refused one: then `now` can be the very person the page was opened for, so an app that names someone compares first.
+   * Without this the page loads anew, and with it what is not saved is gone: an app that may have something of the kind
+   * asks first, as before a sign-out, and loads the page itself. Until then the hub refuses every further request too;
+   * this runs again for one of them only once the promise returned here has settled.
    */
   accountChanged?: (now: SignedInUser | null) => void | Promise<void>;
 }
@@ -168,7 +169,7 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
    * was, or if it is not to be asked (`session: false`). `''` until the hub has said: what gets through to it meanwhile
    * it refuses, rather than answer for whoever is signed in just then.
    */
-  let account = options.session === undefined ? '' : userOf(options.session)?.id;
+  let account = options.session === false ? undefined : (userOf(options.session)?.id ?? '');
   /** The hub has refused a request, and who is signed in is being asked, or the app told. */
   let asking = false;
   const refused = async () => {
@@ -193,12 +194,13 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
     try {
       body = await session;
     } catch (error) {
-      // The copy stays. Signed out, the page is nobody's; without an answer it is still open whose.
-      if (error instanceof ApiError && error.status < 500) account = undefined;
+      // The copy stays. Signed out, the page is nobody's. Any other answer is not the hub's word on that, but that of a
+      // proxy while the hub starts, say: whose it is stays open, as without an answer.
+      if (isApiError(error, 401)) account = undefined;
       return;
     }
     // Also after the disconnect: a request may still wait for it.
-    if (account === '') account = userOf(body)?.id;
+    if (account === '') account = userOf(body)?.id ?? '';
     // A change after the request started is newer than this answer.
     if (live && before === changes && isRecord(body) && isRecord(body.prefs)) take(knownPrefs(body.prefs));
   };

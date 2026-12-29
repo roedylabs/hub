@@ -352,6 +352,36 @@ describe('connectHub: the account of the page', () => {
     expect(sent).toEqual(['']);
   });
 
+  it.each([
+    ['a proxy without the hub behind it', 404, '404 page not found'],
+    ['a proxy that takes no more', 429, ''],
+    ['a page in its place', 200, '<!doctype html><p>Maintenance</p>'],
+    ['no user in it', 200, '{}'],
+  ])('is still open when the answer is not the hub’s word on that: %s', async (_, status, body) => {
+    const state = hub();
+    const { fetch } = globalThis;
+    // The first answer alone; the next one is the hub's.
+    vi.stubGlobal('fetch', (path: string) => {
+      vi.stubGlobal('fetch', fetch);
+      state.sent.push(path);
+      return Promise.resolve(new Response(body, { status }));
+    });
+    disconnect = connectHub({ root: null });
+    await settled();
+    await appFetch('/mail/api/v1/a');
+    await appFetch('/mail/api/v1/b');
+    expect(state.sent).toEqual([SESSION, `${SESSION} null`, `/mail/api/v1/a ${ANNA.id}`, `/mail/api/v1/b ${ANNA.id}`]);
+  });
+
+  it('is asked for with the first request when the session the app has loaded does not say it', async () => {
+    const state = hub();
+    disconnect = connectHub({ root: null, session: { prefs: {} } });
+    await settled();
+    expect(state.sent).toEqual([]);
+    await appFetch('/mail/api/v1/a');
+    expect(state.sent).toEqual([`${SESSION} null`, `/mail/api/v1/a ${ANNA.id}`]);
+  });
+
   it('is nobody’s once the hub has said so, and what the page asks for then names none', async () => {
     const state = hub(null);
     disconnect = connectHub({ root: null });
