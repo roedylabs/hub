@@ -110,7 +110,8 @@ export const TOGGLE = `.toggle{position:relative;width:40px;height:40px;border-r
  * Roedy Webmail's: edge to edge over a scrim of its own, square at the bottom, a hairline and its shadow upward and
  * its colour carried on below it (`--sheet-sh`), the grab handle on top and `.body` scrolling below it. An element
  * adds the size of its panel, and where `.body` is only the sheet's, `display:contents` for the desktop. The panel
- * that takes the focus itself has no ring around all of it, like the hub's dialogs.
+ * that takes the focus itself has no ring around all of it, like the hub's dialogs; around `.body`, a stop of the
+ * keyboard in Firefox because it scrolls, the ring goes inside.
  * `popping`: what else pops in with a panel and rests with it when nothing may move.
  */
 export function layerCss(...popping: string[]): string {
@@ -118,6 +119,7 @@ export function layerCss(...popping: string[]): string {
   return `.pop{position:fixed;inset:auto;margin:0;border:0;background:var(--_pop);color:var(--_fg);box-shadow:0 0 0 1px var(--_bd),var(--_sh3);cursor:default;animation:snPop 260ms cubic-bezier(.2,1.2,.3,1)}
 .pop[hidden]{display:none}
 .pop:focus{outline:none}
+.body:focus-visible{outline-offset:calc(-1*var(--_ring-w))}
 .pop.sheet{left:0;right:0;bottom:0;top:auto;width:auto;max-height:calc(100% - 48px);flex-direction:column;overflow:hidden;border-radius:28px 28px 0 0;padding:0;box-shadow:var(--_sheet-sh);touch-action:pan-y;animation:glide 500ms var(--_glide)}
 .pop.sheet:popover-open{display:flex}
 .pop.sheet:not([popover]):not([hidden]){display:flex}

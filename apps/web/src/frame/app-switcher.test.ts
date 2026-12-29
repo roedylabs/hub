@@ -302,6 +302,8 @@ describe('frame', () => {
       ]);
       expect(css).toContain('\n:focus-visible{outline:var(--_ring-w) solid var(--_ring);outline-offset:2px}');
       expect(css).toContain('\n.pop:focus{outline:none}');
+      // The list scrolls up to the panel's edge: a stop of the keyboard in Firefox.
+      expect(css).toContain('\n.body:focus-visible{outline-offset:calc(-1*var(--_ring-w))}');
     }
   });
 

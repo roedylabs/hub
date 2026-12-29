@@ -21,6 +21,14 @@
 }
 
 /*
+ * What scrolls is a stop of the keyboard as well, for the arrow keys to move it: in Firefox always, elsewhere where
+ * nothing in it takes the focus. It fills its place up to the edge, so its ring goes inside.
+ */
+:focus-visible:not(a, button, input, select, textarea, summary, [tabindex]) {
+  outline-offset: calc(-1 * var(--ring-w));
+}
+
+/*
  * What is off or busy fades, and its ring with it. In the text's colour the ring stands out all the same, by 3:1 at
  * half the strength, below which nothing fades that has the focus. On --ink that colour is --inkfg.
  */

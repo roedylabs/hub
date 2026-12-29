@@ -81,7 +81,10 @@ What is off or busy (`aria-disabled`, `aria-busy`) has a ring in the text's
 colour, which stands out even where the control fades to half its strength; on
 `--ink` it is `--inkfg`. No ring has what only a script focuses: a dialog with
 `aria-modal`, and whatever has `tabindex="-1"` without being a control, such as a
-heading or `<main>`. The ring's tokens: README of `@roedy/tokens` › Focus ring.
+heading or `<main>`. What scrolls is a stop of the keyboard too, in Firefox
+always, and has its ring inside; where there is room around it, put the ring back
+outside (`outline-offset: 2px`), so that nothing which scrolls lies over it. The
+ring's tokens: README of `@roedy/tokens` › Focus ring.
 
 ## Contents
 
