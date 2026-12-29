@@ -18,7 +18,7 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepReview.svelte`).
 -->
 <script lang="ts">
-  import { Icon, ui } from '@roedy/ui';
+  import { emailParts, Icon, ui } from '@roedy/ui';
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
@@ -47,9 +47,6 @@
   /** In one column the summary starts one section gap (`gap`) below the intro. */
   const desk = deskLevels(DESK_X).map((l, i) => ({ ...l, gapM: DESK_GAP_M[i]!, fieldsTop: l.gap }));
   const mob = mobLevels(MOB_X).map((l) => ({ ...l, fieldsTop: l.gap }));
-
-  /** A long address wraps after "@", ".", "-" and "_", not in the middle of a word. */
-  const parts = (value: string) => value.split(/(?<=[@._-])/);
 
   const busy = $derived(flow.loading);
 </script>
@@ -92,8 +89,9 @@
           <div class="text">
             <span class="label">{row.label}</span>
             <span class="value" class:masked={row.masked} class:mono={row.mono}>
-              {#if row.key === 'email'}{#each parts(row.value) as part, i (i)}{part}<wbr
-                  />{/each}{:else}{row.value}{/if}
+              {#if row.key === 'email'}{#each emailParts(row.value) as part, i (i)}{#if i}<wbr
+                      aria-hidden="true"
+                    />{/if}{part}{/each}{:else}{row.value}{/if}
             </span>
             {#if row.sub && (lv.sub || row.subAlways)}<span class="sub" class:wrap={row.subAlways}>{row.sub}</span>{/if}
           </div>

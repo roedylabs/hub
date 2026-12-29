@@ -533,8 +533,10 @@
     font-weight: 800;
   }
 
+  /* A third of the row, but never less than its word needs */
   .back {
     flex: 1 1 0;
+    min-width: min-content;
     gap: 6px;
     padding: 0 12px;
     background: var(--surface2);

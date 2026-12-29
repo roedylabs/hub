@@ -2285,9 +2285,10 @@ describe('shell of settings and administration (narrow desktop)', () => {
   });
 
   it.each([
-    ['shows the brand’s name in the smallest window', 'medium', false],
-    ['leaves the search the room of the brand’s name there with a large font', 'large', true],
-  ])('%s', async (_, font_size, plateOnly) => {
+    ['leaves the search the room of the brand’s name in a window under 760 px', 759, 'medium', true],
+    ['shows the brand’s name from 760 px on', 760, 'medium', false],
+    ['shows it there with a large font too', 760, 'large', false],
+  ])('%s', async (_, width, font_size, plateOnly) => {
     const { view } = await shellAt('/hub/account/profile', 'user', false, {
       'GET settings': [{ body: { version: 1, settings: { lang: 'en', font_size } } }],
     });
@@ -2296,7 +2297,7 @@ describe('shell of settings and administration (narrow desktop)', () => {
     const brand = within(view.getByRole('banner')).getByRole('link', { name: 'Roedy Account' });
     const name = within(brand).getByText('Roedy Account');
     expect(name).not.toHaveClass('sr-only');
-    Object.defineProperty(window, 'innerWidth', { value: 660, configurable: true });
+    Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
     await fireEvent(window, new Event('resize'));
     expect(name.classList.contains('sr-only')).toBe(plateOnly);
     // Out of sight it is the link's name all the same, and its tooltip.

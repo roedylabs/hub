@@ -406,7 +406,7 @@
     overflow: hidden;
   }
 
-  /* A phone with little room by a large font: what fits two lines without it takes three */
+  /* A phone with little room: what fits two lines on the others takes three */
   .tight .desc {
     -webkit-line-clamp: 3;
     line-clamp: 3;

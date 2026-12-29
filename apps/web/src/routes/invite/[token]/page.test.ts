@@ -118,8 +118,9 @@ describe('Step 1: the invitation', () => {
     const { view } = renderPage({ 'GET invites/tok': [{ body: { ...INFO, email } }] });
     const address = (await view.findAllByRole('definition'))[0]!;
     expect(address).toHaveTextContent(email);
-    const words = [...address.querySelectorAll('wbr')].map((wbr) => wbr.previousSibling?.textContent);
-    expect(words).toEqual(['jordan-', 'anne.', 'example_', 'hale@', 'mail.', 'example.', 'com']);
+    // Hidden from screen readers, which would read a space there.
+    for (const wbr of address.querySelectorAll('wbr[aria-hidden="true"]')) wbr.replaceWith('|');
+    expect(address).toHaveTextContent('jordan-|anne.|example_|hale@|mail.|example.|com');
   });
 });
 

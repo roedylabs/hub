@@ -118,19 +118,20 @@ describe('the panel of the frame on a zoomed page', () => {
     expect(root.style.getPropertyValue('--_zoom')).toBe('1.25');
   });
 
-  it('lets a message take more lines on a page that is enlarged, also without its panel', () => {
+  it('knows how far the page is enlarged also without its panel', () => {
     const { layer, root, zoom } = frame();
-    const large = () => {
+    for (const by of [1.1, 0.92, 1]) {
+      zoom(by);
       layer.still();
-      return root.classList.contains('large');
-    };
-    expect(large()).toBe(false);
-    zoom(1.1);
-    expect(large()).toBe(true);
-    expect(root.style.getPropertyValue('--_zoom')).toBe('1.1');
-    zoom(0.92);
-    expect(large()).toBe(false);
-    expect(ACCOUNT_CSS).toMatch(/\.large \.toast \.text\{[^}]*white-space:normal/);
+      expect(root.style.getPropertyValue('--_zoom')).toBe(String(by));
+    }
+  });
+
+  it('gives what does not fit one line more of them: a message up to four, the bell’s head a second', () => {
+    const rule = (css: string, selector: string) => css.split(`\n${selector}{`)[1]?.split('}')[0];
+    expect(rule(ACCOUNT_CSS, '.toast .text')).toMatch(/line-clamp:4/);
+    expect(rule(ACCOUNT_CSS, '.toast .text')).not.toContain('nowrap');
+    expect(rule(BELL_CSS, '.head')).toContain('flex-wrap:wrap');
   });
 
   it('has no length of the window in its styles that is not the page’s', () => {

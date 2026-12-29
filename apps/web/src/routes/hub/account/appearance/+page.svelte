@@ -214,7 +214,9 @@
     padding: 10px;
   }
 
+  /* No card is narrower than its name: "Hell" leaves some of its share to the others */
   .modes.tight {
+    grid-template-columns: repeat(3, minmax(min-content, 1fr));
     gap: 6px;
     padding: 8px;
   }
@@ -326,7 +328,7 @@
   }
 
   /* The phone: the dot and the name alone and closer, so that "System" and "Dunkel" fit whole from 360 px on, and with
-     less room around them (`ui.isTight`) at 360 px with a large font too */
+     less room around them (`ui.isTight`) on a narrower one, or with a large font, too */
   .mob .foot {
     gap: 6px;
     padding: 0;

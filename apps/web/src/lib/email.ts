@@ -7,11 +7,3 @@ const EM = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export function isEmail(value: string): boolean {
   return EM.test(value);
 }
-
-/**
- * The parts of an address, to be set with a `<wbr>` between them: a long one wraps after "@", ".", "-" and "_", not in
- * the middle of a word.
- */
-export function emailParts(value: string): string[] {
-  return value.split(/(?<=[@._-])/);
-}

@@ -179,7 +179,7 @@
     padding: 0 14px 0 12px;
   }
 
-  /* A phone with little room by a large font: closer, for the name to fit */
+  /* A phone with little room: closer, for the name to fit */
   .tight .header {
     gap: 8px;
     padding: 0 10px;

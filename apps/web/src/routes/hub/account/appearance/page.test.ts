@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
 import { ui } from '@roedy/ui';
 import { zoomPage } from '@roedy/ui/testing';
-import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { renderSignedIn, resetSignedIn, setPhone, setWidth, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
@@ -108,7 +108,7 @@ describe('Appearance page', () => {
     expect(light.querySelector('.foot .icon .tabler-icon-sun')).not.toBeNull();
   });
 
-  it('sets the cards closer where a large font leaves less room than drawn, not beside a second column', async () => {
+  it('sets the cards closer where there is less room than drawn, not beside a second column', async () => {
     prefs.set({ font_size: 'large' });
     setPhone(true);
     renderSignedIn(Page);
@@ -117,6 +117,9 @@ describe('Appearance page', () => {
     prefs.set({ font_size: 'medium' });
     await tick();
     expect(cards).not.toHaveClass('tight');
+    setWidth(320);
+    await tick();
+    expect(cards).toHaveClass('mob', 'tight');
     prefs.set({ font_size: 'large' });
     vi.stubGlobal('innerWidth', 1440);
     window.dispatchEvent(new Event('resize'));
