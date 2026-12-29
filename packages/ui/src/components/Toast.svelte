@@ -1,10 +1,9 @@
 <!--
   Toast: notice at the bottom center, with "Undo" for actions with deferred
-  execution (`../undo.ts`). One line, as in the settings' design: a tilted
-  tile with the symbol of what happened (`ToastItem.icon`, the check without
-  one), a longer text ends in "…", with a large font not before the end of a
-  fourth line. The error toast shows a warning icon and
-  announces itself as `alert`, the others as `status`. Swiping sideways or down
+  execution (`../undo.ts`): a tilted tile with the symbol of what happened
+  (`ToastItem.icon`, the check without one) and the text, on one line where the
+  window has room for it, on four at most. The error toast shows a warning icon
+  and announces itself as `alert`, the others as `status`. Swiping sideways or down
   closes it and sends a pending action immediately, a short drag springs back;
   only where the app passes `swipe` (in the shell on mobile and on tablets,
   `toastSwipe()`), not in the desktop layout. If the page shows the bar "Unsaved
@@ -140,24 +139,17 @@
     color: var(--inkfg);
   }
 
-  /* One line, as in the design; a longer text ends in "…" (the whole text stays in the live region). */
+  /* What does not fit four lines ends in "…" (the whole text stays in the live region). */
   .text {
     min-width: 0;
-    font-size: 14.5px;
-    font-weight: 700;
-    line-height: normal;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  :global([data-font-size='large']) .text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;
     line-clamp: 4;
-    line-height: 1.3;
-    white-space: normal;
+    overflow: hidden;
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.28;
     text-wrap: balance;
   }
 

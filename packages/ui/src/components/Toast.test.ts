@@ -223,9 +223,9 @@ describe('toast', () => {
     expect(container.querySelector('.tile.err')).not.toBeNull();
   });
 
-  it('takes one line, with a large font up to four', () => {
-    expect(rule('.text')).toMatch(/white-space: nowrap;.*text-overflow: ellipsis;/s);
-    expect(rule(":global([data-font-size='large']) .text")).toMatch(/-webkit-line-clamp: 4;.*white-space: normal;/s);
+  it('takes up to four lines where the window has no room for its text on one', () => {
+    expect(rule('.text')).toMatch(/-webkit-line-clamp: 4;/);
+    expect(rule('.text')).not.toMatch(/nowrap/);
   });
 
   it('can be swiped (`data-g="toast"`)', () => {

@@ -17,10 +17,11 @@
   the ones not chosen are dimmed. An option may be a card of its own
   (`radio.card`: the role in "Invite people"; the page lays the cards out).
   On the phone, `stack` puts the controls under the text, with `always` on
-  the desktop as well. With a large font they go there by themselves where a
-  word would break beside them, except with `never`. `off` dims a row whose
-  setting has no effect right now (how often the hub backs up, while it doesn't
-  by itself).
+  the desktop as well. They go there by themselves where a word would break
+  beside them, or where the text had hardly any room, except with `never`; on
+  the desktop so does a long value (an app's address).
+  `off` dims a row whose setting has no effect right now (how often the hub
+  backs up, while it doesn't by itself).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -28,6 +29,7 @@
   import Icon from '../Icon.svelte';
   import type { IconName } from '../../icons.ts';
   import type { AppLogo } from '../../logo.ts';
+  import { emailParts } from '../../email.ts';
   import type { SettingsChip, SettingsRadio } from '../../settings-frame.ts';
   import SettingsChips from './SettingsChips.svelte';
 
@@ -90,8 +92,8 @@
     /**
      * Phone: the controls under the text – at their own width (buttons), or `wide` across the row and closer to the
      * text (segments, menus, swatches). `always`: like buttons on the phone, and on the desktop under the text as well,
-     * at the row's end (two buttons that would leave a long text no room beside them). `never`: beside the text at
-     * every font size (boxes in columns, under their heads).
+     * at the row's end (two buttons that would leave a long text no room beside them). `never`: beside the text,
+     * however little room it has (boxes in columns, under their heads).
      */
     stack?: boolean | 'wide' | 'always' | 'never' | undefined;
     /** The setting has no effect right now: dimmed and announced as unavailable; its controls are locked by the page. */
@@ -144,9 +146,11 @@
   const lid = $derived(`st-l-${id}`);
   const did = $derived(`st-d-${id}`);
   const valued = $derived(variant !== 'plain');
-  /** The controls under the text, and the ones that go there with a large font where a word would break beside them. */
+  /** The controls under the text, and what goes there only where a word would break beside it: they, or the value. */
   const stacked = $derived(isMobile ? !!stack && stack !== 'never' : stack === 'always');
-  const gives = $derived(!!controls && !stacked && stack !== 'never' && !/mono|code/.test(val ? valStyle : ''));
+  const gives = $derived(
+    !stacked && stack !== 'never' && (controls ? !/mono|code/.test(val ? valStyle : '') : !!val && !nav && !isMobile),
+  );
   /** The chosen option of a radio group: the tilted accent tile. */
   const chosen = $derived(!!radio?.checked);
   const t = $derived(
@@ -171,6 +175,13 @@
     if (radio && !radio.disabled && !radio.checked) radio.onpick();
   }
 </script>
+
+<!-- An address breaks between its parts rather than inside a word. -->
+{#snippet value(text: string)}
+  {#each valStyle === 'mono' ? emailParts(text) : [text] as part, i (i)}{#if i}<wbr
+        aria-hidden="true"
+      />{/if}{part}{/each}
+{/snippet}
 
 <div
   class="row {variant}"
@@ -253,11 +264,11 @@
           </div>
           {#if desc}<span id={did} class="desc">{desc}</span>{/if}
           {#if desc2}<span class="desc2">{desc2}</span>{/if}
-          {#if val && isMobile}<span class="val2 {valStyle}">{val}</span>{/if}
+          {#if val && isMobile}<span class="val2 {valStyle}">{@render value(val)}</span>{/if}
           {@render extra?.()}
         </div>
       </div>
-      {#if val && !isMobile}<span class="val {valStyle}">{val}</span>{/if}
+      {#if val && !isMobile}<span class="val {valStyle}">{@render value(val)}</span>{/if}
       {#if controls}<div class="ctl">{@render controls()}</div>{/if}
       {#if nav}<span class="go" aria-hidden="true"><Icon name={nav.icon ?? 'ti-chevron-right'} /></span>{/if}
       {#if radio}<span class="mark" class:on={radio.checked} aria-hidden="true"><Icon name="ti-check" /></span>{/if}
@@ -549,28 +560,28 @@
     justify-content: flex-end;
   }
 
-  /* With a large font the controls go under the text where one of its words would break beside them, or where it had
-     less than 90 px there; on the desktop to the row's end. A long address or command breaks beside its button. */
-  :global([data-font-size='large']) .gives .main {
+  /* The controls or the value go under the text where one of its words would break beside them, or where it had less
+     than 90 px there; on the desktop to the row's end. A long address or command breaks beside its button. */
+  .gives .main {
     flex-wrap: wrap;
     row-gap: 12px;
   }
 
-  :global([data-font-size='large']) .gives .lead {
+  .gives .lead {
     flex-basis: min-content;
   }
 
-  :global([data-font-size='large']) .gives .text {
+  .gives .text {
     min-width: 90px;
   }
 
-  :global([data-font-size='large']) .gives :is(.lbl, .desc, .desc2) {
+  .gives :is(.lbl, .desc, .desc2) {
     min-width: 0;
     overflow-wrap: break-word;
   }
 
-  :global([data-font-size='large']) .gives:not(.mob) .ctl {
-    margin-left: auto;
+  .gives:not(.mob) .main {
+    justify-content: flex-end;
   }
 
   .go {

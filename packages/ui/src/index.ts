@@ -68,6 +68,7 @@ export * from './color.ts';
 export * from './date.ts';
 export * from './developer.ts';
 export * from './dialog-drag.ts';
+export * from './email.ts';
 export * from './errors.ts';
 export * from './i18n.ts';
 export * from './hub.svelte.ts';

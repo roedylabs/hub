@@ -110,6 +110,21 @@ tokens: README of `@roedy/tokens` › Focus ring.
 the apps' manifests, the audit log – mean the same icon everywhere) or
 a Tabler component for an app's own icons.
 
+## Room for the text
+
+A text wraps where there is no room for it, at every font size, rather than
+being cut off or broken in the middle of a word:
+
+- `ui.isSmallDesktop` is a window from 640 to under 760 px. `Header` with a
+  search field shows the brand's logo alone there (its name stays the link's
+  name and its tooltip), and a list with columns has the phone's rows.
+- `ui.isTight` says that the page has less width than the layout in use starts
+  at, in a small window as well as with a large font, which zooms the page. What
+  keeps to one line elsewhere takes a second one there.
+- `emailParts()` gives the parts of an address or a link between which it may
+  go on in the next line, after "@", ".", "-" and "_". Put
+  `<wbr aria-hidden="true" />` between them.
+
 ## Texts
 
 Each module keeps its texts next to its code:
