@@ -219,7 +219,15 @@ const rest = () => new Promise((resolve) => setTimeout(resolve, 40));
 /** What a tab asks for when another one has announced a change, whichever it was. */
 const heard = (tab: string) => [`${tab} GET session`, `${tab} GET settings`];
 
+/** What the tabs listen to on the document, which they all share here: those of a test before no longer hear of it. */
+let listened: Parameters<Document['addEventListener']>[] = [];
+
 beforeEach(() => {
+  const listen = document.addEventListener.bind(document);
+  vi.spyOn(document, 'addEventListener').mockImplementation((...on: Parameters<Document['addEventListener']>) => {
+    listened.push(on);
+    listen(...on);
+  });
   vi.stubGlobal('BroadcastChannel', TabChannel);
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(
     () => ({ timeZone: running.getStore()!.zone }) as Intl.ResolvedDateTimeFormatOptions,
@@ -227,6 +235,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const on of listened) document.removeEventListener(...on);
+  listened = [];
   TabChannel.open.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -801,5 +811,254 @@ describe('someone else who has signed in in another tab', () => {
     isRobins(a, mock);
     expect(a.profile.me).toBeNull();
     expect([mock.alex, mock.casey, mock.robin].map(({ user }) => user.avatar.color)).toEqual([null, null, null]);
+  });
+});
+
+describe('a sign-in here while this tab still loads', () => {
+  it('counts, also when what it was loading for the account before is through only then', async () => {
+    const mock = hub();
+    const a = await openTab('A');
+    // Robin has signed in in another tab. Before their settings are here, they sign out in this one.
+    const late = Promise.withResolvers<void>();
+    mock.signIn(mock.robin);
+    mock.after['GET settings'] = () => late.promise;
+    tell(ROBIN);
+    await rest();
+    expect(await a.signOut()).toBe('out');
+    // Alex signs in at once, and is asked for when the settings come that nobody waits for any more.
+    mock.signIn(mock.alex);
+    mock.after['GET session'] = () => late.resolve();
+    mock.asked.length = 0;
+    expect(await a.signIn()).toBe('in');
+    await rest();
+    expect([a.session.user?.id, a.prefs.remote, a.prefs.mismatched]).toEqual([ALEX, true, false]);
+    expect(mock.asked).toEqual(['A GET settings', 'A GET session']);
+  });
+
+  it('is what the one before it tells, too, that has the answer of a moment ago: nobody', async () => {
+    const mock = hub();
+    const a = await openTab('A', 'Europe/Berlin', false);
+    mock.signOut();
+    let second: Promise<unknown> | undefined;
+    mock.after['GET session'] = () => {
+      mock.signIn(mock.robin);
+      second = a.signIn();
+    };
+    expect(await a.signIn()).toBe('in');
+    expect([await second, a.session.user?.id]).toEqual(['in', ROBIN]);
+  });
+
+  it('is what the one before it tells, too: who is signed in now', async () => {
+    const mock = hub();
+    const a = await openTab('A', 'Europe/Berlin', false);
+    const late = Promise.withResolvers<void>();
+    mock.after['GET settings'] = () => late.promise;
+    const first = a.signIn();
+    await rest();
+    mock.signOut();
+    expect(await a.signIn()).toBe('out');
+    late.resolve();
+    expect(await first).toBe('out');
+    expect(mock.asked).toEqual(['A GET settings', 'A GET settings', 'A GET session']);
+  });
+});
+
+describe('what comes while an old catch-up still waits', () => {
+  it('is not lost', async () => {
+    const mock = hub({ mode: 'light', lang: 'de' });
+    const a = await openTab('A');
+    // The answer to the next `GET session` takes its time.
+    const late = Promise.withResolvers<void>();
+    const fetch = globalThis.fetch;
+    let armed = true;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      const answer = await fetch(input, init);
+      if (armed && String(input).endsWith('/session')) {
+        armed = false;
+        await late.promise;
+      }
+      return answer;
+    });
+    // Someone else has signed in; a change is refused, and the tab catches up, without an answer so far.
+    mock.signIn(mock.robin);
+    void a.run(() => a.prefs.save({ mode: 'dark' }));
+    await rest();
+    // Alex signs out elsewhere and in again here, and between the two answers Robin does.
+    mock.signOut();
+    tell('nobody');
+    await rest();
+    mock.signIn(mock.alex);
+    mock.after['GET settings'] = () => mock.signIn(mock.robin);
+    await a.signIn();
+    await rest();
+    late.resolve();
+    await rest();
+    expect([a.session.user?.id, a.prefs.mismatched]).toEqual([ROBIN, false]);
+  });
+});
+
+describe('a hub that has nothing but errors while this tab catches up', () => {
+  /** Every request for `what` ends in an error of the hub from now on, until the function returned is called. */
+  function failing(what: string) {
+    const fetch = globalThis.fetch;
+    let asked = 0;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      const answer = await fetch(input, init);
+      if (!String(input).endsWith(`/${what}`)) return answer;
+      asked++;
+      return Response.json({ error: 'internal' }, { status: 503 });
+    });
+    return () => {
+      vi.stubGlobal('fetch', fetch);
+      return asked;
+    };
+  }
+
+  it('is asked again with the next request in the name of the account that is still shown', async () => {
+    const mock = hub({ density: 'compact' });
+    const a = await openTab('A');
+    const works = failing('session');
+    // Another tab saved something of Alex's just before Robin signed in: what this one reads then are Robin's settings.
+    mock.signIn(mock.robin);
+    tell(ALEX);
+    await rest();
+    expect([a.session.user?.id, a.prefs.values.density, a.prefs.mismatched]).toEqual([ALEX, 'compact', true]);
+    expect(works()).toBeGreaterThan(1);
+    await rest();
+    expect(a.session.user?.id).toBe(ALEX);
+    // As the bell asks when the tab is shown, say.
+    a.replaced(ALEX);
+    await rest();
+    expect([a.session.user?.id, a.prefs.values.density, a.prefs.mismatched]).toEqual([ROBIN, 'compact', false]);
+  });
+
+  it('is asked again when the tab is shown, if the settings are those of someone who is gone again', async () => {
+    // The time zone is that of the device for both: a new one would have the settings load anyway.
+    const mock = hub({ density: 'compact', time_zone: 'Europe/Berlin' });
+    const a = await openTab('A');
+    let works = () => 0;
+    mock.signIn(mock.robin);
+    mock.after['GET settings'] = () => {
+      mock.signIn(mock.alex);
+      setTimeout(() => (works = failing('settings')));
+    };
+    tell(ALEX);
+    await rest();
+    expect([a.session.user?.id, a.prefs.values.density, a.prefs.mismatched]).toEqual([ALEX, 'compact', true]);
+    expect(works()).toBe(3);
+    a.run(() => document.dispatchEvent(new Event('visibilitychange')));
+    await rest();
+    expect([a.session.user?.id, a.prefs.values.density, a.prefs.mismatched]).toEqual([ALEX, 'normal', false]);
+  });
+});
+
+describe('a connection that was lost and is back', () => {
+  type Hub = ReturnType<typeof hub>;
+  type Tab = Awaited<ReturnType<typeof openTab>>;
+
+  /** The hub does what it is asked next with `what`, but its answer gets lost, and with it the connection. */
+  function loseAnswer(tab: Tab, mock: Hub, what: string) {
+    mock.after[what] = () => {
+      tab.network.simulate(true);
+      throw new TypeError('Failed to fetch');
+    };
+  }
+  const back = (tab: Tab) => tab.run(() => tab.network.simulate(false));
+
+  it.each<[string, string, (tab: Tab) => Promise<unknown>, (tab: Tab) => unknown, [unknown, unknown]]>([
+    [
+      'the name',
+      'PATCH auth/me',
+      ({ profile }) => {
+        profile.editName();
+        profile.setName('Alex Rivera');
+        return profile.saveName();
+      },
+      ({ session }) => session.user?.name,
+      ['Alex Example', 'Alex Rivera'],
+    ],
+    [
+      'the colour',
+      'PUT auth/me/avatar/color',
+      ({ profile }) => profile.setColor('sky'),
+      ({ session }) => session.avatar.color,
+      [null, 'sky'],
+    ],
+    [
+      'a setting',
+      'PUT settings',
+      ({ prefs }) => prefs.save({ mode: 'dark' }),
+      ({ prefs }) => prefs.values.mode,
+      [null, 'dark'],
+    ],
+  ])('shows %s as the hub has it when only the answer to saving it got lost', async (_, sent, save, shown, values) => {
+    const mock = hub();
+    const a = await openTab('A');
+    await a.run(() => a.profile.load());
+    mock.asked.length = 0;
+    loseAnswer(a, mock, sent);
+    await a.run(() => save(a));
+    await rest();
+    expect([shown(a), mock.asked]).toEqual([values[0], [`A ${sent}`]]);
+    back(a);
+    await rest();
+    expect(shown(a)).toEqual(values[1]);
+    expect(mock.asked).toEqual([`A ${sent}`, ...heard('A')]);
+  });
+
+  it('leaves what is typed, saved or chosen at that moment', async () => {
+    const mock = hub();
+    const a = await openTab('A');
+    await a.run(() => a.profile.load());
+    a.run(() => a.network.simulate(true));
+    a.run(() => {
+      a.profile.editName();
+      a.profile.setName('Alex Riv');
+    });
+    mock.asked.length = 0;
+    // The connection returns while a setting is on its way, and before the answers another one and the colour change.
+    const slow = Promise.withResolvers<void>();
+    mock.after['PUT settings'] = () => slow.promise;
+    mock.after['GET session'] = () => a.run(() => void a.profile.setColor('sky'));
+    mock.after['GET settings'] = () => a.run(() => a.prefs.set({ density: 'compact' }));
+    a.run(() => {
+      a.network.simulate(false);
+      a.prefs.set({ mode: 'dark' });
+    });
+    await rest();
+    expect([a.session.avatar.color, a.prefs.values.mode]).toEqual(['sky', 'dark']);
+    slow.resolve();
+    await rest();
+    expect(a.profile.nameDraft).toBe('Alex Riv');
+    expect([a.session.avatar.color, a.profile.me?.avatar.color]).toEqual(['sky', 'sky']);
+    expect(a.prefs.values).toMatchObject({ mode: 'dark', density: 'compact' });
+    expect(mock.settings()).toMatchObject({ mode: 'dark', density: 'compact' });
+    expect(mock.asked.filter((what) => what.includes(' GET '))).toEqual(heard('A'));
+  });
+
+  it('has nobody read beside a sign-in that reads both itself, whose answer may be the one that brings it back', async () => {
+    const mock = hub();
+    const a = await openTab('A');
+    mock.asked.length = 0;
+    a.network.record(location.origin, false);
+    expect(await a.signIn()).toBe('in');
+    await rest();
+    expect([a.network.offline, mock.asked]).toEqual([false, ['A GET settings', 'A GET session']]);
+  });
+
+  it('has nobody read where nobody is signed in, and nobody read twice for a catch-up under way', async () => {
+    const mock = hub();
+    const [a, b] = [await openTab('A'), await openTab('B', 'Europe/Berlin', false)];
+    mock.asked.length = 0;
+    for (const { network } of [a, b]) network.record(location.origin, false);
+    b.run(() => b.network.record(location.origin, true));
+    await rest();
+    expect(mock.asked).toEqual([]);
+    mock.signIn(mock.robin);
+    // The first answer is that of the catch-up itself.
+    a.replaced(ALEX);
+    await rest();
+    expect([a.network.offline, a.session.user?.id, a.prefs.mismatched]).toEqual([false, ROBIN, false]);
+    expect(mock.asked).toEqual(['A GET session', 'A GET settings', 'A GET session']);
   });
 });

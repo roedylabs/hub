@@ -96,6 +96,8 @@ export class Session {
   #mailAsked = 0;
   #mailAnswered = 0;
   #meSeq = 0;
+  /** Counts the avatars set here (`setAvatar`): the answer to a request from before one may still name the one before. */
+  #avatars = 0;
   #ended: ((next: Me | null) => void) | null = null;
   #announced: (() => void) | null = null;
   /** `onEnd` is running: then this tab announces nothing; the others find out themselves or already know. */
@@ -197,13 +199,16 @@ export class Session {
   async refreshUser(): Promise<void> {
     // Only the most recent query counts: an older response (e.g. "signed out" from before sign-in) would otherwise discard the new session.
     const seq = ++this.#meSeq;
+    const avatars = this.#avatars;
     const info = await this.#fetch();
     if (seq !== this.#meSeq) return;
+    if (info && this.user?.id === info.user.id && avatars !== this.#avatars) info.user.avatar = this.user.avatar;
     this.#settle(info);
   }
 
   /** The avatar after a change on Account › Profile, at once in header, account menu and settings. */
   setAvatar(avatar: AvatarValues): void {
+    this.#avatars++;
     if (this.user) this.user = { ...this.user, avatar };
   }
 

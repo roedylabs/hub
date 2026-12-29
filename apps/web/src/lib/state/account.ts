@@ -7,7 +7,9 @@
  * one's sign-in finds out by itself: every request of a page names the account
  * it shows (`connectAccount`), and once the hub refuses one for that, the tab
  * catches up (`resync`). That is all there is to do about it: nothing of the
- * request happened, and nobody sends it again.
+ * request happened, and nobody sends it again. Once a lost connection is back,
+ * account and settings are read again: the hub may have saved a change whose
+ * answer got lost.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/account.ts`) without
  * the state of mail accounts; push registers this browser again after every
@@ -29,10 +31,16 @@ import { onReplaced } from '../../frame/base.ts';
 const MAX_ROUNDS = 3;
 /** Someone else is signed in, as this tab has learned, and it has not read yet who and with which settings. */
 let behind = false;
-/** The `resync` that runs, for all who ask meanwhile. */
+/** The `resync` that runs, for all who ask meanwhile, and whether anyone has since its last round began. */
 let resyncing: Promise<void> | null = null;
+let asked = false;
 /** The `loadSession`s that run: each reads both itself, and a request for the session beside it would void its answer. */
 let reading = 0;
+/** What `loadSession` finds: why the account is not there, if it is not. */
+type Loaded = 'in' | 'out' | 'failed';
+/** Counts them, and the newest: whoever waits for one before it gets its answer, too. */
+let loads = 0;
+let newest: Promise<Loaded>;
 
 /** The account, its settings or both are to be read again. */
 const outdated = () => behind || prefs.mismatched;
@@ -48,24 +56,34 @@ const shown = () => (isGuestPath(location.pathname) ? undefined : session.user?.
  * Neither of the two names an account: they tell whose they are.
  */
 function resync(): Promise<void> {
-  behind = true;
+  behind = asked = true;
   return (resyncing ??= Promise.resolve().then(catchUp));
 }
 
 async function catchUp(): Promise<void> {
   try {
     for (let round = 1; outdated() && !reading && session.user && round <= MAX_ROUNDS; round++) {
-      behind = false;
-      const before = session.user.id;
-      await session.refreshUser();
-      if (session.user?.id !== before) return;
-      if (!(await prefs.follow())) behind = true;
+      behind = asked = false;
+      if (await readRound(session.user.id)) continue;
+      // Whoever asked since may have meant the account shown by now, which this round was not about.
+      if (!asked) return;
     }
-  } catch {
-    behind = true;
   } finally {
     resyncing = null;
   }
+}
+
+/** Reads both once; `false` if it ended early: someone else is shown by then than `account`, or there was no answer. */
+async function readRound(account: string): Promise<boolean> {
+  try {
+    await session.refreshUser();
+  } catch {
+    behind = true;
+    return false;
+  }
+  if (session.user?.id !== account) return false;
+  if (!(await prefs.follow())) behind = true;
+  return true;
 }
 
 /**
@@ -93,21 +111,21 @@ export async function loadSignedIn(): Promise<boolean> {
 
 /**
  * `loadSignedIn` telling why the account is not there: `out` the server answered without a session (it ended in the
- * meantime), `failed` the account did not load (no answer, server error), so trying again may help.
+ * meantime), `failed` the account did not load (no answer, server error), so trying again may help. Called again while
+ * one runs, as when somebody signs in here right after someone else did elsewhere, the newest counts for all.
  */
-export async function loadSession(): Promise<'in' | 'out' | 'failed'> {
+export function loadSession(): Promise<Loaded> {
   reading++;
   behind = false;
-  try {
-    return await readBoth();
-  } finally {
+  newest = readBoth(++loads).finally(() => {
     reading--;
     // Someone else signed in between the two answers: the settings are still those of the account before.
     if (!reading && outdated()) void resync();
-  }
+  });
+  return newest;
 }
 
-async function readBoth(): Promise<'in' | 'out' | 'failed'> {
+async function readBoth(own: number): Promise<Loaded> {
   let lost = false;
   try {
     await prefs.load();
@@ -115,11 +133,14 @@ async function readBoth(): Promise<'in' | 'out' | 'failed'> {
     // Without settings the defaults apply.
     lost = network.offline;
   }
+  // The newer one asks for the session itself, and a request beside it would void the answer it waits for.
+  if (own !== loads) return newest;
   try {
     await session.refreshUser();
   } catch {
-    return 'failed';
+    return own === loads ? 'failed' : newest;
   }
+  if (own !== loads) return newest;
   if (!session.authed) return 'out';
   session.announce();
   if (session.user) push.resume(session.user.id).catch(() => {});
@@ -161,8 +182,21 @@ prefs.onMismatch(
   () => session.user?.id,
   () => void resync(),
 );
+// The hub may have saved a name, photo, colour or setting here whose answer got lost with the connection: both once more,
+// as after a message. What is under way reads them itself, and settings that are missing altogether are the layout's.
 network.onReturn(() => {
+  if (reading || resyncing) return;
   if (outdated()) void resync();
+  else if (session.user) {
+    if (prefs.remote) void prefs.follow();
+    void session.refreshUser().catch(() => {});
+  }
+});
+
+// The hub had nothing but errors for the tab when it last caught up: once more when somebody looks at it. An account that
+// is out of date shows with the next request, which the hub refuses, but settings that are someone else's do not.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && outdated() && !reading) void resync();
 });
 
 /**
