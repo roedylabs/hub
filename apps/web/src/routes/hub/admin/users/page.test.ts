@@ -9,7 +9,7 @@ import NoConnection from '#lib/components/auth/NoConnection.svelte';
 import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { pairedApp, pendingApp } from '#lib/test/apps.ts';
-import { renderSignedIn, resetSignedIn, setNarrow, setPhone, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { renderSignedIn, resetSignedIn, setPhone, setWidth, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
 import type { ListedUser } from '#lib/users.svelte.ts';
 import Page from './+page.svelte';
 import DialogHost from './DialogHost.svelte';
@@ -464,31 +464,56 @@ describe('Administration › Users', () => {
     expect(view.queryByRole('dialog')).toBeNull();
   });
 
-  it('in a small window with a large font: the rows as on the phone, the page as on the desktop', async () => {
-    prefs.set({ font_size: 'large' });
-    setNarrow(true);
-    Object.defineProperty(window, 'innerWidth', { value: 680, configurable: true });
-    window.dispatchEvent(new Event('resize'));
-    const small = renderPage();
-    await small.findByText('Alice Brown');
-    expect(rowOf(small, 'Sophie Taylor').querySelector('.mline')).toHaveTextContent('User · Suspended');
-    expect(small.queryByRole('button', { name: 'Sort by Name' })).toBeNull();
-    expect(small.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
-    small.unmount();
-    // A larger one has room for the columns.
-    setNarrow(true);
-    const narrow = renderPage();
-    await narrow.findByText('Alice Brown');
-    expect(rowOf(narrow, 'Sophie Taylor').querySelector('.mline')).toBeNull();
-    expect(narrow.getByRole('button', { name: 'Sort by Name' })).toBeInTheDocument();
-    expect(narrow.container.querySelector('.people')).toHaveClass('large');
-    // Its address breaks after "@" and ".", which no screen reader hears of.
-    expect(rowOf(narrow, 'Sophie Taylor').querySelectorAll('.sub wbr[aria-hidden="true"]')).toHaveLength(2);
-    // Without a large font none of their texts takes two lines.
-    prefs.set({ font_size: 'medium' });
-    await tick();
-    expect(rowOf(narrow, 'Sophie Taylor').querySelector('.mline')).toBeNull();
-    expect(narrow.container.querySelector('.people')).not.toHaveClass('large');
+  it.each(['small', 'medium', 'large'] as const)(
+    'in a window under 760 px: the rows as on the phone, the page as on the desktop (font size %s)',
+    async (font_size) => {
+      prefs.set({ font_size });
+      setWidth(759);
+      const view = renderPage();
+      await view.findByText('Alice Brown');
+      expect(rowOf(view, 'Sophie Taylor').querySelector('.mline')).toHaveTextContent('User · Suspended');
+      // An invited person's address stands for the name: it breaks after "@" and ".", which no screen reader hears of.
+      expect(rowOf(view, 'paul@example.com').querySelectorAll('.name wbr[aria-hidden="true"]')).toHaveLength(2);
+      expect(view.queryByRole('button', { name: 'Sort by Name' })).toBeNull();
+      expect(view.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
+      // One as wide as a tablet in portrait, or a little less, has the columns.
+      setWidth(760);
+      await tick();
+      expect(rowOf(view, 'Sophie Taylor').querySelector('.mline')).toBeNull();
+      expect(view.getByRole('button', { name: 'Sort by Name' })).toBeInTheDocument();
+      expect(rowOf(view, 'Sophie Taylor').querySelectorAll('.sub wbr[aria-hidden="true"]')).toHaveLength(2);
+    },
+  );
+
+  it('keeps the order, who is chosen and the focus while the window is drawn past 760 px', async () => {
+    setWidth(800);
+    const view = renderPage();
+    await view.findByText('Alice Brown');
+    const names = () => [...view.container.querySelectorAll('li .name')].map((n) => n.textContent);
+    const before = names();
+    const byName = view.getByRole('button', { name: 'Sort by Name' });
+    await fireEvent.click(byName);
+    const sorted = names();
+    expect(sorted).toEqual(before.toReversed());
+    const check = within(rowOf(view, 'Sophie Taylor')).getByRole('checkbox', { name: 'Select Sophie Taylor' });
+    check.focus();
+    await fireEvent.click(check);
+    // The check box turns into the avatar and back: the same one, with its focus.
+    for (const [width, face] of [
+      [700, '.mav.on'],
+      [800, '.box.on'],
+    ] as const) {
+      setWidth(width);
+      await tick();
+      expect(check).toHaveFocus();
+      expect(check).toHaveAttribute('aria-checked', 'true');
+      expect(check.querySelector(face)).not.toBeNull();
+      expect(names()).toEqual(sorted);
+    }
+    // The columns' head goes: its focus moves to the page's heading instead of being lost.
+    view.getByRole('button', { name: 'Sort by Name' }).focus();
+    setWidth(700);
+    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
   it('on the phone: the avatar as check box, role and status on one line, "Invite" in the bar', async () => {

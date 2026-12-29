@@ -6,8 +6,8 @@
   Enter or a click picks, Escape closes back to the button, Tab closes, and so
   does a click or the focus beside it – on another menu too, so only one is
   open. A dialog laid over the page leaves it open.
-  The value keeps to one line; on a phone with little room (`ui.isTight`) a long
-  one takes a second.
+  The value keeps to one line; on the phone a long one takes a second where
+  the button has no room for it.
   Disabled (`disabled`) the button is flat, an outline without the selector
   icon, and `aria-disabled`: its value stays legible, since it still says what
   applies (the time zone while it is automatic); it keeps the focus but opens
@@ -202,14 +202,11 @@
   }
 
   .btn.mob {
-    background: var(--surface2);
-    box-shadow: none;
-  }
-
-  .btn.tight {
     height: auto;
     min-height: 44px;
     padding-block: 5px;
+    background: var(--surface2);
+    box-shadow: none;
   }
 
   .btn.open {
@@ -245,9 +242,12 @@
     text-overflow: ellipsis;
   }
 
-  .tight .val {
+  .mob .val {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  .tight .val {
     line-height: 1.3;
   }
 

@@ -347,9 +347,7 @@
     font-weight: 600;
     line-height: 1.3;
     color: var(--mfg);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    text-wrap: balance;
   }
 
   .hint.warn {

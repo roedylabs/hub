@@ -3,8 +3,8 @@
   pill with the magnifier, "Search everywhere …" or, with a scope, its name
   ("Search Mail …"), "Clear" while there is text and the scope button
   ("Search in: …", a dot unless that is everywhere) at its end. Focus opens the
-  popover under it (`SearchBody`), as wide as the field, with a large font at
-  least 320 px; the field is a combobox over its listbox.
+  popover under it (`SearchBody`), as wide as the field, but at least 320 px;
+  the field is a combobox over its listbox.
   Tab goes on from the field to its buttons and the scopes; the popover closes
   once the focus leaves the search, with Escape (the focus back in the field)
   or a press outside. "/" anywhere focuses the field (the layout).
@@ -150,7 +150,7 @@
   </button>
 
   {#if s.open}
-    <div class="pop no-scrollbar" class:large={prefs.values.font_size === 'large'}>
+    <div class="pop no-scrollbar">
       <SearchBody
         {v}
         {listId}
@@ -293,10 +293,12 @@
     box-shadow: 0 0 0 2.5px var(--surface);
   }
 
+  /* Under a narrow field it reaches beyond both its ends, for its texts to have room */
   .pop {
     position: absolute;
     left: 0;
     right: 0;
+    margin-inline: min(0px, (100% - 320px) / 2);
     top: calc(100% + 10px);
     z-index: 60;
     max-height: min(640px, calc(var(--window-h) - 120px));
@@ -309,10 +311,5 @@
     padding: 10px;
     transform-origin: top center;
     animation: snPop 260ms cubic-bezier(0.2, 1.2, 0.3, 1);
-  }
-
-  /* A large font leaves the field little room: under a narrow one the popover reaches beyond both its ends */
-  .pop.large {
-    margin-inline: min(0px, (100% - 320px) / 2);
   }
 </style>

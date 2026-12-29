@@ -322,12 +322,14 @@
     font-size: 15px;
   }
 
+  /* The shell's name goes under "Terminal" where the narrowest phone has no room beside it */
   .term-title {
     flex: 1;
     min-width: 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
+    gap: 0 8px;
     white-space: nowrap;
     overflow: hidden;
   }

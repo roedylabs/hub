@@ -355,11 +355,12 @@
 
   .btns {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
   }
 
   .mob .btns {
-    flex-direction: column;
+    flex-flow: column;
   }
 
   .cwrap {

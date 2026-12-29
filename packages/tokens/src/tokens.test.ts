@@ -24,6 +24,7 @@ import {
   ringWidths,
   SHEET_VARS,
   SIZES,
+  SMALL_DESKTOP,
   SMALL_PHONE,
   ZOOM,
   type Accent,
@@ -413,7 +414,10 @@ describe('constants', () => {
   it('order the window’s widths: a small phone is a phone, the two columns start above the narrow desktop', () => {
     expect(MIN_PHONE).toBeLessThan(SMALL_PHONE);
     expect(SMALL_PHONE).toBeLessThan(MOBILE_BP);
-    expect(MOBILE_BP).toBeLessThan(NARROW);
+    expect(MOBILE_BP).toBeLessThan(SMALL_DESKTOP);
+    // A tablet in portrait is no smallest desktop: its lists keep their columns.
+    expect(SMALL_DESKTOP).toBeLessThan(768);
+    expect(SMALL_DESKTOP).toBeLessThan(NARROW);
     expect(NARROW).toBeLessThan(COLS2);
   });
 

@@ -32,9 +32,13 @@ describe('tab bar', () => {
     expect(await violations(view)).toEqual([]);
   });
 
-  it('gives a long label the room it needs where a large font leaves less than drawn', async () => {
-    vi.stubGlobal('innerWidth', 390);
+  it('gives a long label the room it needs where there is less than drawn', async () => {
+    vi.stubGlobal('innerWidth', 320);
     const bar = render(TabBar, { label: 'Navigation', tabs: tabs() }).getByRole('navigation');
+    expect(bar).toHaveClass('tight');
+    vi.stubGlobal('innerWidth', 390);
+    window.dispatchEvent(new Event('resize'));
+    await tick();
     expect(bar).not.toHaveClass('tight');
     connectSettings({ fontSize: () => 'large' });
     await tick();

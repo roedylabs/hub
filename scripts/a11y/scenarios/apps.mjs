@@ -183,7 +183,7 @@ export default ({ mock, button }) => {
     {
       id: 'apps list, long address',
       ...at({ 'GET admin/apps': { body: { apps: [longest] } } }),
-      views: ['desktop', 'narrow', 'small'],
+      views: ['desktop', 'narrow', 'slim', 'small'],
       prepare: fits(`/${LONG} · `),
     },
     { id: 'apps add', ...at(), prepare: (page) => fillAdd(page, 'wiki', 'http://wiki.internal:3000') },
@@ -248,7 +248,7 @@ export default ({ mock, button }) => {
         [`GET admin/apps/${LONG}`]: { body: { app: longest } },
         [`GET admin/apps/${LONG}/users`]: { body: users },
       }),
-      views: ['desktop', 'narrow', 'small'],
+      views: ['desktop', 'narrow', 'slim', 'small'],
       prepare: fits(`/${LONG}/calendar`),
     },
     { id: 'app offline', ...atApp('notes'), prepare: shows(/Events can’t be delivered/) },

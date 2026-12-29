@@ -351,7 +351,7 @@
     padding: 12px;
   }
 
-  /* With little room by a large font the date takes more of the row than the number: as much as it is wide */
+  /* With little room the date takes more of the row than the number: as much as it is wide */
   .preview.tight {
     grid-template-columns: repeat(3, minmax(min-content, 1fr));
   }

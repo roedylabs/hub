@@ -181,8 +181,10 @@
     padding: 0;
   }
 
+  /* An equal share, but never less than its words need */
   .grow {
     flex: 1 1 0;
+    min-width: min-content;
   }
 
   .main {
