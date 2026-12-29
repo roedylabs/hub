@@ -50,13 +50,14 @@ export function pageAccount(): string | undefined {
 
 /**
  * The account a request of the page is for: at once, or as soon as it is known whose the page is (`asked`). `signal`,
- * the request's own, ends the wait.
+ * the request's own, ends the wait. It stays this page's, also if that has disconnected by then.
  */
 export function accountFor(signal?: AbortSignal | null): string | undefined | Promise<string | undefined> {
-  const asked = signal?.aborted ? undefined : page?.asked?.();
-  if (!asked) return pageAccount();
+  const sender = page;
+  const asked = signal?.aborted ? undefined : sender?.asked?.();
+  if (!asked) return sender?.id();
   const ended = new Promise<void>((end) => signal?.addEventListener('abort', () => end(), { once: true }));
-  return Promise.race([asked, ended]).then(pageAccount);
+  return Promise.race([asked, ended]).then(() => sender?.id());
 }
 
 /** The headers `fetch` would send: those in `init` replace those of a `Request`. */

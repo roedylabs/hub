@@ -197,10 +197,10 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
       if (error instanceof ApiError && error.status < 500) account = undefined;
       return;
     }
-    if (!live) return;
+    // Also after the disconnect: a request may still wait for it.
     if (account === '') account = userOf(body)?.id;
     // A change after the request started is newer than this answer.
-    if (before === changes && isRecord(body) && isRecord(body.prefs)) take(knownPrefs(body.prefs));
+    if (live && before === changes && isRecord(body) && isRecord(body.prefs)) take(knownPrefs(body.prefs));
   };
   /** The question whose the page is, while it is on its way. */
   let question: Promise<void> | undefined;

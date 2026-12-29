@@ -308,6 +308,27 @@ describe('connectHub: the account of the page', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
   });
 
+  it.each([
+    ['the hub says whose', 200, ANNA.id],
+    ['the hub does not say', 500, ''],
+  ])('stays that of a request which waits when the page disconnects, when %s', async (_, status, named) => {
+    const answered = Promise.withResolvers<Response>();
+    const sent: (string | null)[] = [];
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      if (path === SESSION) return answered.promise;
+      sent.push(new Headers(init?.headers).get(ACCOUNT_HEADER));
+      return Promise.resolve(new Response('{}'));
+    });
+    const prefs = { ...hubPrefs() };
+    const close = connectHub({ root: null });
+    const waiting = appFetch('/mail/api/v1/a', { method: 'POST' });
+    close();
+    answered.resolve(new Response(JSON.stringify({ user: ANNA, prefs: { density: 'compact' } }), { status }));
+    await waiting;
+    expect(sent).toEqual([named]);
+    expect(hubPrefs()).toEqual(prefs);
+  });
+
   it('is not waited for any longer than the hub may take to say it', async () => {
     const deadline = new AbortController();
     vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
