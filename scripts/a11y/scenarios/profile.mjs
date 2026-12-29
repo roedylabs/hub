@@ -328,18 +328,15 @@ export default ({ mock, button, pending, SESSION, USER, NO_MAIL }) => {
     }),
     copy('loading', pending, en.loading_data),
     copy('load error', FAILED, en.prof_export_load_failed),
-    // By keyboard, and a key before the focus, too: without one the browser shows no ring. It is the browser's own, which
-    // counts as 1 px: `focus` would ask for one of the app's.
+    // By keyboard, and a key before the focus, too: without one the browser shows no ring.
     copy('load error, trying again', [FAILED, pending], en.prof_export_load_failed, {
       act: async (page, card) => {
         await page.keyboard.press('Tab');
         await card.getByRole('button', { name: en.prof_retry }).focus();
         await page.keyboard.press('Enter');
-        const busy = card.getByRole('button', { name: en.prof_retrying });
-        await busy.waitFor();
-        const ring = (el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none';
-        if (!(await busy.evaluate(ring))) throw new Error('profile.mjs: no focus on the button that tries again');
+        await card.getByRole('button', { name: en.prof_retrying }).waitFor();
       },
+      focus: en.prof_retrying,
     }),
   ];
 };

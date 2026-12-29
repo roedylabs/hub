@@ -228,7 +228,7 @@
   }
 
   input:focus {
-    border-color: var(--acc);
+    border-color: var(--deep);
     box-shadow:
       0 0 0 5px var(--accsoft),
       var(--sh1);
@@ -272,12 +272,6 @@
   .scope.on {
     background: var(--accsoft);
     color: var(--deep);
-  }
-
-  .clear:focus-visible,
-  .scope:focus-visible {
-    outline: 2px solid var(--acc);
-    outline-offset: 2px;
   }
 
   @media (hover: hover) {

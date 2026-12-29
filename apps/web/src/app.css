@@ -53,11 +53,6 @@ button {
   cursor: pointer;
 }
 
-/* Dialogs take the focus themselves (focus trap), without a ring around the whole dialog. */
-[aria-modal='true']:focus {
-  outline: none;
-}
-
 input,
 textarea {
   font: inherit;

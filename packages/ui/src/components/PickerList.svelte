@@ -127,6 +127,11 @@
     background: var(--accsoft);
   }
 
+  /* Its ring over the next one */
+  .opt:focus-visible {
+    z-index: 1;
+  }
+
   .opt:active {
     background: var(--hov);
   }

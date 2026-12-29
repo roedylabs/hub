@@ -1049,9 +1049,11 @@ list design, say) stay in the app. Colour is not among them: every app has
 one of its own, the same for everyone, and sets it itself – `--acc` and, for
 what stands on it, `--accink`. Both belong on `:root`, where the design tokens
 mix the accent's other tones: with a colour set on `body`, say, these would
-stay in the default one. The hub's frame follows the app's colour
-([§ 5.5](#55-the-hubs-frame)). The hub neither knows nor needs it: a new app
-in a new colour changes nothing here. `prefs` of `GET /api/v1/session`:
+stay in the default one. One of them, `--ring`, is the colour of the focus
+ring, which `@roedy/ui/base.css` draws the same in every app. The hub's frame
+follows the app's colour ([§ 5.5](#55-the-hubs-frame)), its focus ring too. The
+hub neither knows nor needs it: a new app in a new colour changes nothing here.
+`prefs` of `GET /api/v1/session`:
 
 | Field | Values | Meaning |
 |---|---|---|

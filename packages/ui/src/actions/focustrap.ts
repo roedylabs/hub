@@ -195,6 +195,9 @@ function onTab(event: KeyboardEvent, current: Trap): void {
     next = others[0] ?? first ?? node;
   if (!next) return;
   event.preventDefault();
+  // The only stop there is keeps the focus. Put there by a script, it would stay without its ring in Firefox, which
+  // looks at the keyboard only when the focus moves.
+  if (next === active && !next.matches(':focus-visible')) next.blur();
   next.focus();
   if (node.contains(next)) return;
   // The toast goes once "Undo" is pressed or its time is up: the observer then brings the focus back.

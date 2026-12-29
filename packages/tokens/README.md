@@ -64,6 +64,27 @@ instead, `--window-h` and `--window-w`, and divide `env(safe-area-inset-…)` by
 the window at every size, container queries by the room there is. A script that
 measures converts with `zoomOf()` and `rectOf()` from `@roedy/ui/zoom`.
 
+## Focus ring
+
+What the keyboard has reached has a ring, the same in every app.
+`@roedy/ui/base.css` draws it; a page without it writes the rule itself:
+
+```css
+:focus-visible {
+  outline: var(--ring-w) solid var(--ring);
+  outline-offset: 2px;
+}
+```
+
+`--ring` is a tone of the app's colour that stands out from every surface:
+`--deep` in light, where the colour itself hardly shows, and `--acc` in dark.
+What lies on `--ink` sets `--ring: var(--toastacc)` for all it holds.
+
+`--ring-w` is the ring's width, `--ring-w-l` that of the wider one around a
+whole tile or row: 2 and 3 px, at the small font size 3 and 4 px. These are
+whole pixels because WebKit drops the fraction of a width before it zooms it:
+2.2 px at 0.92 would leave one pixel of the screen.
+
 ## Colours
 
 `PALETTE` names the colours a person picks from for their initials, the same in
@@ -88,8 +109,9 @@ Until one is picked it is `AVATAR_DEFAULT` (apricot), in every app alike.
 Every app has one colour, the same for everyone, and sets it itself; this
 package holds none, not even the hub's. It is two values: the fill, `--acc`,
 and what stands on it, `--accink`. The style sheet derives the rest per mode:
-`--accsoft` (the tinted surface), `--deep` (accent text on a surface) and
-`--toastacc` (on the `--ink` pill). Until an app sets one, `--acc` is Apricot.
+`--accsoft` (the tinted surface), `--deep` (accent text on a surface),
+`--toastacc` (on the `--ink` pill) and `--ring` (the focus ring). Until an app
+sets one, `--acc` is Apricot.
 
 An app sets it on `:root`, where the style sheet derives the rest. The rule wins
 before and after `tokens.css`, but not from a cascade layer (`@layer`):
@@ -114,8 +136,8 @@ A very light colour may need other shares: `--deep-light` (52 %),
 `--deep-dark` (80 %), `--toastacc-dark` (45 %), `--accsoft-light` (26 %),
 `--accsoft-dark` (22 %), or `shares` in the script
 (`{ light: { '--deep': 48 } }`). `accentProblems()` of
-`@roedy/ui/testing` names the texts that miss 4.5:1. Text on `--accsoft` is
-`--deep` or `--fg`.
+`@roedy/ui/testing` names the texts that miss 4.5:1 and where the focus ring
+misses 3:1. Text on `--accsoft` is `--deep` or `--fg`.
 
 ## The design canvas' snapshot
 
@@ -159,6 +181,8 @@ What stays different, and why:
 - **Colours derived from the accent stay formulas:** `--accsoft`, `--deep`,
   `--toastacc` and `--errsoft` are `color-mix()` over the accent in use. The
   snapshot gives the colours they yield for Apricot.
+- **The focus ring's `--ring`, `--ring-w` and `--ring-w-l`** are tokens here
+  alone.
 - **One accent, set by the app:** `tokens.css` sets `--acc` to Apricot until an
   app sets its own.
 - **`--shim` and `--spin`** (the skeleton's and the spinner's animation,

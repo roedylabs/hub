@@ -278,12 +278,6 @@
     border-color: var(--deep);
   }
 
-  .pick:focus-visible,
-  .opt:focus-visible {
-    outline: 2px solid var(--acc);
-    outline-offset: 2px;
-  }
-
   /* One app: a fixed value on the sunken fill */
   .one {
     background: var(--sunken);
@@ -400,6 +394,10 @@
     text-align: left;
     background: transparent;
     transition: background-color 160ms;
+  }
+
+  .opt:focus-visible {
+    outline-offset: calc(-1 * var(--ring-w));
   }
 
   .opt.on {

@@ -955,11 +955,8 @@
   }
 
   .go:focus-visible {
-    outline: none;
-  }
-
-  .row:has(> .go:focus-visible) {
-    box-shadow: 0 0 0 3px var(--acc);
+    outline-width: var(--ring-w-l);
+    outline-offset: 0;
   }
 
   .ck {
@@ -981,6 +978,10 @@
   .chk[aria-disabled='true'] {
     opacity: 0.4;
     cursor: default;
+  }
+
+  .chk[aria-disabled='true']:focus-visible {
+    opacity: 0.55;
   }
 
   .chk:not([aria-disabled='true']):active .box {
@@ -1808,6 +1809,7 @@
   .ropt.on,
   .ropt:focus-visible {
     background: var(--hov);
+    outline-offset: calc(-1 * var(--ring-w));
   }
 
   .otile {

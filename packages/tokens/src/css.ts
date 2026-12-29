@@ -18,6 +18,7 @@ import {
   WINDOW,
   ZOOM,
   derivedAccentVars,
+  ringWidths,
   type CssVars,
   type ModeName,
 } from './tokens.ts';
@@ -81,6 +82,7 @@ export function renderTokensCss(): string {
         '--font-mono': FONT_MONO,
         '--rowh': `${DENSITY[DEFAULT_DENSITY]}px`,
         '--zoom': `${ZOOM[DEFAULT_FONT_SIZE]}`,
+        ...ringWidths(ZOOM[DEFAULT_FONT_SIZE]),
         ...WINDOW,
         ...SIZES,
         ...RADII,
@@ -105,7 +107,9 @@ export function renderTokensCss(): string {
       .map(([name, px]) => rule(`:root[data-density='${name}']`, declarations({ '--rowh': `${px}px` }))),
     ...Object.entries(ZOOM)
       .filter(([name]) => name !== DEFAULT_FONT_SIZE)
-      .map(([name, zoom]) => rule(`:root[data-font-size='${name}']`, declarations({ '--zoom': `${zoom}` }))),
+      .map(([name, zoom]) =>
+        rule(`:root[data-font-size='${name}']`, declarations({ '--zoom': `${zoom}`, ...ringWidths(zoom) })),
+      ),
     rule('body', '  zoom: var(--zoom);'),
     rule(`:root[data-animations='off']`, declarations(MOTION.off)),
     // Without animations this applies to all keyframes and transitions, not only those controlled via --dur/--shim/--spin.

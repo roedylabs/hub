@@ -4,6 +4,9 @@
  * dependencies at runtime.
  */
 
+import { ringWidths } from '@roedy/tokens';
+import { zoomOf } from '@roedy/ui/zoom';
+
 /** Who is signed in, their settings and the hub's links (contract § 6). */
 export const SESSION_URL = '/api/v1/session';
 
@@ -15,9 +18,14 @@ const sheets = new Map<string, CSSStyleSheet>();
 
 /**
  * Gives a shadow root its rules: as a constructed style sheet, which a strict CSP (no `style-src` at all) does not
- * block; as a `<style>` only where the browser cannot adopt one.
+ * block; as a `<style>` only where the browser cannot adopt one. The focus ring's width goes by how much the page is
+ * zoomed when something gets the focus (`ringWidths()`): an app without the tokens zooms its page itself.
  */
 export function adoptStyles(root: ShadowRoot, css: string): void {
+  root.addEventListener('focusin', () => {
+    const { '--ring-w': width } = ringWidths(zoomOf(root.host));
+    root.querySelector<HTMLElement>('.root')?.style.setProperty('--_ring-w', width);
+  });
   if ('adoptedStyleSheets' in root && typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype) {
     let sheet = sheets.get(css);
     if (!sheet) {

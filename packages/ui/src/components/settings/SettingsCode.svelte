@@ -269,11 +269,9 @@
     background: var(--surface2);
   }
 
-  .app.sel.open,
-  .app.sel:focus-visible {
+  .app.sel.open {
     border-color: var(--deep);
     box-shadow: 0 0 0 4px var(--accsoft);
-    outline: none;
   }
 
   /* Its own height in the field's column: `flex: 1` (for a menu's row) would shrink it to its content where nothing
@@ -389,6 +387,7 @@
   .opt:hover,
   .opt:focus-visible {
     background: var(--hov);
+    outline-offset: calc(-1 * var(--ring-w));
   }
 
   .oname {

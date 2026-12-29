@@ -3,7 +3,7 @@
  * and dark and under the pointer. An app keeps its colour in its own code (`Accent` of `@roedy/tokens`) and checks it
  * in its tests: `expect(accentProblems(COLOR)).toEqual([])`.
  */
-import { accentText, ACCSOFT_SHARE, MODES, type Accent } from '@roedy/tokens';
+import { accentText, ACCSOFT_SHARE, MODES, RING, type Accent } from '@roedy/tokens';
 import { MIN_CONTRAST, TOAST_HOVER } from '../color.ts';
 import { contrast, hex, mixOklab, over, type Rgb } from './contrast.ts';
 
@@ -96,6 +96,12 @@ export function accentPairs(accent: Accent): AccentPair[] {
     const star = hex(MODES[mode]['--star']);
     add(mode, '--star', star, '--accsoft', soft, false, MIN_MARK);
     add(mode, '--star', star, '--accsoft', hovered(soft, mode), true, MIN_MARK);
+    // The focus ring, around what stands on a surface, on the accent-tinted one and on a bar in --ink.
+    const ring = RING[mode] === '--deep' ? deep : acc;
+    for (const on of ['--cnv', '--surface', '--surface2', '--sunken', '--pop'] as const)
+      add(mode, '--ring', ring, on, token(on), false, MIN_MARK);
+    add(mode, '--ring', ring, '--accsoft', soft, false, MIN_MARK);
+    add(mode, '--ring', undo, '--ink', ink, false, MIN_MARK);
   }
   return pairs;
 }

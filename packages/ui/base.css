@@ -1,10 +1,61 @@
 /*
- * Utility classes that the components of @roedy/ui use: an app loads this
- * sheet once, after @roedy/tokens/tokens.css.
+ * The focus ring, the same in every app, and the utility classes that the
+ * components of @roedy/ui use: an app loads this sheet once, after
+ * @roedy/tokens/tokens.css.
  *
  * Moved here from the hub's web app (apps/web/src/app.css), taken over from
  * Roedy Mail.
  */
+
+/*
+ * What the keyboard has reached. Where a panel would cut the ring off, an entry of a menu or a list, it goes inside:
+ * `outline-offset: calc(-1 * var(--ring-w))`. In a row of flex items the next one is painted over it where they stand
+ * closer than 5 px: `z-index: 1` on the one with the focus, as the options of a radio group have it below. A bar in
+ * --ink sets --ring to --toastacc for what stands on it, and a text field shows its focus with its border instead.
+ */
+:focus-visible {
+  outline: var(--ring-w) solid var(--ring);
+  outline-offset: 2px;
+  /* What the browser scrolls into view for the focus comes with its ring. */
+  scroll-margin: 8px;
+}
+
+/*
+ * The options of a radio group stand close together, and the chosen one has a frame of its own around it: the one with
+ * the focus lies above them.
+ */
+[role='radio']:focus-visible {
+  z-index: 1;
+}
+
+/*
+ * What scrolls is a stop of the keyboard as well, for the arrow keys to move it: in Firefox always, elsewhere where
+ * nothing in it takes the focus. It fills its place up to the edge, so its ring goes inside. With a `tabindex` of its
+ * own it has the ring outside, as a control does, unless its component puts it inside.
+ */
+:focus-visible:not(a, button, input, select, textarea, summary, [tabindex]) {
+  outline-offset: calc(-1 * var(--ring-w));
+}
+
+/*
+ * What is off or busy fades, and its ring with it. In the text's colour the ring stands out all the same, by 3:1 at
+ * half the strength, below which nothing fades that has the focus. On --ink that colour would not show: a bar there
+ * sets --inkfg.
+ */
+:is([aria-disabled='true'], [aria-busy='true']):focus-visible {
+  outline-color: var(--fg);
+}
+
+/*
+ * No ring where only a script puts the focus, for a screen reader to read on from there and for the next Tab: a heading,
+ * a page's <main>, a text, also one that is a status. The same for a dialog, which takes it itself (focus trap). Any
+ * other role may stand for a control and keeps the ring.
+ */
+[tabindex='-1']:not(a, button, input, select, textarea, [role]):focus,
+[tabindex='-1'][role='status']:focus,
+[aria-modal='true']:focus {
+  outline: none;
+}
 
 /* Screen readers only: headings and names without visible text. */
 .sr-only {

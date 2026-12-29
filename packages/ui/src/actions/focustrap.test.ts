@@ -227,6 +227,28 @@ describe('use:focustrap', () => {
       expect(document.activeElement).toBe($('dialog'));
     });
 
+    it('focuses the only element anew while it has no ring: in Firefox, after a script has put the focus there', async () => {
+      page();
+      $('middle').remove();
+      $('last').remove();
+      trap($('dialog'));
+      const only = $('first');
+      only.focus();
+      const focused = vi.fn();
+      only.addEventListener('focus', focused);
+      let ring = false;
+      vi.spyOn(only, 'matches').mockImplementation((selector) => selector === ':focus-visible' && ring);
+
+      expect(await fireEvent.keyDown(only, { key: 'Tab' })).toBe(false);
+      expect(focused).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(only);
+
+      ring = true;
+      expect(await fireEvent.keyDown(only, { key: 'Tab', shiftKey: true })).toBe(false);
+      expect(focused).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(only);
+    });
+
     it('skips Tab with Ctrl, Alt or Meta and already handled events', async () => {
       page();
       trap($('dialog'));

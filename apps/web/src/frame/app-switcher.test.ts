@@ -16,6 +16,8 @@ import {
   typeahead,
   vertical,
 } from './app-switcher.ts';
+import { ACCOUNT_CSS } from './account-styles.ts';
+import { BELL_CSS } from './bell-styles.ts';
 import { RoedyAppSwitcher as FromFrame } from './frame.ts';
 import { replaced } from './base.ts';
 import { localeOf } from './messages.ts';
@@ -286,6 +288,24 @@ describe('frame', () => {
     // The rules use only the private names, never a page's token directly.
     const rules = CSS.replace(/--_[a-z0-9-]+:var\(--[a-z0-9-]+,/g, '');
     expect(rules).not.toMatch(/var\(--(?!_)/);
+  });
+
+  it('rings what the keyboard has reached in the tone of the accent that stands out, and no panel as a whole', () => {
+    // The page's own `--ring` is not asked: a variable of that name may hold anything there.
+    const [light, dark] = [/\n\.root\{([^}]*)\}/, /\n\.root\.dark\{([^}]*)\}/].map((rule) => rule.exec(CSS)![1]!);
+    expect(light).toContain('--_ring:var(--_deep);');
+    expect(dark).toContain('--_ring:var(--_acc);');
+    for (const css of [CSS, ACCOUNT_CSS, BELL_CSS]) {
+      expect(css.match(/outline:[^;}]+/g)).toEqual([
+        'outline:none',
+        'outline:var(--_ring-w) solid var(--_ring)',
+        'outline:none',
+      ]);
+      expect(css).toContain('\n:focus-visible{outline:var(--_ring-w) solid var(--_ring);outline-offset:2px}');
+      expect(css).toContain('\n.pop:focus{outline:none}');
+      // The list scrolls up to the panel's edge: a stop of the keyboard in Firefox.
+      expect(css).toContain('\n.body:focus-visible{outline-offset:calc(-1*var(--_ring-w))}');
+    }
   });
 
   it('draws the entries’ logos on their plates, tilts only the hub’s open entry', () => {

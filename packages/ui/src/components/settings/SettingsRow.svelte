@@ -327,12 +327,14 @@
     border-radius: inherit;
   }
 
+  /* The ring goes around the row, which the link covers; its hairline gives way. */
   .hit:focus-visible {
-    outline: none;
+    outline-width: var(--ring-w-l);
+    outline-offset: 0;
   }
 
-  .row.nav:has(.hit:focus-visible) {
-    box-shadow: 0 0 0 3px var(--acc);
+  .row.nav:not(.card):has(.hit:focus-visible) {
+    box-shadow: none;
   }
 
   .locked .hit {
@@ -630,16 +632,6 @@
   .row.card.on {
     background: var(--accsoft);
     box-shadow: inset 0 0 0 2px var(--acc);
-  }
-
-  .row.card:has(.hit:focus-visible) {
-    box-shadow: 0 0 0 3px var(--acc);
-  }
-
-  .row.card.on:has(.hit:focus-visible) {
-    box-shadow:
-      inset 0 0 0 2px var(--acc),
-      0 0 0 3px var(--acc);
   }
 
   @media (hover: hover) {
