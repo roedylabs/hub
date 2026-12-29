@@ -49,8 +49,30 @@ settings mean for its own features: it skips `ask()` while `ui.confirmDelete` is
 off, ignores its shortcuts while `ui.shortcuts` is off and shows its developer
 page only with `ui.developer`.
 
+It also makes the account of that session the page's
+(`docs/app-contract.md` › The account of a page). `appFetch` and `api` name it
+from then on in every request to the page's own origin, the app's API as well as
+the hub's, and the hub refuses them once someone else has signed in in another
+tab: nothing happens, and the sender gets the 409 `account_mismatch`. The
+package then asks who is signed in and loads the page anew. An app that may have
+something unsaved asks first:
+
+```ts
+connectHub({
+  // `now` is who is signed in instead, `null` for nobody.
+  accountChanged: async (now) => {
+    if (!hasDraft() || (await mayDiscardDraft(now))) location.reload();
+  },
+});
+```
+
+A request sent without `appFetch` names the account itself, with
+`ACCOUNT_HEADER` and `pageAccount()`; `EventSource` and `WebSocket` cannot (the
+contract says what to do instead).
+
 The hub's own web app connects its state instead:
-`connectSettings({ lang: () => prefs.lang, mode: () => prefs.values.mode, … })`.
+`connectSettings({ lang: () => prefs.lang, mode: () => prefs.values.mode, … })`
+and `connectAccount({ id, refused })`.
 
 ```svelte
 <script lang="ts">
@@ -69,8 +91,8 @@ fonts and motion, in light and dark.
 |---|---|
 | Components | `AccountMenu`, `AppIcon` (`logo`: an app's own, its plate's two colours and the shapes of its mark on a 48 × 48 grid; `src`: a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog`, `LoadCard`, `PickerList`, `SettingsNav`, `Sheet` (a × in its content lets it glide down with `sheetClose()`), `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo", which Tab reaches from an open dialog too, and swiping, above every dialog; its place above a page's bar – `bottomBar` –, a sheet's action – `sheetButtons` – or, on the desktop, a dialog's buttons that it would touch – `dialogButtons` – comes from `toastLift.bottom`), `Tooltip` |
 | Actions | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `closeOnOutside` (closes an open popup with a click outside it or once the focus moves on, but not under a dialog with `aria-modal` laid over the page), `dialogDrag` and the swipe gestures (`swipe.ts`: `dragSheet`, `closeSheet`, `stopClosing`, `swipeToast`; plain DOM without Svelte also as `@roedy/ui/swipe`) |
-| Shell state | `ui` (layout by the window's width, `width` and `height` in the pixels of the zoomed page, `isTight` where a large font leaves less room than the layout is drawn for, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more; `pollVisible`), `devLog` (developer log) |
-| Shared settings | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`) |
+| Shell state | `ui` (layout by the window's width, `width` and `height` in the pixels of the zoomed page, `isTight` where a large font leaves less room than the layout is drawn for, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more and names the page's account; `pollVisible`), `devLog` (developer log) |
+| Shared settings and account | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`), `account` (whose the page is: `pageAccount`, `ACCOUNT_HEADER`, `connectAccount`) |
 | Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
 | Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()` |
 | Testing (`@roedy/ui/testing`, needs `axe-core`) | `pointer`/`swipe` gestures and a zoomed page (`zoomPage()`) in jsdom, WCAG contrast, whether an app's colour carries its texts (`accentProblems()`), axe-core (`violations()`) |

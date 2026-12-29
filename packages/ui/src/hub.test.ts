@@ -1,9 +1,11 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ACCOUNT_HEADER } from './account.ts';
 import { firstDayOfWeek, formatDate, formatNumber, formatTime } from './date.ts';
-import { connectHub, hubLang, hubPrefs } from './hub.svelte.ts';
+import { connectHub, hubLang, hubPrefs, type SignedInUser } from './hub.svelte.ts';
 import { DEFAULT_PREFS, PREFS_KEY } from './prefs.ts';
 import { settings } from './settings.svelte.ts';
+import { appFetch, network } from './state/network.svelte.ts';
 import { ui } from './state/ui.svelte.ts';
 
 let disconnect: (() => void) | undefined;
@@ -14,6 +16,7 @@ afterEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  network.forget();
 });
 
 function stubSession(prefs: unknown, status = 200): ReturnType<typeof vi.fn> {
@@ -179,5 +182,168 @@ describe('connectHub', () => {
   it('resolves `system` to the browser language', () => {
     expect(hubLang({ language: 'system' }, 'de')).toBe('de');
     expect(hubLang({ language: 'en' }, 'de')).toBe('en');
+  });
+});
+
+describe('connectHub: the account of the page', () => {
+  const ANNA = { id: '01JANNA', name: 'Anna Example', email: 'anna@example.com' };
+  const MAX = { id: '01JMAX', name: 'Max Example', email: 'max@example.com' };
+  const SESSION = '/api/v1/session';
+
+  /**
+   * The hub with one browser session, `signedIn`'s: it refuses what another account is named for, as the gateway does
+   * for the app's own API. `null`: signed out. `down`: no answers.
+   */
+  function hub(signedIn: SignedInUser | null = ANNA) {
+    const state = { signedIn, down: false, sent: [] as string[] };
+    const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((path: string, init?: RequestInit) => {
+        const account = new Headers(init?.headers).get(ACCOUNT_HEADER);
+        state.sent.push(`${path} ${account}`);
+        if (state.down) return Promise.reject(new TypeError('Failed to fetch'));
+        if (path === SESSION) {
+          const user = state.signedIn;
+          return Promise.resolve(user ? answer(200, { user, prefs: {} }) : answer(401, { error: 'unauthorized' }));
+        }
+        if (account !== null && state.signedIn && account !== state.signedIn.id) {
+          return Promise.resolve(answer(409, { error: 'account_mismatch' }));
+        }
+        return Promise.resolve(answer(state.signedIn ? 200 : 401, {}));
+      }),
+    );
+    return state;
+  }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** Questions for the session among what was sent. */
+  const asked = (state: { sent: string[] }) => state.sent.filter((sent) => sent.startsWith(SESSION)).length;
+
+  function stubReload() {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, href: window.location.href, reload });
+    return reload;
+  }
+
+  it('is the session’s: the app’s own API names it from then on, until the disconnect', async () => {
+    const state = hub();
+    disconnect = connectHub({ root: null });
+    await appFetch('/mail/api/v1/a');
+    await settled();
+    await appFetch('/mail/api/v1/b');
+    disconnect();
+    disconnect = undefined;
+    await appFetch('/mail/api/v1/c');
+    expect(state.sent).toEqual([
+      `${SESSION} null`,
+      '/mail/api/v1/a null',
+      `/mail/api/v1/b ${ANNA.id}`,
+      '/mail/api/v1/c null',
+    ]);
+  });
+
+  it('is known at once from a session the app has loaded itself, and not without one', async () => {
+    const state = hub();
+    disconnect = connectHub({ root: null, session: { user: ANNA, prefs: {} } });
+    await appFetch('/mail/api/v1/a');
+    disconnect();
+    disconnect = connectHub({ root: null, session: false });
+    await appFetch('/mail/api/v1/b');
+    await settled();
+    expect(state.sent).toEqual([`/mail/api/v1/a ${ANNA.id}`, '/mail/api/v1/b null']);
+  });
+
+  it('tells the app who is signed in instead, once for all requests refused, and again only when it is done', async () => {
+    const state = hub();
+    const reload = stubReload();
+    let done: () => void = () => {};
+    const accountChanged = vi.fn(() => new Promise<void>((resolve) => (done = resolve)));
+    disconnect = connectHub({ root: null, accountChanged });
+    await settled();
+    state.signedIn = MAX;
+    const answers = await Promise.all(['a', 'b', 'c'].map((path) => appFetch(`/mail/api/v1/${path}`)));
+    await settled();
+    expect(answers.map((res) => res.status)).toEqual([409, 409, 409]);
+    expect(accountChanged.mock.calls).toEqual([[MAX]]);
+    expect(asked(state)).toBe(2);
+
+    // The app asks about a draft meanwhile: the hub goes on refusing, the app is not told again.
+    expect((await appFetch('/mail/api/v1/d')).status).toBe(409);
+    await settled();
+    expect(accountChanged).toHaveBeenCalledOnce();
+    // It stays where it is: the next request says so again.
+    done();
+    await settled();
+    await appFetch('/mail/api/v1/e');
+    await settled();
+    expect(accountChanged).toHaveBeenCalledTimes(2);
+    expect(state.sent.filter((sent) => sent.startsWith('/mail')).every((sent) => sent.endsWith(ANNA.id))).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('loads the page anew when the app does not say what to do', async () => {
+    const state = hub();
+    const reload = stubReload();
+    disconnect = connectHub({ root: null });
+    await settled();
+    state.signedIn = MAX;
+    await appFetch('/mail/api/v1/a', { method: 'POST' });
+    await settled();
+    expect(reload).toHaveBeenCalledOnce();
+    // Nothing was sent again.
+    expect(state.sent.filter((sent) => sent.startsWith('/mail'))).toHaveLength(1);
+  });
+
+  it('says when nobody is signed in any more, and nothing once the same account is back', async () => {
+    const state = hub();
+    const accountChanged = vi.fn();
+    disconnect = connectHub({ root: null, accountChanged });
+    await settled();
+    /** A request refused for Max, while the question after it finds `now`. */
+    const refusedThen = async (now: SignedInUser | null) => {
+      state.signedIn = MAX;
+      const run = appFetch('/mail/api/v1/a');
+      state.signedIn = now;
+      await run;
+      await settled();
+    };
+    await refusedThen(ANNA);
+    expect(accountChanged).not.toHaveBeenCalled();
+    await refusedThen(null);
+    expect(accountChanged.mock.calls).toEqual([[null]]);
+  });
+
+  it('asks again with the next refusal when the hub did not say who is signed in', async () => {
+    const state = hub();
+    const accountChanged = vi.fn();
+    disconnect = connectHub({ root: null, accountChanged });
+    await settled();
+    state.signedIn = MAX;
+    const run = appFetch('/mail/api/v1/a');
+    state.down = true;
+    await run;
+    await settled();
+    expect(accountChanged).not.toHaveBeenCalled();
+    state.down = false;
+    await appFetch('/mail/api/v1/b');
+    await vi.waitFor(() => expect(accountChanged).toHaveBeenCalledWith(MAX));
+  });
+
+  it('is asked for once the hub can be reached, when the page was opened without a connection', async () => {
+    const state = hub();
+    state.down = true;
+    disconnect = connectHub({ root: null });
+    await vi.waitFor(() => expect(network.offline).toBe(true));
+    state.down = false;
+    await appFetch('/mail/api/v1/a');
+    await settled();
+    await appFetch('/mail/api/v1/b');
+    expect(state.sent.slice(-3)).toEqual(['/mail/api/v1/a null', `${SESSION} null`, `/mail/api/v1/b ${ANNA.id}`]);
+    // Known for good: another return asks nothing.
+    const before = asked(state);
+    network.simulate(true);
+    network.simulate(false);
+    await settled();
+    expect(asked(state)).toBe(before);
   });
 });

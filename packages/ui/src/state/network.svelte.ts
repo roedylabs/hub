@@ -18,6 +18,7 @@
  * response" is a settable field (`network.unanswered`), so that an app adds
  * its own (Mail: `isJmapError(error, 'unreachable')`).
  */
+import { accountNamed, inNameOf, noticeRefusal, pageAccount } from '../account.ts';
 import { texts } from '../i18n.ts';
 import { devLog } from './devlog.svelte.ts';
 
@@ -285,8 +286,25 @@ function isTimeout(reason: unknown): boolean {
  * answered. Aborted by itself says nothing about it either. An already open
  * stream keeps running in the simulation, but the app fetches its changes
  * with requests that fail here again.
+ *
+ * A request to the page's own origin names the account the page shows, once
+ * that is known (`connectAccount`), unless it names one itself: if someone
+ * else is signed in by now, the hub refuses it before anything happens, and
+ * the page hears of it before the caller gets the answer (409
+ * `account_mismatch`).
  */
 export const appFetch: typeof fetch = async (input, init) => {
+  const own = originOf(input) === originOf('/');
+  return fetchFor(own ? (accountNamed(input, init) ?? pageAccount()) : undefined, input, init);
+};
+
+/** `appFetch` in the name of `account`, or of none, whoever the page shows. */
+export function fetchFor(account: string | undefined, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  if (account === undefined) return answerFor(input, init);
+  return answerFor(input, inNameOf(account, input, init)).then((response) => noticeRefusal(account, response));
+}
+
+async function answerFor(input: RequestInfo | URL, init: RequestInit | undefined): Promise<Response> {
   const { epoch } = network;
   try {
     return await network.send(input, init);
@@ -296,7 +314,7 @@ export const appFetch: typeof fetch = async (input, init) => {
     if (!there || !/^(get|head)$/i.test(method)) throw error;
     return network.send(input, init);
   }
-};
+}
 
 /**
  * A request of `appFetch` that failed – also one whose body broke off after the headers, which `appFetch` had

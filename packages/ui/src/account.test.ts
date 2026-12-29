@@ -1,0 +1,127 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ACCOUNT_HEADER, connectAccount } from './account.ts';
+import { api, apiBlob, ApiError, isApiError } from './api.ts';
+import { appFetch, network } from './state/network.svelte.ts';
+
+const ANNA = '01JANNA';
+const MAX = '01JMAX';
+
+/** Whose the page is; `undefined` while nobody is known. */
+let shown: string | undefined;
+const refused = vi.fn();
+
+beforeEach(() => {
+  shown = ANNA;
+  connectAccount({ id: () => shown, refused });
+});
+
+afterEach(() => {
+  connectAccount(null);
+  refused.mockReset();
+  vi.unstubAllGlobals();
+  network.forget();
+});
+
+/** `fetch` that answers with `reply`; lists the account each request names, `null` for none. */
+function hub(reply: () => Response = () => new Response('{}')) {
+  const fetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(() =>
+    Promise.resolve(reply()),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const headers = () =>
+    fetch.mock.calls.map(([input, init]) => new Headers(init?.headers ?? (input as Partial<Request>).headers));
+  return { fetch, headers, named: () => headers().map((sent) => sent.get(ACCOUNT_HEADER)) };
+}
+
+const error = (status: number, code: string) => () => new Response(JSON.stringify({ error: code }), { status });
+
+describe('the account of the page', () => {
+  it('is named in every request to its own origin, the hub’s API and the app’s own', async () => {
+    const { named, headers } = hub();
+    await appFetch('/mail/api/v1/messages');
+    await appFetch(new URL('/mail/api/v1/messages', location.href), { method: 'POST', body: '{}' });
+    await appFetch('/mail/api/v1/messages', { headers: { 'X-Requested-With': 'fetch' }, keepalive: true });
+    await appFetch(new Request(new URL('/mail/x', location.href), { headers: { 'X-Requested-With': 'fetch' } }));
+    await api('GET', 'apps');
+    await api('POST', 'notifications/read', { all: true });
+    await apiBlob('POST', 'admin/audit/export');
+    expect(named()).toEqual(Array(7).fill(ANNA));
+    // What the request carries itself stays.
+    const marked = headers().map((sent) => sent.get('X-Requested-With'));
+    expect(marked).toEqual([null, null, 'fetch', 'fetch', 'fetch', 'fetch', 'fetch']);
+  });
+
+  it('stays out of requests to another origin, and of what is for whoever asks', async () => {
+    const { named } = hub();
+    await appFetch('https://mail.example.test/jmap/');
+    await api('GET', 'session');
+    await api('GET', 'public/config');
+    await api('GET', 'auth/me', undefined, { account: null });
+    expect(named()).toEqual([null, null, null, null]);
+  });
+
+  it('is named only once it is known, and leaves the request as it is until then', async () => {
+    const { fetch, named } = hub();
+    shown = undefined;
+    await appFetch('/x', { method: 'POST' });
+    expect(fetch).toHaveBeenCalledWith('/x', { method: 'POST' });
+    shown = ANNA;
+    await appFetch('/x', { method: 'POST' });
+    connectAccount(null);
+    await appFetch('/x', { method: 'POST' });
+    expect(named()).toEqual([null, ANNA, null]);
+  });
+
+  it('gives way to the one a request is for', async () => {
+    const { named } = hub();
+    await api('PUT', 'settings', {}, { account: MAX });
+    await appFetch('/x', { headers: { [ACCOUNT_HEADER]: MAX } });
+    shown = undefined;
+    await api('PUT', 'settings', {}, { account: MAX });
+    expect(named()).toEqual([MAX, MAX, MAX]);
+  });
+
+  it('hears of a refusal before the sender does; nobody sends the request again', async () => {
+    const { fetch } = hub(error(409, 'account_mismatch'));
+    const order: string[] = [];
+    refused.mockImplementation(() => order.push('page'));
+    const answer = await appFetch('/x').finally(() => order.push('sender'));
+    expect(order).toEqual(['page', 'sender']);
+    // The sender can still read the answer.
+    expect([answer.status, await answer.json()]).toEqual([409, { error: 'account_mismatch' }]);
+
+    const failure = await api('DELETE', 'auth/sessions/01J').catch((e: unknown) => e);
+    expect(isApiError(failure, 409, 'account_mismatch')).toBe(true);
+    await expect(apiBlob('GET', 'auth/me/export/file')).rejects.toBeInstanceOf(ApiError);
+    expect(refused).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not hear of other answers, nor of a refusal that is not about it', async () => {
+    hub(error(409, 'version_mismatch'));
+    await appFetch('/x');
+    hub(() => new Response('no JSON', { status: 409 }));
+    await appFetch('/x');
+    const broken = () => new ReadableStream({ start: (c) => c.error(new TypeError('network error')) });
+    hub(() => new Response(broken(), { status: 409 }));
+    await appFetch('/x');
+    hub(error(403, 'account_mismatch'));
+    await appFetch('/x');
+
+    hub(error(409, 'account_mismatch'));
+    await appFetch('https://mail.example.test/jmap/');
+    await api('GET', 'session').catch(() => undefined);
+    // For someone else than the page shows, or no longer shows.
+    await api('PUT', 'settings', {}, { account: MAX }).catch(() => undefined);
+    const late = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => late.promise),
+    );
+    const run = appFetch('/x');
+    shown = MAX;
+    late.resolve(error(409, 'account_mismatch')());
+    await run;
+    expect(refused).not.toHaveBeenCalled();
+  });
+});

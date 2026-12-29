@@ -5,12 +5,14 @@
  * docs/app-contract.md › Browser API of the hub).
  *
  * The requests go through `appFetch`: they report the connection to
- * `network` and fail in its offline simulation as without a network.
+ * `network`, fail in its offline simulation as without a network and name the
+ * account the page shows (`connectAccount`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/api.ts`) without the
  * installed-app header and maintenance mode.
  */
-import { appFetch, network, recordUnanswered } from './state/network.svelte.ts';
+import { pageAccount } from './account.ts';
+import { fetchFor, network, recordUnanswered } from './state/network.svelte.ts';
 
 export const API_BASE = '/api/v1';
 
@@ -58,6 +60,20 @@ export interface ApiOptions {
   headers?: Readonly<Record<string, string>>;
   /** Aborts the request, for example after a timeout. */
   signal?: AbortSignal;
+  /**
+   * The account it is for, by ID: with someone else signed in the hub refuses it, and nothing happens (409
+   * `account_mismatch`). Without it the one the page shows; `null` for whoever is signed in.
+   */
+  account?: string | null | undefined;
+}
+
+/** What the hub tells everyone, and who is signed in: that is for whoever asks. */
+const ANYONES = /^(public\/|session$)/;
+
+/** The account a request for `path` names, if any. */
+function accountOf(path: string, { account }: ApiOptions): string | undefined {
+  if (account === undefined && !ANYONES.test(path)) return pageAccount();
+  return account ?? undefined;
 }
 
 /** Sends a request to `/api/v1/<path>` and returns the JSON response. */
@@ -80,7 +96,7 @@ export async function api<T>(method: Method, path: string, body?: unknown, optio
     ...(keepalive ? { keepalive: true } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
   };
-  const { res, body: text } = await answerTo(url, init, (res) => res.text());
+  const { res, body: text } = await answerTo(accountOf(path, options), url, init, (res) => res.text());
   const data = parsed(text);
   if (!res.ok) {
     throw new ApiError(res.status, isRecord(data) ? data : {});
@@ -88,8 +104,9 @@ export async function api<T>(method: Method, path: string, body?: unknown, optio
   return data as T;
 }
 
-/** Sends a request and reads the whole answer; without one `NetworkError`. */
+/** Sends a request in the name of `account` and reads the whole answer; without one `NetworkError`. */
 async function answerTo<T>(
+  account: string | undefined,
   url: string,
   init: RequestInit,
   read: (res: Response) => Promise<T>,
@@ -97,11 +114,11 @@ async function answerTo<T>(
   const { epoch } = network;
   let res: Response | undefined;
   try {
-    res = await appFetch(url, init);
+    res = await fetchFor(account, url, init);
     return { res, body: await read(res) };
   } catch (error) {
     // The body broke off after the headers (connection lost, `signal` expired): no answer either – also for the
-    // connection, which `appFetch` had already recorded as answered.
+    // connection, which `fetchFor` had already recorded as answered.
     if (res) await recordUnanswered(url, init, error, epoch);
     throw new NetworkError(error);
   }
@@ -117,9 +134,10 @@ function parsed(text: string): unknown {
 }
 
 /** Like `api`, but returns the body as a file (export of the audit log). */
-export async function apiBlob(method: Method, path: string): Promise<Blob> {
+export async function apiBlob(method: Method, path: string, options: Pick<ApiOptions, 'account'> = {}): Promise<Blob> {
   const init: RequestInit = { method, headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' };
-  const { res, body } = await answerTo<Blob | string>(`${API_BASE}/${path}`, init, (res) =>
+  const url = `${API_BASE}/${path}`;
+  const { res, body } = await answerTo<Blob | string>(accountOf(path, options), url, init, (res) =>
     res.ok ? res.blob() : res.text(),
   );
   if (typeof body !== 'string') return body;
