@@ -4,8 +4,8 @@
  * sets them, the tokens' light or dark values (`.dark`) where it does not.
  * The panel looks like the switcher's menu (design variant A, approved on
  * 2026-11-28); below 640 px it is the frame's sheet, the list scrolling
- * between the head and the room at the bottom. On an enlarged page the number
- * of the new ones goes under a title that leaves it no room beside the buttons.
+ * between the head and the room at the bottom. The number of the new ones goes
+ * under a title that leaves it no room beside the buttons.
  */
 import { BOTTOM_INSET, frameCss, layerCss, SR, TOGGLE } from './styles.ts';
 
@@ -34,20 +34,17 @@ ${layerCss('.badge')}
 .pop:not([popover]):not([hidden]){display:flex}
 .pop.sheet{padding:0 10px calc(28px + ${BOTTOM_INSET})}
 .sheet .grip{margin:0 -10px 4px}
-.sheet .head{padding-right:6px}
 .body{min-height:0;max-height:${LIST_MAX}px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
 .sheet .body{padding:0}
 .still .all{transition:none}
 @media (prefers-reduced-motion:reduce){.toggle,.all{transition:none}}
 
-.head{flex-shrink:0;display:flex;align-items:center;gap:10px;padding:2px 8px 8px 12px}
+.head{position:relative;flex-shrink:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:46px;padding:2px 92px 8px 12px}
 .title{margin:0;font-family:var(--_serif);font-size:18px;font-weight:400;line-height:1.3}
 .pill{background:var(--_accsoft);color:var(--_deep);font-size:12px;font-weight:800;padding:3px 9px;border-radius:9999px;white-space:nowrap}
 .pill[hidden]{display:none}
-.acts{margin-left:auto;display:flex;gap:2px}
-.large .head{position:relative;flex-wrap:wrap;row-gap:4px;min-height:46px;padding-right:92px}
-.large .acts{position:absolute;inset:2px 8px 8px auto;align-items:center}
-.large .sheet .acts{right:6px}
+.acts{position:absolute;inset:2px 8px 8px auto;display:flex;align-items:center;gap:2px}
+.sheet .acts{right:6px}
 .ib{width:36px;height:36px;border-radius:9999px;display:grid;place-items:center;color:var(--_mfg);font-size:19px;transition:background-color var(--_dur)}
 @media (hover:hover){.ib:not(:disabled):hover{background:var(--_hov);color:var(--_fg)}}
 .ib:not(:disabled):active{background:var(--_hov)}

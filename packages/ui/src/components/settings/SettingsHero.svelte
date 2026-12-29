@@ -15,6 +15,7 @@
   import type { Snippet } from 'svelte';
   import AppIcon from '../AppIcon.svelte';
   import Icon from '../Icon.svelte';
+  import { emailParts } from '../../email.ts';
   import type { IconName } from '../../icons.ts';
   import type { AppLogo } from '../../logo.ts';
 
@@ -87,8 +88,8 @@
     isMobile,
   }: Props = $props();
 
-  /** An address as the title: its parts, between which it breaks with a large font instead of inside a word. */
-  const parts = $derived(title.includes('@') ? title.split(/(?<=[@._-])/) : [title]);
+  /** An address as the title: its parts, between which a long one breaks instead of inside a word. */
+  const parts = $derived(title.includes('@') ? emailParts(title) : [title]);
 </script>
 
 <div class="hero" class:mob={isMobile}>
@@ -303,14 +304,6 @@
     font-size: 29px;
   }
 
-  .title wbr {
-    display: none;
-  }
-
-  :global([data-font-size='large']) .title wbr {
-    display: inline;
-  }
-
   .line {
     max-width: 100%;
     font-size: 15.5px;
@@ -339,28 +332,20 @@
     justify-content: center;
   }
 
+  /* A long fact takes two lines rather than leaving the banner */
   .fact {
-    height: 32px;
+    min-height: 32px;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 0 13px 0 10px;
+    padding: 5px 13px 5px 10px;
     border-radius: 9999px;
     background: var(--surface);
     color: var(--fg);
     font-size: 13px;
     font-weight: 800;
-    white-space: nowrap;
-    box-shadow: var(--sh1);
-  }
-
-  /* With a large font a long fact takes two lines rather than leaving the banner */
-  :global([data-font-size='large']) .fact {
-    height: auto;
-    min-height: 32px;
-    padding-block: 5px;
-    white-space: normal;
     text-wrap: balance;
+    box-shadow: var(--sh1);
   }
 
   .fico {

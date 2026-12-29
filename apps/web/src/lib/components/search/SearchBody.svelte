@@ -15,7 +15,6 @@
   import { LOGOS } from '#lib/brand.ts';
   import type { SearchRow, SearchView } from '#lib/search.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { prefs } from '#lib/state/prefs.svelte.ts';
 
   let {
     v,
@@ -50,7 +49,7 @@
   </span>
 {/snippet}
 
-<div class="body" class:mobile class:large={prefs.values.font_size === 'large'}>
+<div class="body" class:mobile>
   <div class="scopes" role="radiogroup" aria-label={m.search_scope_title()} use:radiogroup={{ select: false }}>
     {#each v.scopes as sc (sc.key)}
       <button
@@ -482,15 +481,15 @@
 
   .title,
   .meta {
-    white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
     line-height: 1.35;
   }
 
   .title {
     font-size: 14.5px;
     font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .mobile .title {
@@ -507,22 +506,19 @@
     text-underline-offset: 3px;
   }
 
+  /* What a hit says about itself takes a second line where it needs one */
   .meta {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
     font-size: 13px;
+    text-wrap: pretty;
     color: var(--mfg);
   }
 
   .mobile .meta {
     font-size: 13.5px;
-  }
-
-  /* With a large font, what a hit says about itself takes a second line where it needs one */
-  .large .meta {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
   }
 
   .go {
@@ -595,8 +591,9 @@
 
   .keys {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 16px;
+    gap: 8px 16px;
     margin-top: 6px;
     padding: 10px 12px 4px;
     border-top: 1px solid var(--bd);
@@ -609,11 +606,6 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-  }
-
-  .large .keys {
-    flex-wrap: wrap;
-    row-gap: 8px;
   }
 
   .kbd {

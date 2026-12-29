@@ -22,12 +22,13 @@ import users from './users.mjs';
 // notifications, the phone's list of the settings, Notifications, Security, Users, Banner, a question and a form (as
 // sheets on the phone), the header's menus, tooltips and search, a toast over a form and a long one, the sign-in, "No
 // connection", and the hub's frame in the page of an app that zooms as well; then "Large" chosen on Appearance itself.
-// "Large" in German, whose words are the longest, in every window from the desktop to the narrowest phone, and what
-// gives way there where it has the least room, some of it in a smaller window still; "Small" in English on the desktop
-// and the phone. Each looks for what the zoom can break: a text cut off or broken inside a word, a control past the
-// edge of its card, a page wider or taller than the window, a layer that leaves it or does not sit where it belongs – a
-// menu under its button, a sheet at the window's bottom edge.
-const ZOOM = { small: 0.92, large: 1.1 };
+// "Large" in German, whose words are the longest, in every window from the desktop to a small phone, and what gives way
+// there where it has the least room, some of it in a smaller window still; "Medium" in German in the smallest window of
+// the desktop and on the narrowest phone, for what has the least room there; "Small" in English on the desktop and the
+// phone. Each looks for what the zoom or the window can break: a text cut off or broken inside a word, a control past
+// the edge of its card, a page wider or taller than the window, a layer that leaves it or does not sit where it belongs
+// – a menu under its button, a sheet at the window's bottom edge.
+const ZOOM = { small: 0.92, medium: 1, large: 1.1 };
 const ALL = ['desktop', 'narrow', 'mobile', 'small'];
 const DESKTOPS = ['desktop', 'narrow'];
 const PHONES = ['mobile', 'small'];
@@ -283,8 +284,7 @@ export default (helpers) => {
       'tooltip at the edge': tooltip(avatar),
       search: {
         base: pick(`search results of the hub${suffix}`),
-        // What a hit says about itself takes a second line with a large font alone.
-        long: suffix ? '.desc' : '.desc, .meta',
+        long: '.desc',
         place: below(at('header .field'), at('header .pop'), 10),
       },
       toast: {
@@ -300,8 +300,7 @@ export default (helpers) => {
         },
         place: sheet(role('dialog')),
       },
-      // On the phone a message takes more than one line with a large font alone.
-      message: { base: failed(pick(`header start account menu${suffix}`)), long: suffix ? '.desc' : '.desc, .toast' },
+      message: { base: failed(pick(`header start account menu${suffix}`)), long: '.desc' },
       'sign-in': { base: pick(`login password${suffix || ' (laptop)'}`), place: oneLine(at('.pk.link .ell')) },
       'sign-in by passkey': {
         base: pick('login passkey waiting'),
@@ -319,16 +318,18 @@ export default (helpers) => {
       'frame switcher': frame('switcher', 'roedy-app-switcher', '.toggle', 14, 6),
       'frame bell': frame('bell', 'roedy-notification-bell', '.toggle', 14, 6),
       'frame account menu': frame('account menu', 'roedy-account-menu', '.me', 12, 0),
-      'frame message': { base: failed(pick(`frame account menu${suffix}`)), app: true, long: suffix ? null : '.toast' },
+      'frame message': { base: failed(pick(`frame account menu${suffix}`)), app: true },
     };
   };
 
-  /** What gives way to a large font alone, each where it has the least room: in the `window`, or in the view. */
+  /** What gives way where there is less room than drawn, each where it has the least: in the `window`, or in the view. */
   const least = (m) => {
     const there = (text) => (page) => page.getByText(text, { exact: true }).first().waitFor();
-    const [tablet, wider, phone] = [
+    const [tablet, wider, table, phone] = [
       { width: 640, height: 900 },
       { width: 704, height: 1000 },
+      // The first window in which the lists have the desktop's columns.
+      { width: 760, height: 1000 },
       { width: 412, height: 915 },
     ];
     return {
@@ -376,10 +377,11 @@ export default (helpers) => {
       'an app’s newest version': { base: pick('app paired'), window: wider, prepare: there(m.apps_fact_latest) },
       'list of the apps': {
         base: pick('apps list'),
-        window: wider,
+        window: table,
         prepare: (page) => page.locator('.upd').first().waitFor(),
         place: inside(at('.upd'), at('.nline')),
       },
+      'columns of the users': { base: pick('users list'), window: table, prepare: there('Jordan Hale') },
       'list of the users': { base: pick('users list'), window: phone, prepare: there('Jordan Hale') },
       'unsaved changes': {
         base: pick('email password unsaved'),
@@ -397,6 +399,30 @@ export default (helpers) => {
     };
   };
 
+  /** With "Medium", what has the least room in the smallest window of the desktop and on the narrowest phone. */
+  const closest = (m) => {
+    const [any, tight] = [states(m, ' (German)'), least(m)];
+    const only = (view, { base, prepare, long, place }) => ({ base, prepare, long, place, views: [view] });
+    return {
+      'buttons under their text': only('desktop', tight['buttons under their text']),
+      'typed search': only('slim', { ...tight['typed search'], long: '.desc' }),
+      search: only('slim', any.search),
+      'account menu': only('slim', any['account menu']),
+      users: only('slim', any.users),
+      apps: only('slim', tight['list of the apps']),
+      'a person’s page': only('slim', { ...tight['buttons under their text'], place: undefined }),
+      'facts of an app': only('slim', tight['facts of an app']),
+      bell: only('tiny', tight['bell of a phone']),
+      'frame bell': { ...any['frame bell'], views: ['tiny'], place: sheet(at('roedy-notification-bell .pop')) },
+      inbox: only('tiny', any.inbox),
+      notifications: only('tiny', any.notifications),
+      'a switch under its text': only('tiny', tight['a switch under its text']),
+      'segments across a row': only('tiny', tight['segments across a row']),
+      'an address as the title': only('tiny', tight['an address as the title']),
+      'sign-in with a code': only('tiny', any['sign-in with a code']),
+    };
+  };
+
   /** The state with the font size `size`, looked over once it is there. */
   const sized = (size, language, name, { base, window, views, prepare = base.prepare, app, long, place }) => {
     const kept = { theme: 'system', language, font_size: size, animations: true };
@@ -405,7 +431,7 @@ export default (helpers) => {
       ...base,
       id: `font size ${size} ${name}`,
       views: (views ?? (window ? [window.width < 640 ? 'mobile' : 'narrow'] : ALL)).filter(
-        (view) => size === 'large' || view === 'desktop' || view === 'mobile',
+        (view) => size !== 'small' || view === 'desktop' || view === 'mobile',
       ),
       opts: {
         ...base.opts,
@@ -486,6 +512,7 @@ export default (helpers) => {
   return [
     ...Object.entries(states(de, ' (German)')).map(([name, state]) => sized('large', 'de', name, state)),
     ...Object.entries(least(de)).map(([name, state]) => sized('large', 'de', name, state)),
+    ...Object.entries(closest(de)).map(([name, state]) => sized('medium', 'de', name, state)),
     ...Object.entries(states(en, '')).map(([name, state]) => sized('small', 'en', name, state)),
     chosen,
     failed,

@@ -12,8 +12,8 @@ import {
   renderSignedIn,
   resetSignedIn,
   setLargePhone,
-  setNarrow,
   setPhone,
+  setWidth,
   type ApiRoutes,
 } from '#lib/test/signed-in.ts';
 import { HUB, updatesView } from '#lib/test/updates.ts';
@@ -508,31 +508,28 @@ describe('Administration › Apps', () => {
     await vi.waitFor(() => expect(main()).toHaveFocus());
   });
 
-  it('in a small window with a large font: the rows as on the phone, the page as on the desktop', async () => {
-    prefs.set({ font_size: 'large' });
-    setNarrow(true);
-    Object.defineProperty(window, 'innerWidth', { value: 680, configurable: true });
-    window.dispatchEvent(new Event('resize'));
-    const small = renderPage();
-    await small.findByText('Webmail', { selector: '.name' });
-    expect(rowOf(small, 'Webmail').querySelector('.pill')).toBeNull();
-    expect(text(rowOf(small, 'Webmail'), '.sline')).toBe('Online');
-    expect(text(rowOf(small, 'Webmail'), '.swtext')).toBe('Switched on');
-    expect(small.getByRole('button', { name: 'Add app' })).toBeInTheDocument();
-    small.unmount();
-    // A larger one has room for the columns.
-    setNarrow(true);
-    const narrow = renderPage();
-    await narrow.findByText('Webmail', { selector: '.name' });
-    expect(text(rowOf(narrow, 'Webmail'), '.pill')).toBe('Online');
-    expect(rowOf(narrow, 'Webmail').querySelector('.sline, .swtext')).toBeNull();
-    expect(rowOf(narrow, 'Webmail').closest('.apps')).toHaveClass('large');
-    // Without a large font none of their texts takes two lines.
-    prefs.set({ font_size: 'medium' });
-    await tick();
-    expect(text(rowOf(narrow, 'Webmail'), '.pill')).toBe('Online');
-    expect(rowOf(narrow, 'Webmail').closest('.apps')).not.toHaveClass('large');
-  });
+  it.each(['small', 'medium', 'large'] as const)(
+    'in a window under 760 px: the rows as on the phone, the page as on the desktop (font size %s)',
+    async (font_size) => {
+      prefs.set({ font_size });
+      setWidth(759);
+      const view = renderPage();
+      await view.findByText('Webmail', { selector: '.name' });
+      const webmail = rowOf(view, 'Webmail');
+      expect(webmail.querySelector('.pill')).toBeNull();
+      expect(text(webmail, '.sline')).toBe('Online');
+      expect(text(webmail, '.swtext')).toBe('Switched on');
+      expect(view.getByRole('button', { name: 'Add app' })).toBeInTheDocument();
+      // One as wide as a tablet in portrait, or a little less, has the columns. The focus stays where it is.
+      const move = within(webmail).getByRole('button', { name: /^Move Webmail down/ });
+      move.focus();
+      setWidth(760);
+      await tick();
+      expect(text(webmail, '.pill')).toBe('Online');
+      expect(webmail.querySelector('.sline, .swtext')).toBeNull();
+      expect(move).toHaveFocus();
+    },
+  );
 
   it('on the phone: the status in the texts, the switch with its label, "Add app" in the bar', async () => {
     setPhone(true);

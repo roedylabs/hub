@@ -1,4 +1,6 @@
 // The settings' building blocks: keyboard and state details the pages rely on.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +38,14 @@ afterEach(() => {
   setWidth(jsdomWidth);
 });
 
+/** The declarations of `selector` in the styles of a component. */
+function styleOf(component: string, selector: string): string {
+  const source = readFileSync(join(import.meta.dirname, component), 'utf8');
+  const body = source.split(`\n  ${selector} {\n`)[1]?.split('}')[0];
+  if (body === undefined) throw new Error(`Rule ${selector} missing in ${component}`);
+  return body;
+}
+
 /** A row of the sidebar and of the phone's list. */
 const navRow = (id: string, label: string, extra = {}) => ({
   id,
@@ -56,22 +66,10 @@ const invite = (extra: Partial<SettingsAction> = {}): SettingsAction => ({
 });
 
 describe('SettingsSelect', () => {
-  it('gives a long value a second line on a phone where a large font leaves less room than drawn', async () => {
-    const props = {
-      id: 'pick',
-      labelledby: 'pick-l',
-      options: [{ value: 'a', label: 'Automatic (24 hours · 17:08)' }],
-    };
-    const phone = render(SettingsSelect, { ...props, value: 'a', isMobile: true, onchange: vi.fn() });
-    const button = phone.getByRole('button');
-    setWidth(360);
-    await tick();
-    expect(button).not.toHaveClass('tight');
-    connectSettings({ fontSize: () => 'large' });
-    await tick();
-    expect(button).toHaveClass('tight');
-    await phone.rerender({ isMobile: false });
-    expect(button).not.toHaveClass('tight');
+  it('gives a long value a second line on the phone, and its button the room for it', () => {
+    expect(styleOf('SettingsSelect.svelte', '.val')).toContain('white-space: nowrap;');
+    expect(styleOf('SettingsSelect.svelte', '.mob .val')).toContain('white-space: normal;');
+    expect(styleOf('SettingsSelect.svelte', '.btn.mob')).toMatch(/ height: auto;\s+min-height: 44px;/);
   });
 
   it('goes from the list itself to the last option with ArrowUp and to the first with ArrowDown', async () => {
@@ -416,25 +414,10 @@ describe('SettingsCode', () => {
     expect(field.value).toBe('12');
   });
 
-  it('gives the app’s last use a second line where a large font leaves less room than drawn', async () => {
-    const view = render(SettingsCode, {
-      id: 'code',
-      appLabel: 'Authenticator app',
-      codeLabel: 'Code',
-      apps: [{ id: 'a', name: 'Phone', sub: 'Last used yesterday' }],
-      appId: 'a',
-      onapp: vi.fn(),
-      value: '',
-      oninput: vi.fn(),
-      isMobile: false,
-    });
-    const field = view.getByText('Last used yesterday').closest('.field');
-    setWidth(1440);
-    await tick();
-    expect(field).not.toHaveClass('tight');
-    connectSettings({ fontSize: () => 'large' });
-    await tick();
-    expect(field).toHaveClass('tight');
+  it('gives the app’s name and last use a second line each where one is too narrow, and grows with them', () => {
+    for (const text of ['.aname', '.asub']) expect(styleOf('SettingsCode.svelte', text)).not.toContain('nowrap');
+    expect(styleOf('SettingsCode.svelte', '.app')).toMatch(/ min-height: 54px;/);
+    expect(styleOf('SettingsCode.svelte', '.app')).not.toMatch(/ height:/);
   });
 
   it('shows just the code without apps: the code of an app being added', () => {
@@ -699,24 +682,46 @@ describe('SettingsIndex', () => {
     expect(card.querySelector('.av')).not.toHaveTextContent('AE');
   });
 
-  it('marks what needs attention; a warning and what a page is for take a second line, a value does not', () => {
+  it('marks what needs attention', () => {
     const rows = [
       navRow('profile', 'Profile', { sub: 'Ada Example · ada@example.com' }),
       navRow('security', 'Security', { sub: 'Only 2 recovery codes left', warn: true }),
-      navRow('apps', 'Apps', { sub: 'Add, pair, and order apps.', wrap: true }),
+      navRow('apps', 'Apps', { sub: 'Add, pair, and order apps.' }),
     ];
     const view = render(SettingsIndex, { label: 'Account', groups: [{ rows }] });
     const links = view.getAllByRole('link');
-    expect(links.map((link) => link.querySelector('.sub')?.classList.contains('wrap'))).toEqual([false, true, true]);
     expect(links.map((link) => !!link.querySelector('.mark'))).toEqual([false, true, false]);
     // The mark is for the eye: the words say it.
     expect(links[1]).toHaveAccessibleName('Security Only 2 recovery codes left');
     expect(links[1]!.querySelector('.mark')).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('gives a value a second line too where a large font leaves less room than drawn', async () => {
+  it('shows every text in full: an address as a whole on its line, with places to break at for a short one', () => {
+    for (const text of ['.name', '.mail', '.sub']) {
+      expect(styleOf('SettingsIndex.svelte', text)).not.toMatch(/nowrap|ellipsis/);
+    }
+    const rows = [
+      navRow('profile', 'Profile', { sub: 'Ada Example · ada@example.com' }),
+      navRow('apps', 'Apps', { sub: 'Add, pair, and order apps; who gets access.' }),
+    ];
+    const view = render(SettingsIndex, { label: 'Account', account, groups: [{ rows }] });
+    const [card, profile, apps] = view.getAllByRole('link');
+    const breaks = (el?: Element | null) => el?.querySelectorAll('wbr[aria-hidden="true"]').length;
+    expect(card).toHaveAccessibleName('Ada Example ada@example.com');
+    expect(breaks(card!.querySelector('.mail'))).toBe(2);
+    expect(profile).toHaveAccessibleName('Profile Ada Example · ada@example.com');
+    expect(profile!.querySelector('.sub .addr')).toHaveTextContent(/^ada@example\.com$/);
+    expect(breaks(profile!.querySelector('.sub .addr'))).toBe(2);
+    expect(apps!.querySelector('.addr')).toBeNull();
+    expect(breaks(apps)).toBe(0);
+  });
+
+  it('lets a long word break at its soft hyphens on a phone with less room than drawn', async () => {
     const rows = [navRow('profile', 'Profile', { sub: 'Ada Example · ada@example.com' })];
     const view = render(SettingsIndex, { label: 'Account', groups: [{ rows }] });
+    setWidth(320);
+    await tick();
+    expect(view.container.querySelector('.index')).toHaveClass('tight');
     setWidth(390);
     await tick();
     expect(view.container.querySelector('.index')).not.toHaveClass('tight');
@@ -1074,8 +1079,11 @@ describe('SettingsSegments', () => {
     expect(segments().getByRole('radio', { name: 'German, braucht Aufmerksamkeit' })).toBeInTheDocument();
   });
 
-  it('gives a long label some of the others’ room where a large font leaves less than drawn, across a row', async () => {
+  it('gives a long label some of the others’ room where there is less than drawn, across a row', async () => {
     const view = segments({ wide: true });
+    setWidth(320);
+    await tick();
+    expect(view.getByRole('radiogroup')).toHaveClass('tight');
     setWidth(360);
     await tick();
     expect(view.getByRole('radiogroup')).not.toHaveClass('tight');
@@ -1223,6 +1231,36 @@ describe('SettingsRow', () => {
     expect(view.row).not.toHaveClass('gives');
     await view.rerender({ val: '1.5.0', valStyle: 'plain' });
     expect(view.row).toHaveClass('gives');
+  });
+
+  it('puts a long value under the text on the desktop, but not beside the chevron of a row that is a link', async () => {
+    const view = row({ controls: undefined, val: '/customer-relationship-management/calendar', valStyle: 'mono' });
+    expect(view.row).toHaveClass('gives');
+    await view.rerender({ nav: { href: '/calendar', label: 'Calendar' } });
+    expect(view.row).not.toHaveClass('gives');
+    // On the phone it stands under the description anyway.
+    await view.rerender({ nav: null, isMobile: true });
+    expect(view.row).not.toHaveClass('gives');
+  });
+
+  it('gives an address as its value places to break at, which leave its text as it is, and other values none', async () => {
+    const view = row({ val: 'http://mail.internal:8080', valStyle: 'mono' });
+    const value = () => view.container.querySelector('.val')!;
+    expect(value()).toHaveTextContent('http://mail.internal:8080');
+    for (const wbr of value().querySelectorAll('wbr[aria-hidden="true"]')) wbr.replaceWith('|');
+    expect(value().textContent).toBe('http://mail.|internal:8080');
+    await view.rerender({ val: 'December 12, 2026', valStyle: 'plain' });
+    expect(value().querySelector('wbr')).toBeNull();
+  });
+
+  it('gives an identifier as its label places to break at, since not every browser breaks at its hyphens', async () => {
+    const view = row({ label: '0193a5e2-7c41-5a8c1e4b6d20', labelStyle: 'mono' });
+    const label = () => view.container.querySelector('.lbl')!;
+    expect(label()).toHaveTextContent('0193a5e2-7c41-5a8c1e4b6d20');
+    for (const wbr of label().querySelectorAll('wbr[aria-hidden="true"]')) wbr.replaceWith('|');
+    expect(label().textContent).toBe('0193a5e2-|7c41-|5a8c1e4b6d20');
+    await view.rerender({ label: 'Two-step sign-in', labelStyle: 'plain' });
+    expect(label().querySelector('wbr')).toBeNull();
   });
 });
 

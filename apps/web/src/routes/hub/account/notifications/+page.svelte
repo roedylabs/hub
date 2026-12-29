@@ -356,10 +356,8 @@
 
   const BELL_T = $derived(BELL_MESSAGES[prefs.lang === 'de' ? 'de' : 'en']);
 
-  /** With a large font the long German word in it may break. */
-  const failedTitle = $derived(
-    prefs.values.font_size === 'large' ? m.nt_load_failed() : m.nt_load_failed().replaceAll('\u00AD', ''),
-  );
+  /** With little room the long German word in it may break. */
+  const failedTitle = $derived(ui.isTight ? m.nt_load_failed() : m.nt_load_failed().replaceAll('\u00AD', ''));
 </script>
 
 {#snippet failed()}

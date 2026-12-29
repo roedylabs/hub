@@ -17,9 +17,9 @@
   apps menu come as popovers and follow the disclosure and the menu button
   pattern: toggle with `aria-expanded`, Escape in the popup puts focus back on
   the toggle before the layout closes it; the focus going on from it closes it.
-  On the smallest desktop a large font leaves the search no room beside the
-  brand's name: there it is the plate alone, the name its tooltip and for
-  screen readers.
+  On the smallest desktop the search has too little room beside the brand's
+  name: there it is the plate alone, the name its tooltip and for screen
+  readers.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`),
   its sidebar toggle included (`data-sb-toggle`: the sidebar finds it by
@@ -68,8 +68,8 @@
   const accountId = `${uid}-account`;
   const appsId = `${uid}-apps`;
   let appsButton = $state<HTMLButtonElement>();
-  /** The brand without its name in sight: beside it the search had no room for what is typed. */
-  const plateOnly = $derived(!!props.search && ui.isNarrow && ui.isTight);
+  /** The brand without its name in sight: beside it the search had hardly room for what is typed. */
+  const plateOnly = $derived(!!props.search && ui.isSmallDesktop);
 
   /**
    * Escape in an open popup: focus first back to its toggle, then the

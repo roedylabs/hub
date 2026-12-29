@@ -218,14 +218,12 @@ export class Layer {
 
   /**
    * How much the page is zoomed, or the part of it that holds the frame. The frame is as large as what is around it,
-   * only the phone's insets are the window's (`--_zoom` in the style sheets). Enlarged, a message that does not fit one
-   * line takes more (`.large`, as the toast of `@roedy/ui`).
+   * only the phone's insets are the window's (`--_zoom` in the style sheets).
    */
   #zoomed(): number {
     const { host, root } = this.#o;
     const zoom = zoomOf(host);
     root.style.setProperty('--_zoom', String(zoom));
-    root.classList.toggle('large', zoom > 1);
     return zoom;
   }
 

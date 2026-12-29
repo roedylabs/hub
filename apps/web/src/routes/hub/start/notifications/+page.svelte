@@ -426,8 +426,12 @@
     }
   }
 
-  /* With a large font there is still less */
+  /* On a narrower one, or with a large font, there is still less */
   @container (width < 328px) {
+    .tight .line {
+      gap: 4px;
+    }
+
     .tight h1 {
       font-size: 18px;
     }

@@ -40,17 +40,20 @@ describe('ui', () => {
     expect(at(430, 'large')).toMatchObject({ width: 391, height: 800, isSmallPhone: true });
     expect(at(412, 'medium')).toMatchObject({ width: 412, isSmallPhone: true });
     expect(at(412, 'small')).toMatchObject({ width: 448, height: 957, isSmallPhone: false });
-    // The phone's layout ends at 640 px, the narrow desktop at 1000 and two columns start at 1440, whatever fits there.
+    // The phone's layout ends at 640 px, the smallest desktop at 760, the narrow one at 1000 and two columns start at
+    // 1440, whatever fits there.
     for (const size of ['small', 'medium', 'large'] as const) {
       expect([639, 640].map((w) => at(w, size).isMobile)).toEqual([true, false]);
+      expect([639, 640, 759, 760].map((w) => at(w, size).isSmallDesktop)).toEqual([false, true, true, false]);
       expect([999, 1000].map((w) => at(w, size).isNarrow)).toEqual([true, false]);
       expect([1439, 1440].map((w) => at(w, size).isWide)).toEqual([false, true]);
     }
-    // Less room than each layout is drawn for, by a large font alone: not in a window that is that small by itself.
+    // Less room than each layout is drawn for: a phone under 360 px, or by a large font.
     const tight = (size: FontSize) =>
-      [359, 390, 640, 703, 704, 1000, 1200, 1440, 1583, 1584].map((w) => at(w, size).isTight);
-    expect(tight('large')).toEqual([true, true, true, true, false, true, false, true, true, false]);
-    expect([...tight('medium'), ...tight('small')]).not.toContain(true);
+      [330, 359, 360, 390, 640, 703, 704, 1000, 1200, 1440, 1583, 1584].filter((w) => at(w, size).isTight);
+    expect(tight('small')).toEqual([330]);
+    expect(tight('medium')).toEqual([330, 359]);
+    expect(tight('large')).toEqual([330, 359, 360, 390, 640, 703, 1000, 1440, 1583]);
     connectSettings({});
     vi.unstubAllGlobals();
   });

@@ -9,13 +9,12 @@
   Role and Status, then one row per person – the check box, the avatar (the
   own account with the green dot), name and address, the role with the shield
   for multi-factor, the status and under it when last active or what an
-  invitation needs. The row opens the person's page; on the phone the avatar
-  is the check box and role and status share a line, as also in a small window
-  with a large font (`folded`). Where such a font leaves the desktop's columns
-  less room than drawn, a text takes two lines. "Invite" is the page's main
-  action (`ui.pageAction`), not while the list failed to load. A slow first
-  load shows the list's skeleton, a failed one its card with "Try again", busy
-  until the answer.
+  invitation needs. The row opens the person's page; on the phone and on the
+  smallest desktop (`folded`) the avatar is the check box, and role and status
+  share a line. Where the columns have less room than drawn, a text takes two
+  lines. "Invite" is the page's main action (`ui.pageAction`), not while the
+  list failed to load. A slow first load shows the list's skeleton, a failed
+  one its card with "Try again", busy until the answer.
 
   A selection shows its bar at the bottom (`SettingsSelectionBar`): Change
   role (a list above the bar: arrows move, Escape closes, a click elsewhere
@@ -28,10 +27,11 @@
   `#lib/users.svelte.ts`.
 -->
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import {
     closeOnOutside,
+    emailParts,
     Icon,
     network,
     radiogroup,
@@ -53,9 +53,7 @@
     type SettingsSelectionAction,
   } from '@roedy/ui';
   import { tiltOf } from '#lib/apps.ts';
-  import { emailParts } from '#lib/email.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import { prefs } from '#lib/state/prefs.svelte.ts';
   import {
     rowsValues,
     UsersPage,
@@ -73,10 +71,8 @@
   const v = $derived(usersValues(p));
   const sel = $derived(v.selection);
   const isMobile = $derived(ui.isMobile);
-  /** The rows as on the phone: in a small window with a large font, too, there is no room for the desktop's columns. */
-  const folded = $derived(isMobile || (ui.isNarrow && ui.isTight));
-  /** Only a large font gives the columns less room than drawn: then what does not fit one line takes two. */
-  const large = $derived(prefs.values.font_size === 'large');
+  /** The rows as on the phone: the smallest desktop has no room for the columns either. */
+  const folded = $derived(isMobile || ui.isSmallDesktop);
   const failed = $derived(p.status === 'failed');
 
   const action = $derived<SettingsAction | null>(
@@ -94,6 +90,13 @@
       ui.pageAction = null;
       p.dispose();
     };
+  });
+
+  /** The columns' head goes when the window is made smaller: a focus in it goes to the page's heading, not to `body`. */
+  let head = $state<HTMLElement>();
+  $effect.pre(() => {
+    if (!folded || !untrack(() => head)?.contains(document.activeElement)) return;
+    void tick().then(() => document.getElementById('st-h1')?.focus({ preventScroll: true }));
   });
 
   /** The dialog over the page: "Invite people", its result, or the selection's app access. */
@@ -250,21 +253,36 @@
 {#snippet row(r: UserRow)}
   <li class="row" class:sel={r.sel} class:mob={folded}>
     <a class="go" href={resolve('/hub/admin/users/[id]', { id: r.id })} aria-label={r.aria}></a>
-    {#if !folded}
-      <span class="ck">
-        <button
-          type="button"
-          class="chk"
-          role="checkbox"
-          aria-checked={r.sel}
-          aria-disabled={r.isMe ? 'true' : undefined}
-          aria-label={r.ckLabel}
-          use:tooltip={r.isMe ? r.ckLabel : undefined}
-          onclick={r.togSel}
-        >
+    <!-- One check box in both forms: it keeps the focus while the window is made smaller or wider. -->
+    <span class="ck">
+      <button
+        type="button"
+        class={folded ? 'mck' : 'chk'}
+        role="checkbox"
+        aria-checked={r.sel}
+        aria-disabled={r.isMe ? 'true' : undefined}
+        aria-label={r.ckLabel}
+        use:tooltip={r.isMe && !isMobile ? r.ckLabel : undefined}
+        onclick={r.togSel}
+      >
+        {#if folded}
+          <span
+            class="mav"
+            class:on={r.sel}
+            class:locked={r.state === 'locked' && !r.sel}
+            style:background={r.sel ? undefined : r.bg}
+            style:color={r.sel ? undefined : r.fg}
+            aria-hidden="true"
+          >
+            {#if r.sel}<Icon name="ti-check" />{:else if r.photo}<img src={r.photo} alt="" />{:else}{r.initials}{/if}
+            {#if r.online}<span class="online"></span>{/if}
+          </span>
+        {:else}
           <span class="box" class:on={r.sel} aria-hidden="true"><Icon name="ti-check" /></span>
-        </button>
-      </span>
+        {/if}
+      </button>
+    </span>
+    {#if !folded}
       <div class="who">
         {@render avatar(r)}
         <span class="names">
@@ -289,31 +307,8 @@
         <span class="last {r.lastTone}">{r.last}</span>
       </span>
     {:else}
-      <span class="ck">
-        <button
-          type="button"
-          class="mck"
-          role="checkbox"
-          aria-checked={r.sel}
-          aria-disabled={r.isMe ? 'true' : undefined}
-          aria-label={r.ckLabel}
-          onclick={r.togSel}
-        >
-          <span
-            class="mav"
-            class:on={r.sel}
-            class:locked={r.state === 'locked' && !r.sel}
-            style:background={r.sel ? undefined : r.bg}
-            style:color={r.sel ? undefined : r.fg}
-            aria-hidden="true"
-          >
-            {#if r.sel}<Icon name="ti-check" />{:else if r.photo}<img src={r.photo} alt="" />{:else}{r.initials}{/if}
-            {#if r.online}<span class="online"></span>{/if}
-          </span>
-        </button>
-      </span>
       <div class="mtext">
-        <span class="nline"><span class="name">{r.name}</span>{@render meChip(r)}</span>
+        <span class="nline"><span class="name">{@render whole(r.name)}</span>{@render meChip(r)}</span>
         <span class="mline">
           {r.role}{#if r.mfa}<span class="mmfa">
               <Icon name="ti-shield-check" /><span class="sr-only">{m.users_mfa_on()}</span>
@@ -333,7 +328,7 @@
 
 {#snippet list()}
   <SettingsCard id="people" labelledby="st-h1" pad="none" {isMobile}>
-    <div class="people" class:mob={isMobile} class:large>
+    <div class="people" class:mob={isMobile}>
       <div class="tools">
         <div class="search" class:q={!!v.q}>
           <label for="ad-q" class="sr-only">{m.users_search_label()}</label>
@@ -366,7 +361,7 @@
         </div>
       </div>
       {#if v.hasRows && !folded}
-        <div class="thead">
+        <div class="thead" bind:this={head}>
           <span class="ck">
             <button
               type="button"
@@ -1114,6 +1109,9 @@
 
   .mob .name {
     font-size: 15.5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
   .me {
@@ -1137,8 +1135,10 @@
     text-overflow: ellipsis;
   }
 
+  /* The longest role with its shield takes some of the gap after it before it is cut off. */
   .role {
     min-width: 0;
+    margin-right: -12px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1249,36 +1249,40 @@
     font-weight: 800;
   }
 
-  .row wbr {
+  .row:not(.mob) wbr {
     display: none;
   }
 
   /* The desktop's columns with less room than drawn: closer, and what does not fit one line takes two */
-  @container (width < 600px) {
-    .large .flt {
+  @container (width < 640px) {
+    .flt {
       flex-shrink: 1;
       min-width: 0;
     }
 
-    .large .thead,
-    .large .row:not(.mob) {
+    .thead,
+    .row:not(.mob) {
       grid-template-columns: 40px minmax(0, 1.7fr) minmax(0, 1.15fr) minmax(0, 1.2fr) 20px;
       column-gap: 8px;
     }
 
-    .large .row:not(.mob) wbr {
+    .row:not(.mob) wbr {
       display: inline;
     }
 
-    .large .row:not(.mob) :is(.name, .sub, .rl, .last) {
+    .row:not(.mob) :is(.name, .sub, .rl, .last) {
       white-space: normal;
       overflow-wrap: anywhere;
       text-wrap: balance;
     }
 
-    .large .row:not(.mob) :is(.nline, .role) {
+    .row:not(.mob) :is(.nline, .role) {
       flex-wrap: wrap;
       gap: 2px 5px;
+    }
+
+    .role {
+      margin-right: 0;
     }
   }
 
@@ -1338,13 +1342,6 @@
     color: var(--mfg);
     font-size: 13.5px;
     font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .large .mline {
-    white-space: normal;
     text-wrap: balance;
   }
 

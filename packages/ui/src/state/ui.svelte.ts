@@ -14,7 +14,7 @@
  * connected settings (`connectSettings`, `connectHub`); `ask()` itself always
  * asks – the app skips it while `confirmDelete` is off.
  */
-import { COLS2, MIN_PHONE, MOBILE_BP, NARROW, SMALL_PHONE, ZOOM } from '@roedy/tokens';
+import { COLS2, MIN_PHONE, MOBILE_BP, NARROW, SMALL_DESKTOP, SMALL_PHONE, ZOOM } from '@roedy/tokens';
 import type { Snippet } from 'svelte';
 import { MediaQuery } from 'svelte/reactivity';
 import { innerHeight, innerWidth } from 'svelte/reactivity/window';
@@ -84,12 +84,18 @@ export class Ui {
   #zoom = $derived(ZOOM[settings().fontSize()]);
   /**
    * The window's width in the page's own pixels, for what there is room for: fewer than the window's while a large font
-   * zooms the page. Which layout it is (`isMobile`, `isNarrow`, `isWide`) goes by the window itself, at every size.
+   * zooms the page. Which layout it is (`isMobile`, `isSmallDesktop`, `isNarrow`, `isWide`) goes by the window itself,
+   * at every size.
    */
   width = $derived(Math.round(this.#window / this.#zoom));
   /** The window's height in the same pixels; without a window 0. */
   height = $derived(Math.round((innerHeight.current ?? 0) / this.#zoom));
   isMobile = $derived(this.#window < MOBILE_BP);
+  /**
+   * The smallest desktop: a window from `MOBILE_BP` to under `SMALL_DESKTOP` px (half a screen, a phone on its side).
+   * A list with columns shows the phone's rows there, and the header's brand its logo alone (`Header`).
+   */
+  isSmallDesktop = $derived(!this.isMobile && this.#window < SMALL_DESKTOP);
   /**
    * The narrow desktop: a window from `MOBILE_BP` to under `NARROW` px (a tablet in portrait, a small window). The
    * settings' sidebar is the rail of its tiles there, a settings page one column (`SettingsSidebar`, `SettingsPage`).
@@ -107,14 +113,13 @@ export class Ui {
    */
   isSmallPhone = $derived(this.width < SMALL_PHONE);
   /**
-   * Less room than the layout is drawn for at its narrowest, since the window chooses it and a large font zooms the
-   * page: a phone under `MIN_PHONE` px, the desktop's layouts under the width they start at. What keeps to one line
-   * elsewhere takes a second one there, and what stands side by side goes into rows, rather than being cut off. Only
-   * with a large font: without one a window shows what it always did, however small.
+   * Less room than the layout is drawn for at its narrowest: a phone under `MIN_PHONE` px, one a little wider with a
+   * large font, which zooms the page, and with that font the desktop's layouts just above the width they start at.
+   * What keeps to one line elsewhere takes a second one there, and what stands side by side goes into rows, rather
+   * than being cut off.
    */
   isTight = $derived(
-    this.#zoom > 1 &&
-      this.width < (this.isMobile ? MIN_PHONE : this.isNarrow ? MOBILE_BP : this.isWide ? COLS2 : NARROW),
+    this.width < (this.isMobile ? MIN_PHONE : this.isNarrow ? MOBILE_BP : this.isWide ? COLS2 : NARROW),
   );
   /** Dark mode of the operating system (`prefers-color-scheme`), for "System". */
   readonly systemDark = new MediaQuery('(prefers-color-scheme: dark)');

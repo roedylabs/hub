@@ -387,12 +387,14 @@
     opacity: 0.55;
   }
 
+  /* A word longer than the tile breaks rather than being cut off at its edge */
   .text {
     flex: 0 1 auto;
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 4px;
+    overflow-wrap: anywhere;
   }
 
   .desc {
@@ -406,7 +408,7 @@
     overflow: hidden;
   }
 
-  /* A phone with little room by a large font: what fits two lines without it takes three */
+  /* A phone with little room: what fits two lines on the others takes three */
   .tight .desc {
     -webkit-line-clamp: 3;
     line-clamp: 3;

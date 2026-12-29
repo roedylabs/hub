@@ -79,7 +79,7 @@ const NARROW_DESKTOP = 800;
 let desktopWidth: number | null = null;
 
 /** The window `width` px wide, or with `null` back at the desktop. */
-function setWidth(width: number | null): void {
+export function setWidth(width: number | null): void {
   if (width !== null && desktopWidth === null) desktopWidth = window.innerWidth;
   const value = width ?? desktopWidth ?? window.innerWidth;
   if (width === null) desktopWidth = null;

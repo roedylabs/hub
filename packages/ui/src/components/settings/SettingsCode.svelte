@@ -10,12 +10,11 @@
   and a blinking caret, an error colours every box. A wrong code names the app.
   Without apps only the code: the code of an app being added, or when the
   apps could not be loaded (the server then checks it against every app).
-  An app's name and what it says about its last use keep to one line each; with
-  little room (`ui.isTight`) the latter takes a second one.
+  An app's name and what it says about its last use take a second line each
+  where one is too narrow for them.
 -->
 <script lang="ts">
   import { closeOnOutside } from '../../beside.ts';
-  import { ui } from '../../state/ui.svelte.ts';
   import Icon from '../Icon.svelte';
   import type { SettingsCodeApp as CodeApp } from '../../settings-frame.ts';
 
@@ -122,7 +121,7 @@
 
 <!-- Without apps just the code. -->
 {#if apps.length}
-  <div class="field" class:mob={isMobile} class:tight={ui.isTight}>
+  <div class="field" class:mob={isMobile}>
     <div class="top"><span class="lbl" id="{id}-app-l">{appLabel}</span></div>
     {#if many}
       <div class="pick" {@attach closeOnOutside(() => (open = false))}>
@@ -247,11 +246,11 @@
   .app {
     flex: 1;
     min-width: 0;
-    height: 54px;
+    min-height: 54px;
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 14px 0 9px;
+    padding: 5px 14px 5px 9px;
     border-radius: 16px;
     text-align: left;
   }
@@ -317,7 +316,6 @@
     font-size: 15px;
     font-weight: 800;
     line-height: 1.3;
-    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -326,19 +324,8 @@
     font-size: 12.5px;
     line-height: 1.3;
     color: var(--mfg);
-    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .tight .app {
-    height: auto;
-    min-height: 54px;
-    padding-block: 5px;
-  }
-
-  .tight :is(.aname, .asub) {
-    white-space: normal;
   }
 
   .chev {
