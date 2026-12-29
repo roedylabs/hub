@@ -830,14 +830,19 @@ fetch('/api/v1/session')
 // happened then, and nobody sends it again: the page loads anew, for them.
 const button = document.getElementById('notify');
 button?.addEventListener('click', async () => {
-  const reply = await fetch('notify', {
-    method: 'POST',
-    headers: { 'X-Roedy-Account': button.dataset.account },
-  });
-  if (reply.ok) return location.assign('?sent=1');
-  const { error } = await reply.json();
-  if (error === 'account_mismatch') location.reload();
-  else button.textContent = `Not sent: ${error}`;
+  try {
+    const reply = await fetch('notify', {
+      method: 'POST',
+      headers: { 'X-Roedy-Account': button.dataset.account },
+    });
+    if (reply.ok) return location.assign('?sent=1');
+    const { error } = await reply.json();
+    if (error === 'account_mismatch') location.reload();
+    else button.textContent = `Not sent: ${error}`;
+  } catch {
+    // It may have arrived all the same: that is for the bell to tell, and nothing is sent again by itself.
+    button.textContent = 'No answer: see the bell whether it was sent';
+  }
 });
 ";
 

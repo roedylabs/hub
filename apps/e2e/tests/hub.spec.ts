@@ -838,6 +838,12 @@ test('the example app sends a notification; the bell shows it live in every tab'
   });
   await app.goto('/example/');
   await state(app, 'Example', 'example app with the bell');
+  // Without an answer the page says so and sends nothing again.
+  await app.route('**/example/notify', (route) => route.abort());
+  await app.getByRole('button', { name: 'Send a test notification' }).click();
+  await expect(app.getByRole('button', { name: /^No answer: / })).toBeVisible();
+  await app.unroute('**/example/notify');
+  await app.reload();
   await app.getByRole('button', { name: 'Send a test notification' }).click();
   await expect(app).toHaveURL(/\/example\/\?sent=1$/);
 
