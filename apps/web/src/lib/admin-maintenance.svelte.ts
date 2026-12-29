@@ -283,6 +283,12 @@ export class MaintenancePage {
     }
   }
 
+  /** The connection is back (`network.onReturn`): what could not be loaded loads by itself, the page or the schedule. */
+  reload(): void {
+    if (this.status === 'failed') void this.retry();
+    else if (this.scheduleUnknown) void this.retrySchedule();
+  }
+
   /** An input; `bad` for the date field while its entry is incomplete (its value is empty then). */
   set(key: MtKey, value: string, bad = false): void {
     if (key === 'until') this.untilBad = bad;

@@ -3,8 +3,10 @@
  * of one that failed (`Retry`) –, and what it shows beside its main contents, loaded on its own (`Aside`).
  *
  * If the connection returns while one of them is on its way with nothing to show yet, it is not dropped for a new one:
- * it goes on and is sent once more only if it fails.
+ * it goes on and is sent once more only if it fails. A page that has nothing to load again but what failed listens with
+ * `retryOnReturn`.
  */
+import { network } from '@roedy/ui';
 
 /** The first load and "Try again": the card of a failed one stays, its button busy (`running`), until the answer. */
 export class Retry {
@@ -30,6 +32,16 @@ export class Retry {
   again(): void {
     this.#again = true;
   }
+}
+
+/**
+ * A page that could not load does so by itself once the connection is back, as with "Try again" on its card. One that
+ * has loaded stays as it is: it may be edited just now. Returns how to stop.
+ */
+export function retryOnReturn(page: { readonly status: string; retry(): unknown }): () => void {
+  return network.onReturn(() => {
+    if (page.status === 'failed') void page.retry();
+  });
 }
 
 /** The longest a page waits for something beside its main contents. */

@@ -20,6 +20,7 @@
   import {
     ago,
     DirtyBar,
+    network,
     SettingsButton,
     SettingsCard,
     SettingsEmpty,
@@ -85,8 +86,10 @@
   onMount(() => {
     void p.load();
     const clock = setInterval(() => (p.now = Date.now()), 30_000);
+    const stopReturn = network.onReturn(() => p.reload());
     return () => {
       clearInterval(clock);
+      stopReturn();
       p.dispose();
     };
   });

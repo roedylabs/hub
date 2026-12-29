@@ -50,6 +50,7 @@
   } from '#lib/admin-banner.svelte.ts';
   import BannerPreview from '#lib/components/BannerPreview.svelte';
   import { cardTime } from '#lib/datetime-input.ts';
+  import { retryOnReturn } from '#lib/load.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { trimWs } from '#lib/trim.ts';
 
@@ -98,9 +99,11 @@
     void p.load();
     const clock = setInterval(() => (p.now = Date.now()), 30_000);
     const unwatch = p.watchClosed();
+    const stopReturn = retryOnReturn(p);
     return () => {
       clearInterval(clock);
       unwatch();
+      stopReturn();
       p.dispose();
     };
   });

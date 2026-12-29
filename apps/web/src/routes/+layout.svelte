@@ -631,11 +631,12 @@
 
   // The settings load again when they are missing. Not while they load: often it is their own answer that ends the
   // offline phase, and a new attempt would discard it. When they are there, the device may have moved to another time
-  // zone meanwhile.
+  // zone meanwhile. What the sidebar and the list say of multi-factor may be missing as well.
   $effect(() =>
     network.onReturn(() => {
       if (prefs.remote) void prefs.followZone();
       else if (settingsMissing && !prefs.loading) void loadSettings();
+      if (settingsArea && settingsFrame.failed) void settingsFrame.load();
     }),
   );
 

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Aside, ASIDE_WAIT_MS, Retry } from '#lib/load.svelte.ts';
+import { network } from '@roedy/ui';
+import { Aside, ASIDE_WAIT_MS, Retry, retryOnReturn } from '#lib/load.svelte.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
   vi.useRealTimers();
+  network.forget();
 });
 
 /** Promises to settle by hand, one per call. */
@@ -59,6 +61,27 @@ describe('"Try again"', () => {
       ),
     ).rejects.toThrow('bug');
     expect(retry.running).toBe(false);
+  });
+});
+
+describe('a page once the connection is back', () => {
+  it('loads again if it had failed to, until it is left', () => {
+    const page = { status: 'loading', retry: vi.fn() };
+    const back = () => {
+      network.record(location.origin, false);
+      network.record(location.origin, true);
+    };
+    const leave = retryOnReturn(page);
+    back();
+    page.status = 'ready';
+    back();
+    expect(page.retry).not.toHaveBeenCalled();
+    page.status = 'failed';
+    back();
+    expect(page.retry).toHaveBeenCalledOnce();
+    leave();
+    back();
+    expect(page.retry).toHaveBeenCalledOnce();
   });
 });
 

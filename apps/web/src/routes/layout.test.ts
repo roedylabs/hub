@@ -917,6 +917,29 @@ describe('shell of settings and administration (desktop)', () => {
     expect(await side().findByRole('link', { name: 'Security Only 1 recovery code left' })).toBeInTheDocument();
   });
 
+  it('asks again once the connection is back what the sidebar could not learn, else not', async () => {
+    const mfa = { body: { mfa_enabled: false, mfa_required: true, recovery_unused: null } };
+    const lost = () => Promise.reject(new TypeError('Failed to fetch'));
+    const { view, calls } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET auth/me': [{ status: 503, body: { error: 'unavailable' } }, mfa, mfa],
+      'GET apps': [lost, { body: { apps: [] } }, lost, { body: { apps: [] } }],
+    });
+    const side = within(view.getByRole('navigation', { name: 'Account' }));
+    const asked = () => calls.filter((c) => c.path === 'auth/me').length;
+    const outage = async () => {
+      await expect(api('GET', 'apps')).rejects.toThrow();
+      await api('GET', 'apps');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    await started();
+    expect(side.getByRole('link', { name: 'Security' })).toBeInTheDocument();
+    expect(asked()).toBe(1);
+    await outage();
+    expect(await side.findByRole('link', { name: 'Security Second step required' })).toBeInTheDocument();
+    await outage();
+    expect(asked()).toBe(2);
+  });
+
   it('drops the sidebar’s pause hint when the pause ends', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
     onTestFinished(() => void vi.useRealTimers());

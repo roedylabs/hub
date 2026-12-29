@@ -36,6 +36,7 @@ import { api, failText, fieldsOf, isApiError, loadFailText, Loading, retryAfter,
 import { AccessTokens, type TokenList } from '#lib/access-tokens.svelte.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { downloadCodes } from '#lib/download.ts';
+import { Aside } from '#lib/load.svelte.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { badDeviceName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -222,7 +223,7 @@ export class SecurityPage {
       codeAppName: () => this.#codeAppName(),
       changed: () => {
         this.#changes++;
-        void this.#loadActivity();
+        void this.#activity.load();
       },
       reload: () => void this.load(),
       unexpected: (error) => this.#unexpected(error),
@@ -297,7 +298,7 @@ export class SecurityPage {
       // Required meanwhile while the last app's removal is being confirmed: it can no longer be removed.
       if (this.mfaRequired && this.totpMode === 'off' && this.devices.length === 1) this.cancelTotp();
       this.status = 'ready';
-      void this.#loadActivity();
+      void this.#activity.load();
     } catch (error) {
       if (seq !== this.#seq || this.#disposed) return;
       if (isApiError(error, 401)) void session.refreshUser().catch(() => {});
@@ -316,11 +317,18 @@ export class SecurityPage {
     void this.load();
   }
 
+  /** The connection is back (`network.onReturn`): what failed to load does so by itself, the page or beside it. */
+  reload(): void {
+    if (this.status === 'failed') this.retry();
+    else this.#activity.again();
+  }
+
   /** Leave the page: late responses change nothing any more. */
   dispose(): void {
     this.#disposed = true;
     this.passkeys.dispose();
     this.tokens.dispose();
+    this.#activity.dispose();
     clearTimeout(this.#rcUnlock);
     this.#seq++;
     this.#enrollSeq++;
@@ -389,7 +397,7 @@ export class SecurityPage {
       this.sessions = this.sessions.filter((s) => s.current);
       this.changedAt = res.password_changed_at;
       ui.toasts.show(m.sec_pw_done(), 'ti-key');
-      void this.#loadActivity();
+      void this.#activity.load();
     } catch (error) {
       if (this.#disposed) return;
       if (form === this.#pwForm) this.#passwordFailed(error, appName);
@@ -532,7 +540,7 @@ export class SecurityPage {
       // The codes exist only now, with the first device – even if the prompt is closed in the meantime.
       if (res.recovery_codes?.length) this.#showCodes(res.recovery_codes);
       ui.toasts.show(m.sec_add_done({ name: added }), 'ti-shield-check');
-      void this.#loadActivity();
+      void this.#activity.load();
     } catch (error) {
       if (seq !== this.#enrollSeq) return;
       const reauth = reauthError(error, true);
@@ -582,7 +590,7 @@ export class SecurityPage {
       if (seq === this.#enrollSeq) this.cancelTotp();
       if (res.devices.length === 0) this.#mfaOff();
       ui.toasts.show(m.sec_rm_done({ name: target.name }), 'ti-trash');
-      void this.#loadActivity();
+      void this.#activity.load();
     } catch (error) {
       if (seq !== this.#enrollSeq) return;
       const reauth = reauthError(error);
@@ -682,7 +690,7 @@ export class SecurityPage {
       if (res.recovery_codes?.length) this.#showCodes(res.recovery_codes);
       this.codesNow = true;
       ui.toasts.show(m.sec_codes_done(), 'ti-lifebuoy');
-      void this.#loadActivity();
+      void this.#activity.load();
     } catch (error) {
       if (seq !== this.#rcSeq) return;
       if (isApiError(error, 429)) {
@@ -750,7 +758,7 @@ export class SecurityPage {
       this.sessions = this.sessions.filter((s) => s.id !== id);
       this.hidden.delete(id);
       ui.toasts.show(m.sec_out_one({ name: target.device }), 'ti-logout');
-      void this.#loadActivity();
+      void this.#activity.load();
     } catch (error) {
       if (this.#disposed) return;
       this.hidden.delete(id);
@@ -777,7 +785,7 @@ export class SecurityPage {
       for (const id of ids) this.hidden.delete(id);
       this.outAsk = false;
       ui.toasts.show(m.devices_out_done(), 'ti-logout');
-      void this.#loadActivity();
+      void this.#activity.load();
     } catch (error) {
       if (this.#disposed) return;
       for (const id of ids) this.hidden.delete(id);
@@ -790,21 +798,15 @@ export class SecurityPage {
 
   // ---- Recent activity ----
 
-  /** The newest sign-ins and changes to the security, from the own log (`GET auth/log`); `null` until known. */
-  activity = $state<LogEntry[] | null>(null);
+  /** The newest sign-ins and changes to the security, from the own log (`GET auth/log`). */
+  readonly #activity = new Aside(async () => {
+    const { entries } = await api<LogResponse>('GET', 'auth/log');
+    return entries.filter((e) => e.cat === 'in' || e.cat === 'sec').slice(0, 4);
+  });
 
-  /** Only the latest read of the activity writes: an earlier one may miss a change made since. */
-  #activitySeq = 0;
-
-  async #loadActivity(): Promise<void> {
-    const seq = ++this.#activitySeq;
-    try {
-      const res = await api<LogResponse>('GET', 'auth/log');
-      if (this.#disposed || seq !== this.#activitySeq) return;
-      this.activity = res.entries.filter((e) => e.cat === 'in' || e.cat === 'sec').slice(0, 4);
-    } catch {
-      // The card stays as it is; the log itself reports its errors.
-    }
+  /** `null` until known. One that fails to load leaves the card as it is: the log itself reports its errors. */
+  get activity(): LogEntry[] | null {
+    return this.#activity.last;
   }
 
   #sessionsFailed(error: unknown, text: string): void {
