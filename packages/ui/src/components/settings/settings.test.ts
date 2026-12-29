@@ -682,22 +682,41 @@ describe('SettingsIndex', () => {
     expect(card.querySelector('.av')).not.toHaveTextContent('AE');
   });
 
-  it('marks what needs attention; a warning and what a page is for take a second line, a value does not', () => {
+  it('marks what needs attention', () => {
     const rows = [
       navRow('profile', 'Profile', { sub: 'Ada Example · ada@example.com' }),
       navRow('security', 'Security', { sub: 'Only 2 recovery codes left', warn: true }),
-      navRow('apps', 'Apps', { sub: 'Add, pair, and order apps.', wrap: true }),
+      navRow('apps', 'Apps', { sub: 'Add, pair, and order apps.' }),
     ];
     const view = render(SettingsIndex, { label: 'Account', groups: [{ rows }] });
     const links = view.getAllByRole('link');
-    expect(links.map((link) => link.querySelector('.sub')?.classList.contains('wrap'))).toEqual([false, true, true]);
     expect(links.map((link) => !!link.querySelector('.mark'))).toEqual([false, true, false]);
     // The mark is for the eye: the words say it.
     expect(links[1]).toHaveAccessibleName('Security Only 2 recovery codes left');
     expect(links[1]!.querySelector('.mark')).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('gives a value a second line too on a phone with less room than drawn', async () => {
+  it('shows every text in full: an address as a whole on its line, with places to break at for a short one', () => {
+    for (const text of ['.name', '.mail', '.sub']) {
+      expect(styleOf('SettingsIndex.svelte', text)).not.toMatch(/nowrap|ellipsis/);
+    }
+    const rows = [
+      navRow('profile', 'Profile', { sub: 'Ada Example · ada@example.com' }),
+      navRow('apps', 'Apps', { sub: 'Add, pair, and order apps; who gets access.' }),
+    ];
+    const view = render(SettingsIndex, { label: 'Account', account, groups: [{ rows }] });
+    const [card, profile, apps] = view.getAllByRole('link');
+    const breaks = (el?: Element | null) => el?.querySelectorAll('wbr[aria-hidden="true"]').length;
+    expect(card).toHaveAccessibleName('Ada Example ada@example.com');
+    expect(breaks(card!.querySelector('.mail'))).toBe(2);
+    expect(profile).toHaveAccessibleName('Profile Ada Example · ada@example.com');
+    expect(profile!.querySelector('.sub .addr')).toHaveTextContent(/^ada@example\.com$/);
+    expect(breaks(profile!.querySelector('.sub .addr'))).toBe(2);
+    expect(apps!.querySelector('.addr')).toBeNull();
+    expect(breaks(apps)).toBe(0);
+  });
+
+  it('lets a long word break at its soft hyphens on a phone with less room than drawn', async () => {
     const rows = [navRow('profile', 'Profile', { sub: 'Ada Example · ada@example.com' })];
     const view = render(SettingsIndex, { label: 'Account', groups: [{ rows }] });
     setWidth(320);

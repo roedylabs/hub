@@ -227,7 +227,7 @@ describe('settings hints', () => {
     expect(rows.find((r) => r.id === 'profile')).toMatchObject({ hint: '', warn: false });
   });
 
-  it('keep a line free that is not known yet, and wrap no value', () => {
+  it('keep a line free that is not known yet', () => {
     const groups = settingsGroups({
       path: '/hub/account',
       list: true,
@@ -238,7 +238,6 @@ describe('settings hints', () => {
     });
     const rows = groups.flatMap((g) => g.rows);
     expect(rows.find((r) => r.id === 'security')).toMatchObject({ sub: null, hint: '', warn: false });
-    expect(rows.some((r) => r.wrap)).toBe(false);
   });
 
   it('marks the open setting and opens the others; the phone’s list marks none', () => {
@@ -286,8 +285,6 @@ describe('the administration’s groups', () => {
       hint: '',
       warn: false,
     });
-    // Sentences, not values: they may take a second line.
-    expect(rows.every((r) => r.wrap)).toBe(true);
     expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['users']);
   });
 

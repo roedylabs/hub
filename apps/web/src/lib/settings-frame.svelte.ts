@@ -200,8 +200,6 @@ export function settingsGroups(input: {
         href: input.href(p.route),
         current: current?.route === p.route,
         sub: warn ? hint : sub !== undefined ? sub : section === 'admin' ? p.desc : '',
-        // What a page is for is a sentence, what is set a value.
-        ...(section === 'admin' ? { wrap: true } : {}),
         hint,
         warn,
         ...(badge ? { badge } : {}),

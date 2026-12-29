@@ -4,16 +4,16 @@
   administration's list has none), then the groups as grouped lists – each
   setting with its symbol, its name and what is set right now or what its page
   is for (a count as a badge, read as what it counts; a mark when it needs
-  attention) – and at the bottom the hub's version. What is set keeps to one
-  line, which stays free while it is not known yet, so that the name does not
-  move; what a page is for (`wrap`) and a warning take a second one when they
-  need it, and with little room (`ui.isTight`) so does what is set; only then a
-  long word breaks at its soft hyphens. A group may come without a label. The
-  heading is for screen readers; the bar above names the area ("Account",
-  "Administration").
+  attention) – and at the bottom the hub's version. The line of what is set
+  stays free while it is not known yet, so that the name does not move. What
+  has no room in one line takes a second one, an address as a whole where the
+  line holds it; with little room (`ui.isTight`) a long word breaks at its soft
+  hyphens. A group may come without a label. The heading is for screen readers;
+  the bar above names the area ("Account", "Administration").
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
+  import { emailParts } from '../../email.ts';
   import type { SettingsNavGroup } from '../../settings-frame.ts';
   import { ui } from '../../state/ui.svelte.ts';
 
@@ -40,6 +40,10 @@
   let { label, account = null, groups, version }: Props = $props();
 </script>
 
+{#snippet address(value: string)}
+  {#each emailParts(value) as part, i (i)}{#if i}<wbr aria-hidden="true" />{/if}{part}{/each}
+{/snippet}
+
 <div class="index" class:tight={ui.isTight}>
   <h1 class="sr-only">{label}</h1>
   {#if account}
@@ -49,7 +53,7 @@
       </span>
       <span class="who">
         <span class="name">{account.name}</span>
-        <span class="mail">{account.email}</span>
+        <span class="mail">{@render address(account.email)}</span>
       </span>
       <span class="chev" aria-hidden="true"><Icon name="ti-chevron-right" /></span>
     </a>
@@ -64,7 +68,13 @@
             <span class="text">
               <span class="lbl">{row.label}</span>
               {#if row.sub}
-                <span class="sub" class:wrap={row.wrap || row.warn}>{row.sub}</span>
+                <!-- "Alex Example · alex@example.com" -->
+                {@const at = row.sub.search(/\S+@/)}
+                <span class="sub">
+                  {#if at < 0}{row.sub}{:else}{row.sub.slice(0, at)}<span class="addr">
+                      {@render address(row.sub.slice(at))}
+                    </span>{/if}
+                </span>
               {:else if row.sub === null}
                 <span class="sub" aria-hidden="true">&nbsp;</span>
               {/if}
@@ -149,17 +159,15 @@
     font-family: var(--font-serif);
     font-size: 20px;
     line-height: 1.25;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
   .mail {
     font-size: 14px;
     color: var(--deep);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
   .chev {
@@ -255,9 +263,8 @@
     font-size: 13.5px;
     line-height: 1.35;
     color: var(--mfg);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: break-word;
+    text-wrap: pretty;
     hyphens: none;
   }
 
@@ -265,13 +272,10 @@
     hyphens: manual;
   }
 
-  /* What a page is for, or a warning: read in full, also on a narrow phone, to the hook of a "j" that starts a line */
-  .sub.wrap,
-  .tight .sub {
-    overflow: visible;
-    white-space: normal;
-    overflow-wrap: break-word;
-    text-wrap: pretty;
+  .addr {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   .mark {
