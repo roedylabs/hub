@@ -188,18 +188,19 @@ export function forgetAccount(signedOut = true): void {
  * Sends pending settings, signs out at the server (docs/app-contract.md › Signing out) and discards the state: `out`,
  * also when nobody was signed in any more. `failed`: everything stays as it is. `switched`: someone else has signed in
  * since, whose session stays, and this tab shows them.
+ *
+ * `account` is the one who signs out: by default the one shown here now, as the tab may show someone else by the time
+ * the settings are through. The sign-in shows none and names whose session it has just created.
  */
-export async function signOut(): Promise<'out' | 'failed' | 'switched'> {
-  // The one who signs out: the tab may show someone else by the time the settings are through.
-  const account = shown() ?? null;
+export async function signOut(account = shown()): Promise<'out' | 'failed' | 'switched'> {
   await prefs.settled();
   try {
-    await api('POST', 'auth/logout', undefined, { account });
+    await api('POST', 'auth/logout', undefined, { account: account ?? null });
   } catch (error) {
     if (isApiError(error, 409, 'account_mismatch')) {
       // Until the tab has caught up, unless it had before.
       await resyncing;
-      // Nobody is signed in any more: `onEnd` has discarded the state.
+      // Nobody is signed in here any more (`onEnd` has discarded the state), or was not yet: the sign-in.
       if (!session.user) return 'out';
       return session.user.id === account ? 'failed' : 'switched';
     }

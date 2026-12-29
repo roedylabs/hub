@@ -197,7 +197,7 @@ async function openTab(name: string, zone = 'Europe/Berlin', signedIn = true) {
       await loadSettings();
     }
     const pages = { profile: new ProfilePage(), devices: new OtherDevices(), admin: new AdminSecurity() };
-    const [signIn, out] = [() => run(loadSession), () => run(signOut)];
+    const [signIn, out] = [() => run(loadSession), (account?: string) => run(() => signOut(account))];
     return {
       prefs,
       session,
@@ -620,6 +620,17 @@ describe('someone else who has signed in in another tab', () => {
     // Whoever signs out from now on is Robin.
     expect(await a.signOut()).toBe('out');
     expect([mock.named.at(-1), a.session.user]).toEqual([ROBIN, null]);
+  });
+
+  it('stays signed in when a sign-in that was left here ends the session it had created', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A', 'Europe/Berlin', false);
+    // Alex's was there until Robin signed in.
+    mock.signIn(mock.robin);
+    expect(await a.signOut(ALEX)).toBe('out');
+    expect(mock.named).toEqual([ALEX]);
+    expect(await a.signIn()).toBe('in');
+    expect(a.session.user?.id).toBe(ROBIN);
   });
 
   it('and out again leaves nobody to sign out here', async () => {

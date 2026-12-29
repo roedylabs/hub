@@ -62,7 +62,7 @@
       leave: () => login.leaveSetup(),
       expired: () => login.setupExpired(),
       signedIn: () => login.setupSignedIn(),
-      signOut: () => login.hooks.signOut?.(),
+      signOut: (account) => login.hooks.signOut?.(account),
     },
     // The account the password was for: it stays the same while this step is open.
     untrack(() => login.ident.trim()),
