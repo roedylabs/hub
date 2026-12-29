@@ -95,7 +95,7 @@ may normalize to it (percent-encoded, with empty, `.` or `..` segments).
 
 | Header | What the hub does |
 |---|---|
-| `X-Roedy-*` (any) | Removes all of them from the client's request. Then sets its own (below). |
+| `X-Roedy-*` (any) | Compares `X-Roedy-Account` with the session ([§ 4.6](#46-the-account-of-a-page)), then removes all of them from the client's request and sets its own (below). |
 | `X-Roedy-Identity` | Signed identity, only when the request carries a valid hub session ([§ 4](#4-identity)). |
 | `X-Roedy-Request-Id` | A ULID per request. The app SHOULD log it. |
 | `Cookie` | Forwards only cookies in the app's namespace (names starting with `__Host-roedy-<slug>_`, [§ 3.6](#36-namespaces-in-the-browser)). The hub's session cookie `__Host-roedy_hub_session` and other apps' cookies never reach the app. |
@@ -404,6 +404,61 @@ The hub signs with Ed25519 keys and publishes their public parts as a JWK Set
   two-factor authentication, signed-in devices, users, invitations – are
   hidden in the app and link to the hub instead ([§ 5.4](#54-links-to-the-hub)).
 
+### 4.6 The account of a page
+
+All tabs of a browser share the hub's session cookie. When someone else signs
+in in another tab, a page that is open already still shows the one before, but
+its requests come with the new session: what Anna clicks there would happen to
+Max. So every request that a page's script sends – to the app's own API and to
+the hub's ([§ 6](#6-browser-api-of-the-hub)), `GET` as well – names the account
+the page shows, by its `sub` (`user.id` of `GET /api/v1/session`):
+
+```http
+X-Roedy-Account: 01JDX2Q7B5W3Y1Z9X7V5T3R1P0
+```
+
+If another account is signed in, the hub answers `409 {"error":
+"account_mismatch"}` before anything happens: nothing of the request reaches the
+app, not even a part of an upload. So it does when the header is empty or there
+more than once. Without a session the request goes on as without the header:
+without identity to the app, and with a 401 from the hub. The app never sees the
+header ([§ 3.2](#32-request-headers-the-hub-sends-to-the-app)).
+
+- **Where the page has it from:** the identity of the request it was made for,
+  or `GET /api/v1/session` before it asks for anything else. It names that one
+  for as long as it shows it, whoever a later answer says is signed in.
+- **After the 409** nobody sends the request again, least of all in the other
+  account's name. The app loads the page anew, for whoever is signed in now; one
+  with something unsaved may ask before.
+- **What is kept to be sent later,** in an outbox or a service worker, names the
+  account it was written in.
+- **What cannot carry the header:** a form that the browser sends itself,
+  `sendBeacon()`, `EventSource` and `WebSocket`. An app sends the form with
+  `fetch`, or compares a hidden field with `sub` itself; instead of the beacon it
+  uses `fetch` with `keepalive: true`. A stream or a WebSocket belongs to the
+  session that opened it and is closed with it
+  ([§ 3.5](#35-streaming-and-websocket)). Connected again, it may be someone
+  else's: the app has its backend say first whose it is, and compares before it
+  sends or shows anything.
+
+`connectHub()` of `@roedy/ui` does all this for the requests of `appFetch` (see
+its README). Without the package it is a few lines; the example app
+([§ 15](#15-examples)) sends its test notification like this:
+
+```js
+/** `account`: the `sub` that the page was made for. */
+async function send(url, init = {}) {
+  const headers = new Headers(init.headers);
+  headers.set('X-Roedy-Account', account);
+  const response = await fetch(url, { ...init, headers });
+  if (response.status === 409) {
+    const body = await response.clone().json().catch(() => null);
+    if (body?.error === 'account_mismatch') location.reload();
+  }
+  return response;
+}
+```
+
 ## 5. Signing in and out
 
 ### 5.1 Not signed in
@@ -449,13 +504,17 @@ there. An app that signs out itself does so through the hub:
 ```http
 POST /api/v1/auth/logout
 X-Requested-With: fetch
+X-Roedy-Account: 01JDX2Q7B5W3Y1Z9X7V5T3R1P0
 ```
 
 → `204`. The hub ends the session, removes its cookie, sends
 `Clear-Site-Data: "cache", "storage"` for the whole origin, sends
 `session.revoked` to all apps ([§ 10](#10-events)) and closes the session's
 open streams. The app then navigates to `/login`. Apps MUST cope with their
-client-side storage being cleared at sign-out.
+client-side storage being cleared at sign-out. If someone else has signed in
+since, the answer is `409 {"error": "account_mismatch"}`
+([§ 4.6](#46-the-account-of-a-page)) and their session stays: the app loads the
+page anew.
 
 ### 5.4 Links to the hub
 
@@ -525,6 +584,10 @@ For the frame as a whole:
   adjustments go through `::part()`.
 - **Language:** English or German (`de…`) from `lang` on the element, else
   the closest `lang` in the page, else the browser's language.
+- **Account:** the bell, the app switcher and the account menu name the account
+  they show ([§ 4.6](#46-the-account-of-a-page)). Once someone else has signed in
+  they all show that person, even while the app's page around them still shows
+  the one before.
 - **Following the user's settings:** `theme` and `lang` on an element apply at
   once, while a new `lang` further up in the page does not. So an app that
   changes its colour scheme or language without a new load
@@ -636,7 +699,9 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
   hub by themselves.
 - **Signing out** goes as in [§ 5.3](#53-signing-out), once the hub has
   answered a choice still on its way, whether it takes it or not; then the menu
-  leads to `/login`. If it fails, the menu stays as it is, and a message says
+  leads to `/login`. If someone else has signed in since the menu showed the
+  user, they stay signed in and the page loads anew, for them; `signOut()` is
+  `true` then, too. If it fails, the menu stays as it is, and a message says
   so; if the app has taken the menu out of the page by then, only the `false`
   of `signOut()` does. The session may have ended all the same, if only the
   answer was lost; signing out once more is safe either way. An app with
@@ -747,7 +812,11 @@ cannot be reached, a retry.
 These endpoints are for the app's web front end on the same origin. They use
 the hub's session cookie, which the browser sends by itself. The hub does not
 allow CORS. Modifying requests need a non-empty `X-Requested-With` header
-(otherwise 403 `csrf`). Errors are JSON `{"error": "<code>"}`.
+(otherwise 403 `csrf`). All requests name the account of the page
+([§ 4.6](#46-the-account-of-a-page)); with another one signed in the answer is
+409 `account_mismatch`. A page can embed only the apps' icons, `frame.js` and
+the users' photos (`<img>`, `<script>`): everything else answers 403 `csrf`
+there. Errors are JSON `{"error": "<code>"}`.
 
 Only the endpoints listed here are part of the contract; other paths under
 `/api/v1` belong to the hub's own web app and may change.
@@ -766,6 +835,9 @@ or ends it (within 30 minutes). Signing out
 ([§ 5.3](#53-signing-out)), a new sign-in and the hub's confirmation of the
 codes stay available; public endpoints answer as for a guest. Apps treat it like `unauthorized`: signed out, sign in at
 the hub.
+
+This endpoint alone takes no notice of `X-Roedy-Account`
+([§ 4.6](#46-the-account-of-a-page)): here a page learns who is signed in.
 
 ```json
 {
@@ -1055,6 +1127,7 @@ them answer `401 {"error": "unauthorized"}` when signed out.
   ],
   "unread": 3,
   "more": false,
+  "account": "01JDX2Q7…",
   "session": "01JDX3…"
 }
 ```
@@ -1068,8 +1141,9 @@ an invitation, or an invitation expired). `body` and `link`
 may be `null`. Notifications of an app the user no longer has access to,
 or that is switched off ([§ 3.7](#37-switched-off)), are hidden, not
 deleted: they come back with the access. `unread` counts every shown
-unread notification; `more` says whether older ones follow; `session` is the
-session they were listed in (`session.id` of `GET /api/v1/session`).
+unread notification; `more` says whether older ones follow; `account` is the
+user whose they are and `session` the session they were listed in (`user.id` and
+`session.id` of `GET /api/v1/session`).
 
 **`POST /api/v1/notifications/read`** – `{"ids": ["01JDX9…"]}` marks these
 (at most 200; unknown ones and those of others are skipped), `{"all": true}`
@@ -1088,8 +1162,9 @@ every 30 s keeps it open. It ends with the session (sign-out, revocation,
 locking) and in maintenance mode, like the gateway's streams
 ([§ 3.5](#35-streaming-and-websocket)).
 
-The hub keeps notifications 90 days and at most the newest 200 per user; an
-older one leaves the bell as soon as a newer one comes.
+The hub keeps notifications 90 days. The bell holds at most the newest 200 of a
+user: an older one leaves it as soon as a newer one comes and is deleted within
+a day, or a little later while its email or push still waits.
 Users choose per topic under Account › Notifications whether it reaches the
 bell, comes by email and by push ([§ 7.1](#71-notifications-for-a-user));
 the hub's `security` topic is always on at the bell and by email.
@@ -1749,6 +1824,7 @@ page loads (`Sec-Fetch-Mode: navigate`, or `Accept` with `text/html` and no
 | 403 | `no_app_access` | Signed in, but no access to this app |
 | 403 | `origin_mismatch` | WebSocket upgrade from another origin |
 | 404 | `not_found` | No app with this slug; `/<slug>/_roedy/…` from outside |
+| 409 | `account_mismatch` | `X-Roedy-Account` names another account than the one signed in ([§ 4.6](#46-the-account-of-a-page)), whether that one may use the app or not; always JSON |
 | 431 | `headers_too_large` | Request headers beyond 64 KiB ([§ 3.4](#34-limits-and-timeouts)); always JSON |
 | 502 | `app_unreachable` | The app does not accept the connection |
 | 503 | `app_not_ready` | The app waits for pairing, and the user is not a hub administrator |
@@ -1769,6 +1845,7 @@ An app in hub mode MUST:
 - [ ] identify users by `sub` and grant permissions by `app_role` alone;
 - [ ] accept no sign-in of its own and hide identity features, linking to the hub instead;
 - [ ] answer 401 to unauthenticated requests for non-public resources and send the browser to `/login?next=…`;
+- [ ] name the account a page shows in the requests of its scripts, and load the page anew when the hub refuses one for that ([§ 4.6](#46-the-account-of-a-page));
 - [ ] sign out via the frame's account menu or `POST /api/v1/auth/logout` ([§ 5.3](#53-signing-out)) and cope with cleared client storage;
 - [ ] keep all client-side storage, service worker and manifest in its namespace, and leave the hub's service worker at `/` alone ([§ 3.6](#36-namespaces-in-the-browser));
 - [ ] check `Origin` on WebSocket upgrades;
