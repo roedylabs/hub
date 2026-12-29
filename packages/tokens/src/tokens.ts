@@ -219,14 +219,16 @@ export const DEFAULT_DENSITY: DensityName = 'normal';
 
 /**
  * Widths of the window in px where the layout changes: below `SMALL_PHONE` the small phone (what would be cut off
- * or broken inside a word goes into rows or closes up), below `MOBILE_BP` the mobile variant, below `NARROW` the
- * narrow desktop (the settings' sidebar a rail), and from `COLS2` on a settings page's cards in two columns – below
- * it in one. The layout goes by the window at every `ZOOM`; for `SMALL_PHONE` the room there is counts, the window's
- * width divided by it. `MIN_PHONE` is the narrowest phone the pages are drawn for.
+ * or broken inside a word goes into rows or closes up), below `MOBILE_BP` the mobile variant, below `SMALL_DESKTOP` the
+ * smallest desktop (lists in the phone's rows, the header's brand its logo alone), below `NARROW` the narrow desktop
+ * (the settings' sidebar a rail), and from `COLS2` on a settings page's cards in two columns – below it in one. The
+ * layout goes by the window at every `ZOOM`; for `SMALL_PHONE` the room there is counts, the window's width divided by
+ * it. `MIN_PHONE` is the narrowest phone the pages are drawn for.
  */
 export const MIN_PHONE = 360;
 export const SMALL_PHONE = 427;
 export const MOBILE_BP = 640;
+export const SMALL_DESKTOP = 760;
 export const NARROW = 1000;
 export const COLS2 = 1440;
 
