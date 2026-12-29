@@ -70,7 +70,7 @@ A component styles `:focus-visible` only where it differs:
   inside: `outline-offset: calc(-1 * var(--ring-w))`. A line that scrolls
   sideways gets room for it instead, 6 px all round.
 - In a row of flex items closer than 5 px the next one would lie over it:
-  `z-index: 1`.
+  `z-index: 1`. The options of a radio group have that from `base.css`.
 - A tile or a row that is one link has it around the whole, wider:
   `outline: var(--ring-w-l) solid var(--ring)`.
 - A field shows the focus with its border in `--deep` instead.

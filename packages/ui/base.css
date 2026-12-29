@@ -10,14 +10,22 @@
 /*
  * What the keyboard has reached. Where a panel would cut the ring off, an entry of a menu or a list, it goes inside:
  * `outline-offset: calc(-1 * var(--ring-w))`. In a row of flex items the next one is painted over it where they stand
- * closer than 5 px: `z-index: 1` on the one with the focus. A bar in --ink sets --ring to --toastacc for what stands on
- * it, and a text field shows its focus with its border instead.
+ * closer than 5 px: `z-index: 1` on the one with the focus, as the options of a radio group have it below. A bar in
+ * --ink sets --ring to --toastacc for what stands on it, and a text field shows its focus with its border instead.
  */
 :focus-visible {
   outline: var(--ring-w) solid var(--ring);
   outline-offset: 2px;
   /* What the browser scrolls into view for the focus comes with its ring. */
   scroll-margin: 8px;
+}
+
+/*
+ * The options of a radio group stand close together, and the chosen one has a frame of its own around it: the one with
+ * the focus lies above them.
+ */
+[role='radio']:focus-visible {
+  z-index: 1;
 }
 
 /*

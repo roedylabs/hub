@@ -8,10 +8,10 @@ import maintenance from './maintenance.mjs';
 import toasts from './toasts.mjs';
 
 // The focus ring of each kind of control, reached by keyboard alone: around a tile and a row that are one link, around a
-// segment beside others, inside a menu and inside the frame's account menu, which cut off what is over their edge, on the
-// toast's dark ground, and around a button that is faded because it does nothing yet. The audit measures the ring on
-// every side (`focus`). A button as it is: the offline page's "Try now"; a line of chips that scrolls: "search scopes by
-// keyboard" (`search.mjs`).
+// segment beside others, beside the chosen tile, whose frame comes close, inside a menu and inside the frame's account
+// menu, which cut off what is over their edge, on the toast's dark ground, and around a button that is faded because it
+// does nothing yet. The audit measures the ring on every side (`focus`). A button as it is: the offline page's "Try
+// now"; a line of chips that scrolls: "search scopes by keyboard" (`search.mjs`).
 export default (helpers) => {
   const pick = (list, id) => {
     const found = list(helpers).find((s) => s.id === id);
@@ -54,11 +54,31 @@ export default (helpers) => {
     await restore.prepare(page);
     await page.locator('[aria-modal="true"] input:focus').waitFor();
   };
+  // With large text the tiles stand closest on the phone. A scheme that is not saved: the choice goes back, the focus
+  // stays beside it.
+  const large = pick(appearance, 'appearance large compact');
+  const { 'PUT settings': fails } = pick(appearance, 'appearance save failed').opts;
+  const { appearance_mode_system: system, appearance_mode_dark: dark } = en;
+  const refused = async (page) => {
+    await page.getByRole('radio', { name: system, checked: true }).waitFor();
+    await go(page, 'Tab', system);
+    await go(page, 'ArrowLeft', dark);
+    await page.locator('.toast[role="alert"]').first().waitFor();
+    await page.getByRole('radio', { name: system, checked: true }).waitFor();
+  };
 
   return [
     on('on a tile', pick(home, 'home'), 'Mail'),
     on('on a row', pick(apps, 'apps list'), 'Notes, /notes · 1 user, Offline'),
     on('on a segment', pick(appearance, 'appearance'), en.appearance_font_medium),
+    {
+      ...large,
+      id: 'focus beside the chosen tile',
+      views: ['mobile'],
+      opts: { ...large.opts, 'PUT settings': fails },
+      prepare: refused,
+      focus: dark,
+    },
     on('in a menu', pick(language, 'language menu time'), `${en.region_time_24} · 12:58`, 'ArrowDown'),
     on('in the frame', pick(header, 'frame account menu'), 'Sign out'),
     on('in a toast', { ...undo, prepare: deleted }, 'Undo'),

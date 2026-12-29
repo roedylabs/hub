@@ -4,6 +4,10 @@ import { expect, it } from 'vitest';
 
 const css = readFileSync(join(import.meta.dirname, '../base.css'), 'utf8');
 
+it('draws the ring of a radio group’s option over the options beside it', () => {
+  expect(css).toMatch(/\n\[role='radio'\]:focus-visible \{\s*z-index: 1;\s*\}/);
+});
+
 it('draws the focus ring inside what a browser makes a stop only because it scrolls', () => {
   const [, but] = /\n:focus-visible(:not\([^{]*\)) \{\s*outline-offset: calc\(-1 \* var\(--ring-w\)\);/.exec(css)!;
   const inside = (html: string) => {
