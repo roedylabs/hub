@@ -1,9 +1,9 @@
 // Accessibility audit and screenshots of the hub's pages: axe-core in a headless
 // Chromium against the Vite dev server, every page state on desktop 1440 × 900
 // and mobile 390 × 844 (or in the views a scenario names: the narrow desktop
-// 820 × 1180, the laptop 1200 × 800, a small phone 360 × 780), each in the light
-// and the dark theme. The API is answered with made-up data (`mock` below);
-// nothing reaches a server.
+// 820 × 1180, the smallest one 700 × 900, the laptop 1200 × 800, a small phone
+// 360 × 780, the narrowest one 320 × 640), each in the light and the dark theme.
+// The API is answered with made-up data (`mock` below); nothing reaches a server.
 //
 // Usage (starts the Vite dev server for the run):
 //   scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> [--only <part-of-id>[,…]] [--no-shots]
@@ -44,10 +44,14 @@ const VIEWS = {
   mobile: { width: 390, height: 844 },
   // The narrow desktop (under NARROW, 1000 px: a tablet in portrait), for the scenarios that name it.
   narrow: { width: 820, height: 1180 },
+  // The smallest desktop (from MOBILE_BP, 640 px, to under SMALL_DESKTOP, 760 px): the phone's rows, the logo alone.
+  slim: { width: 700, height: 900 },
   // A laptop (from NARROW to under COLS2, 1440 px): the full sidebar, a settings page's cards in one column.
   laptop: { width: 1200, height: 800 },
-  // The narrowest phone the pages are made for: long words and addresses.
+  // The narrowest phone the pages are drawn for: long words and addresses.
   small: { width: 360, height: 780 },
+  // The least width that a page has to fit into without scrolling sideways (WCAG 1.4.10).
+  tiny: { width: 320, height: 640 },
 };
 /** The views a scenario runs in: those it names (`views`), otherwise the desktop and the phone. */
 const viewsOf = (scenario) => scenario.views ?? ['desktop', 'mobile'];
