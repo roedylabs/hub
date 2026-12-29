@@ -11,7 +11,10 @@
  * the settings that end it after reloading.
  *
  * Next to it, `no-connection.svelte.ts` (`Reconnect`) is the "No connection"
- * message with its retries for pages without the app's shell.
+ * message with its retries. It may have an answer after an outage that nothing
+ * here knew of, as the browser had reported it: it says so then
+ * (`reconnected`), and whoever waits for the return (`onReturn`) hears of it
+ * all the same, once.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/network.svelte.ts`)
  * without the JMAP client's error type: which further errors count as "no
@@ -100,6 +103,9 @@ export class Network {
    */
   unanswered: (error: unknown) => boolean = isUnanswered;
 
+  /** Counts the returns reported so far (`onReturn`). */
+  returns = 0;
+
   /** Listeners of `onReturn`. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- listeners, not displayed
   readonly #listeners = new Set<() => void>();
@@ -158,6 +164,17 @@ export class Network {
     if (was !== this.offline && !this.simulated && (!was || known))
       devLog.add(was ? 'info' : 'warning', was ? t.back_online() : t.connection_lost());
     this.#announce(was);
+  }
+
+  /**
+   * "No connection" (`Reconnect`) has an answer of the page's origin and has closed. Everyone who waits for the return
+   * hears of it, unless they have since the message opened (`since`: `returns` at that time): with a request that had
+   * shown the outage, the answer has told them already.
+   */
+  reconnected(since: number): void {
+    // An attempt need not have asked with `appFetch`.
+    this.record(originOf('/'), true);
+    if (this.returns === since && !this.offline) this.#return();
   }
 
   /** Start and end of the simulation forget the outcomes like a browser event: they are from before. */
@@ -242,7 +259,12 @@ export class Network {
 
   /** All sources count: if the simulation ends without a network, the connection is not back. */
   #announce(was: boolean): void {
-    if (was && !this.offline) for (const listener of this.#listeners) listener();
+    if (was && !this.offline) this.#return();
+  }
+
+  #return(): void {
+    this.returns++;
+    for (const listener of this.#listeners) listener();
   }
 }
 

@@ -1,9 +1,13 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/no-connection.test.ts`).
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { api, NetworkError } from './api.ts';
 import { NET_CHECK_MS, NET_PROBE_MS, NET_WAIT, Reconnect, netWait } from './no-connection.svelte.ts';
+import { network } from './state/network.svelte.ts';
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  network.forget();
 });
 
 describe('netWait', () => {
@@ -194,5 +198,191 @@ describe('Reconnect', () => {
     await net.attempt();
     expect(net.open).toBe(false);
     expect(signals[1]?.aborted).toBe(false);
+  });
+
+  it('knows whether any page has its message open', async () => {
+    vi.useFakeTimers();
+    // Without the messages that other tests have left open.
+    vi.resetModules();
+    const fresh = await import('./no-connection.svelte.ts');
+    const probe = () => Promise.resolve(false);
+    const [frame, page] = [new fresh.Reconnect({ probe }), new fresh.Reconnect({ probe })];
+    const seen = [fresh.Reconnect.anyOpen];
+    for (const step of [() => frame.show(), () => page.show(), () => page.close(), () => frame.close()]) {
+      step();
+      seen.push(fresh.Reconnect.anyOpen);
+    }
+    expect(seen).toEqual([false, true, true, true, false]);
+  });
+
+  describe('and those who wait for the return (`network.onReturn`)', () => {
+    /** Counts the returns `network` reports. */
+    function returns() {
+      const returned = vi.fn();
+      onTestFinished(network.onReturn(returned));
+      return returned;
+    }
+    /** An attempt as the pages make it: any answer of the hub counts, an error too. */
+    async function probe(signal: AbortSignal): Promise<boolean> {
+      try {
+        await api('GET', 'public/config', undefined, { signal });
+        return true;
+      } catch (error) {
+        return !(error instanceof NetworkError);
+      }
+    }
+    /** The hub: `answers` one after the other, the last one from then on; `false` is no answer. */
+    function hub(...answers: boolean[]) {
+      const fetch = vi.fn(() => {
+        const there = answers.length > 1 ? answers.shift()! : answers[0]!;
+        return there ? Promise.resolve(new Response('{}')) : Promise.reject(new TypeError('Failed to fetch'));
+      });
+      vi.stubGlobal('fetch', fetch);
+      return fetch;
+    }
+
+    it('tells them when only the browser had reported the outage', async () => {
+      hub(true);
+      await probe(new AbortController().signal);
+      const returned = returns();
+      const net = new Reconnect({ probe, answered: () => expect(net.open).toBe(false) });
+      net.show();
+      await net.attempt();
+      expect(net.open).toBe(false);
+      expect(returned).toHaveBeenCalledOnce();
+      // The next outage of the kind again.
+      net.show();
+      await net.attempt();
+      expect(returned).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves it at the one time when a request had shown the outage: its own answer has told them', async () => {
+      hub(false, true);
+      await expect(probe(new AbortController().signal)).resolves.toBe(false);
+      expect(network.offline).toBe(true);
+      const returned = returns();
+      const net = new Reconnect({ probe });
+      net.show();
+      await net.attempt();
+      expect(net.open).toBe(false);
+      expect(returned).toHaveBeenCalledOnce();
+    });
+
+    it('leaves it at the one time when its first attempt got no answer', async () => {
+      vi.useFakeTimers();
+      hub(true, false, true);
+      await probe(new AbortController().signal);
+      const returned = returns();
+      const net = new Reconnect({ probe });
+      net.show();
+      await vi.advanceTimersByTimeAsync(5000 + NET_CHECK_MS);
+      expect([net.open, net.tries, network.offline]).toEqual([true, 1, true]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect([net.open, network.offline]).toEqual([false, false]);
+      expect(returned).toHaveBeenCalledOnce();
+    });
+
+    it('tells them once, too, when its attempts ask past `network`, which then knows better again', async () => {
+      network.record(location.origin, false);
+      const returned = returns();
+      const net = new Reconnect({ probe: () => Promise.resolve(true) });
+      net.show();
+      await net.attempt();
+      expect(network.offline).toBe(false);
+      expect(returned).toHaveBeenCalledOnce();
+    });
+
+    it('attempts at once when the hub has answered someone else, and tells nobody a second time', async () => {
+      vi.useFakeTimers();
+      const fetch = hub(false, false, true);
+      await probe(new AbortController().signal);
+      const returned = returns();
+      const net = new Reconnect({ probe });
+      net.show();
+      await vi.advanceTimersByTimeAsync(5000 + NET_CHECK_MS);
+      expect([net.open, net.total, fetch.mock.calls.length]).toEqual([true, 10, 2]);
+      // Another request, a second later: nine more would be left of the countdown.
+      await vi.advanceTimersByTimeAsync(1000);
+      network.record(location.origin, true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect([net.open, fetch.mock.calls.length]).toEqual([false, 3]);
+      expect(returned).toHaveBeenCalledOnce();
+      // Closed, it does not listen any more.
+      network.record(location.origin, false);
+      network.record(location.origin, true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([
+      ['first', ['network', 'page']],
+      ['last', ['page', 'network']],
+      ['alone', ['network']],
+    ])('sends one request for the browser’s `online` event when `network` hears it %s', async (_, order) => {
+      vi.useFakeTimers();
+      const fetch = hub(false, true);
+      await probe(new AbortController().signal);
+      const returned = returns();
+      const net = new Reconnect({ probe });
+      net.show();
+      const online = () => net.online();
+      for (const who of order) {
+        if (who === 'network') onTestFinished(network.attach(window));
+        else window.addEventListener('online', online);
+      }
+      onTestFinished(() => window.removeEventListener('online', online));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect([net.open, fetch.mock.calls.length]).toEqual([false, 2]);
+      expect(returned).toHaveBeenCalledOnce();
+    });
+
+    it('attempts anew without a wait when the hub has answered someone else while its own request hung', async () => {
+      vi.useFakeTimers();
+      network.record(location.origin, false);
+      const answers = [new Promise<boolean>(() => {}), Promise.resolve(false), Promise.resolve(true)];
+      const probed = vi.fn(() => answers.shift()!);
+      const stayed = vi.fn();
+      const net = new Reconnect({ probe: probed, stayed });
+      net.show();
+      void net.attempt(true);
+      await vi.advanceTimersByTimeAsync(3000);
+      // It may be its own answer, on the way to it: the attempt goes on.
+      network.record(location.origin, true);
+      expect(probed).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(NET_PROBE_MS - 3000);
+      expect([net.open, net.busy, net.tries, probed.mock.calls.length]).toEqual([true, true, 0, 2]);
+      expect(stayed).not.toHaveBeenCalled();
+      // Without an answer all the same it waits as ever, and shakes for the "Try now" from before.
+      await vi.advanceTimersByTimeAsync(NET_CHECK_MS);
+      expect([net.open, net.busy, net.tries, net.total]).toEqual([true, false, 1, 10]);
+      expect(stayed).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(net.open).toBe(false);
+    });
+
+    it('takes a request that hangs until the deadline for a lost connection, as everyone does then', async () => {
+      vi.useFakeTimers();
+      hub(true);
+      await probe(new AbortController().signal);
+      vi.stubGlobal('fetch', (_: string, init: RequestInit) => {
+        return new Promise((__, reject) => {
+          init.signal!.addEventListener('abort', () => reject(init.signal!.reason as Error));
+        });
+      });
+      const net = new Reconnect({ probe });
+      net.show();
+      void net.attempt();
+      await vi.advanceTimersByTimeAsync(NET_PROBE_MS - 1);
+      expect(network.offline).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(network.offline).toBe(true);
+      // An attempt that ends early says nothing about the connection.
+      network.forget();
+      void net.attempt();
+      net.close();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(network.reached.size).toBe(0);
+    });
   });
 });
