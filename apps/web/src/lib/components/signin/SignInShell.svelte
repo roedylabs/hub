@@ -350,6 +350,7 @@
 
   h1 {
     margin: 20px 0 0;
+    outline: none;
     font-family: var(--font-serif);
     font-weight: 400;
     line-height: 1.1;
