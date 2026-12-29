@@ -60,6 +60,24 @@ describe('the account of the page', () => {
     expect(named()).toEqual([null, null, null, null]);
   });
 
+  it('goes to no other origin with a redirect, where that can be told without harm', async () => {
+    const { fetch } = hub();
+    const url = new URL('/x', location.href);
+    await appFetch('/x');
+    await appFetch('/x', { method: 'head', mode: 'cors' });
+    await appFetch(new Request(url));
+    await api('GET', 'apps');
+    // With `Referrer-Policy: no-referrer`, as the hub's own pages have it, Firefox and Safari would send `Origin: null`.
+    await appFetch('/x', { method: 'POST' });
+    await appFetch(new Request(url, { method: 'PUT' }));
+    // Without an account, and to another origin from the start, everything is up to the caller.
+    await appFetch('https://mail.example.test/jmap/');
+    shown = undefined;
+    await appFetch('/x');
+    const modes = fetch.mock.calls.map(([, init]) => init?.mode);
+    expect(modes).toEqual([...Array<string>(4).fill('same-origin'), ...Array<undefined>(4).fill(undefined)]);
+  });
+
   it('is named only once it is known, and leaves the request as it is until then', async () => {
     const { fetch, named } = hub();
     shown = undefined;

@@ -18,7 +18,7 @@
  * response" is a settable field (`network.unanswered`), so that an app adds
  * its own (Mail: `isJmapError(error, 'unreachable')`).
  */
-import { accountFor, accountNamed, inNameOf, noticeRefusal, sendingPage, type PageAccount } from '../account.ts';
+import { accountFor, accountNamed, inNameOf, noticeRefusal, reads, sendingPage, type PageAccount } from '../account.ts';
 import { texts } from '../i18n.ts';
 import { devLog } from './devlog.svelte.ts';
 
@@ -324,8 +324,7 @@ async function answerFor(input: RequestInfo | URL, init: RequestInit | undefined
     return await network.send(input, init);
   } catch (error) {
     const there = await recordUnanswered(input, init, error, epoch);
-    const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
-    if (!there || !/^(get|head)$/i.test(method)) throw error;
+    if (!there || !reads(input, init)) throw error;
     return network.send(input, init);
   }
 }

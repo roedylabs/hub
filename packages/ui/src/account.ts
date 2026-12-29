@@ -86,11 +86,20 @@ export function accountNamed(input: RequestInfo | URL, init?: RequestInit): stri
   return headersOf(input, init).get(ACCOUNT_HEADER) ?? undefined;
 }
 
-/** `init` for a request in the name of `account`. */
+/** Whether a request only reads (`GET`, `HEAD`). */
+export function reads(input: RequestInfo | URL, init?: RequestInit): boolean {
+  return /^(get|head)$/i.test(init?.method ?? (input instanceof Request ? input.method : 'GET'));
+}
+
+/**
+ * `init` for a request in the name of `account`. One that only reads does not follow a redirect to another origin, which
+ * would get the header too. Of others that cannot be told: on a page with `Referrer-Policy: no-referrer`, Firefox and
+ * Safari would send `Origin: null` with them, and an app may check that.
+ */
 export function inNameOf(account: string, input: RequestInfo | URL, init?: RequestInit): RequestInit {
   const headers = headersOf(input, init);
   headers.set(ACCOUNT_HEADER, account);
-  return { ...init, headers };
+  return { ...init, headers, ...(reads(input, init) ? { mode: 'same-origin' as const } : {}) };
 }
 
 /**

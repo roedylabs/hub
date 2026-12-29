@@ -440,6 +440,10 @@ header ([§ 3.2](#32-request-headers-the-hub-sends-to-the-app)).
   ([§ 3.5](#35-streaming-and-websocket)). Connected again, it may be someone
   else's: the app has its backend say first whose it is, and compares before it
   sends or shows anything.
+- **A redirect to another origin** takes the header along, and that origin has to
+  allow it (CORS). So the app's API answers with such an address, or the page
+  links to it, instead of redirecting a request there; `appFetch` does not follow
+  a `GET` to another origin.
 
 `connectHub()` of `@roedy/ui` does all this for the requests of `appFetch` (see
 its README). Without the package it is a few lines; the example app
