@@ -643,6 +643,25 @@ describe('someone else who has signed in in another tab', () => {
     expect(a.session.user?.id).toBe(ROBIN);
   });
 
+  it('is not brought up here by the answer to a change from before the sign-out', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    await a.run(() => a.profile.load());
+    const late = Promise.withResolvers<void>();
+    mock.after['PATCH auth/me'] = () => late.promise;
+    a.profile.editName();
+    a.profile.setName('Alex Rivera');
+    const saving = a.run(() => a.profile.saveName());
+    await rest();
+    expect(await a.signOut()).toBe('out');
+    mock.signIn(mock.robin);
+    mock.asked.length = 0;
+    late.resolve();
+    await saving;
+    await rest();
+    expect([a.session.user, mock.asked]).toEqual([null, []]);
+  });
+
   it('and out again leaves nobody to sign out here', async () => {
     const mock = hub(robins);
     const a = await openTab('A');
@@ -860,6 +879,28 @@ describe('a sign-in here while this tab still loads', () => {
     late.resolve();
     expect(await first).toBe('out');
     expect(mock.asked).toEqual(['A GET settings', 'A GET settings', 'A GET session']);
+  });
+
+  it('brings the settings also when an answer from before it, that nobody is signed in, arrives only then', async () => {
+    const mock = hub();
+    const a = await openTab('A');
+    // The session ends, and the hub's word on that takes its time.
+    const late = Promise.withResolvers<void>();
+    mock.signOut();
+    mock.after['GET session'] = () => late.promise;
+    void a.run(() => a.session.refreshUser());
+    await rest();
+    // Alex signs in once more on this page, which still shows them.
+    mock.signIn(mock.alex);
+    mock.after['GET settings'] = async () => {
+      late.resolve();
+      await rest();
+    };
+    mock.asked.length = 0;
+    expect(await a.signIn()).toBe('in');
+    await rest();
+    expect([a.session.user?.id, a.prefs.loaded, a.prefs.remote]).toEqual([ALEX, true, true]);
+    expect(mock.asked).toEqual(['A GET settings', 'A GET session', 'A GET settings']);
   });
 });
 

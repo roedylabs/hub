@@ -136,7 +136,7 @@ async function readBoth(own: number): Promise<Loaded> {
   // The newer one asks for the session itself, and a request beside it would void the answer it waits for.
   if (own !== loads) return newest;
   try {
-    await session.refreshUser();
+    await session.loadUser();
   } catch {
     return own === loads ? 'failed' : newest;
   }
@@ -144,8 +144,9 @@ async function readBoth(own: number): Promise<Loaded> {
   if (!session.authed) return 'out';
   session.announce();
   if (session.user) push.resume(session.user.id).catch(() => {});
-  // The hub answers again. The frame, which loads missing settings then, heard of it before the account was there.
-  if (lost && !prefs.remote && !prefs.loading) void loadSettings();
+  // The settings are missing. Either the hub answers again: the frame, which loads them then, heard of it before the
+  // account was there. Or an answer from before the sign-in, that nobody is signed in, took them along (`onEnd`).
+  if (!prefs.remote && !prefs.loading && (lost || !prefs.loaded)) void loadSettings();
   return 'in';
 }
 

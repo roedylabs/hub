@@ -195,8 +195,16 @@ export class Session {
     this.config = config;
   }
 
-  /** Reloads `session`, e.g. after sign-in. */
+  /**
+   * Reloads the account this tab shows. Where it shows nobody there is nothing to reload: the late answer to a request
+   * from before a sign-out would bring up whoever has signed in elsewhere since, without their settings.
+   */
   async refreshUser(): Promise<void> {
+    if (this.user) await this.loadUser();
+  }
+
+  /** Loads whoever is signed in now, after a sign-in here: for `loadSession` (`account.ts`), with the settings. */
+  async loadUser(): Promise<void> {
     // Only the most recent query counts: an older response (e.g. "signed out" from before sign-in) would otherwise discard the new session.
     const seq = ++this.#meSeq;
     const avatars = this.#avatars;
