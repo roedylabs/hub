@@ -1,6 +1,7 @@
 // Several tabs of one browser, each with its own copy of the modules, on one hub.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { m } from '#lib/paraglide/messages.js';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { RESET0, type Settings } from '#lib/state/prefs.svelte.ts';
 import { TAB_CHANNEL, type SessionInfo } from '#lib/state/session.svelte.ts';
@@ -68,8 +69,11 @@ function hub(robins: Partial<Settings> = {}, version = 1) {
   const casey = of({ ...SESSION.user, id: CASEY, email: 'casey@example.com', name: 'Casey Example' }, 1, {});
   let now: typeof alex | undefined = alex;
   let sessions = 1;
-  /** What happens once the hub has decided on a request (`GET settings`), before the answer arrives: once each. */
-  const after: Record<string, () => void> = {};
+  /**
+   * What happens once the hub has decided on a request (`GET settings`), before the answer arrives: once each. The
+   * answer waits for its promise.
+   */
+  const after: Record<string, () => unknown> = {};
   type Reply = { status?: number; body?: unknown };
   /** As often as it is asked, for the account of the session then. */
   const every = (reply: (account: NonNullable<typeof now>, body: unknown) => Reply | Promise<Reply>) =>
@@ -84,8 +88,8 @@ function hub(robins: Partial<Settings> = {}, version = 1) {
           : reply(now, body);
       const then = after[what];
       delete after[what];
-      then?.();
-      return answer;
+      const waits = then?.();
+      return waits instanceof Promise ? waits.then(() => answer) : answer;
     });
   const reach = (status: number, body?: unknown) =>
     every(({ user }) => {
@@ -710,6 +714,39 @@ describe('someone else who has signed in in another tab', () => {
     expect([mock.done, mock.named, mock.asked]).toEqual([[], [ALEX], [sent, ...follows('A')]]);
     expect([a.ui.toast?.text, a.ui.toast?.error]).toEqual([said, true]);
     expect([a.session.user, a.prefs.values]).toEqual([mock.robin.user, mock.robin.settings]);
+  });
+
+  it.each<[string, (tab: Tab) => Promise<unknown> | void, string | undefined]>([
+    ['this tab shows them by then', () => tell(ROBIN), ROBIN],
+    ['the one before signs out here', ({ signOut }) => signOut(), undefined],
+  ])('gets nothing that still waits behind another change of the one before when %s', async (_, change, shown) => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    await a.run(() => a.admin.load());
+    const first = Promise.withResolvers<void>();
+    mock.after['PUT admin/security'] = () => first.promise;
+    a.run(() => {
+      a.admin.pick('none');
+      a.admin.pick('admins');
+    });
+    if (shown) mock.signIn(mock.robin);
+    await a.run(() => change(a));
+    await rest();
+    mock.signIn(mock.robin);
+    expect(a.session.user?.id).toBe(shown);
+    mock.asked.length = 0;
+    first.resolve();
+    await rest();
+    // The first one was on its way as Alex's. The second has not gone out, which is said as if the hub had refused it.
+    expect([mock.done, mock.asked]).toEqual([[ALEX], []]);
+    const said = m.error_act({}, { locale: shown ? 'de' : 'en' });
+    expect([a.ui.toast?.text, a.ui.toast?.error]).toEqual([said, true]);
+    // What Robin does here goes out as ever.
+    expect(await a.signIn()).toBe('in');
+    await a.run(() => a.admin.load());
+    a.run(() => a.admin.pick('none'));
+    await rest();
+    expect([mock.done, mock.named.at(-1)]).toEqual([[ALEX, ROBIN], ROBIN]);
   });
 
   it('is found by the bell, too, which asks the hub itself', async () => {
