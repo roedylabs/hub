@@ -76,7 +76,10 @@ export interface ConnectHubOptions {
   accountChanged?: (now: SignedInUser | null) => void | Promise<void>;
 }
 
-/** So long the hub may take to say whose the page is: a service worker may have answers to what waits for that. */
+/**
+ * So long the hub may take to say who is signed in. Requests wait for that at the start, though a service worker may have
+ * answers to them, and after a refusal nothing else is asked meanwhile.
+ */
 const ANSWER_MS = 10_000;
 
 /** The user of a `GET /api/v1/session` body, else `null`. */
@@ -90,7 +93,7 @@ function userOf(body: unknown): SignedInUser | null {
 /** Who is signed in now, `null` for nobody; without an answer that says so it fails. */
 async function signedIn(): Promise<SignedInUser | null> {
   try {
-    const user = userOf(await api('GET', 'session'));
+    const user = userOf(await api('GET', 'session', undefined, { signal: AbortSignal.timeout(ANSWER_MS) }));
     if (user) return user;
   } catch (error) {
     if (isApiError(error, 401)) return null;

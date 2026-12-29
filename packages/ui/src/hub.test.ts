@@ -513,6 +513,32 @@ describe('connectHub: the account of the page', () => {
     await vi.waitFor(() => expect(accountChanged).toHaveBeenCalledWith(MAX));
   });
 
+  it('asks again with the next refusal, too, when the hub never answered who is signed in', async () => {
+    const state = hub();
+    const accountChanged = vi.fn();
+    disconnect = connectHub({ root: null, accountChanged });
+    await settled();
+    state.signedIn = MAX;
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    const { fetch } = globalThis;
+    // The question after this refusal gets no answer, and only that one.
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      if (path !== SESSION) return fetch(path, init);
+      vi.stubGlobal('fetch', fetch);
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
+      });
+    });
+    expect((await appFetch('/mail/api/v1/a')).status).toBe(409);
+    await settled();
+    deadline.abort(new DOMException('Too late', 'TimeoutError'));
+    await settled();
+    expect(accountChanged).not.toHaveBeenCalled();
+    expect((await appFetch('/mail/api/v1/b')).status).toBe(409);
+    await vi.waitFor(() => expect(accountChanged.mock.calls).toEqual([[MAX]]));
+  });
+
   it('is asked for once the hub can be reached, when the page was opened without a connection', async () => {
     const state = hub();
     state.down = true;
