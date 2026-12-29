@@ -11,7 +11,7 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/api.ts`) without the
  * installed-app header and maintenance mode.
  */
-import { accountFor } from './account.ts';
+import { accountFor, sendingPage } from './account.ts';
 import { fetchFor, network, recordUnanswered } from './state/network.svelte.ts';
 
 export const API_BASE = '/api/v1';
@@ -111,11 +111,12 @@ async function answerTo<T>(
   init: RequestInit,
   read: (res: Response) => Promise<T>,
 ): Promise<{ res: Response; body: T }> {
+  const sender = sendingPage();
   const named = account instanceof Promise ? await account : account;
   const { epoch } = network;
   let res: Response | undefined;
   try {
-    res = await fetchFor(named, url, init);
+    res = await fetchFor(named, sender, url, init);
     return { res, body: await read(res) };
   } catch (error) {
     // The body broke off after the headers (connection lost, `signal` expired): no answer either – also for the

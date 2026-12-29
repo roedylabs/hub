@@ -48,6 +48,11 @@ export function pageAccount(): string | undefined {
   return page?.id();
 }
 
+/** The page that sends a request now. What follows later, after a wait and with the answer, is for that one alone. */
+export function sendingPage(): PageAccount | null {
+  return page;
+}
+
 /** Waits until `asked` settles, but no longer than until `signal` aborts. */
 export async function waitFor(asked: Promise<unknown>, signal: AbortSignal): Promise<void> {
   const ended = Promise.withResolvers<void>();
@@ -89,21 +94,21 @@ export function inNameOf(account: string, input: RequestInfo | URL, init?: Reque
 }
 
 /**
- * What becomes of the answer to a request that the page sends now, in the name of `account`: it is passed on. If the hub
- * has refused the request for that, the page hears of it first. Not if it has gone by then, or shows someone else, whom
- * the request does not concern. But if it was not known yet whose the page is (`''`), whoever it turned out to be: they
- * have not got what was asked for.
+ * Passes on the answer to a request that `sender` has sent in the name of `account`. If the hub has refused it for that,
+ * the page hears of it first. Not if it has gone by then, or shows someone else, whom the request does not concern. But
+ * if it was not known yet whose the page is (`''`), whoever it turned out to be: they have not got what was asked for.
  */
-export function noticeRefusal(account: string): (response: Response) => Promise<Response> {
-  const sender = page;
-  return async (response) => {
-    if (response.status !== 409) return response;
-    const copy = response.clone();
-    const body = (await copy.json().catch(() => null)) as { error?: unknown } | null;
-    if (body?.error === 'account_mismatch' && sender && sender === page) {
-      const shown = sender.id();
-      if (account === '' || shown === undefined || shown === account) sender.refused(account);
-    }
-    return response;
-  };
+export async function noticeRefusal(
+  account: string,
+  response: Response,
+  sender: PageAccount | null,
+): Promise<Response> {
+  if (response.status !== 409) return response;
+  const copy = response.clone();
+  const body = (await copy.json().catch(() => null)) as { error?: unknown } | null;
+  if (body?.error === 'account_mismatch' && sender && sender === page) {
+    const shown = sender.id();
+    if (account === '' || shown === undefined || shown === account) sender.refused(account);
+  }
+  return response;
 }

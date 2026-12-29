@@ -150,6 +150,22 @@ describe('the account of the page', () => {
     }
   });
 
+  it.each([
+    ['appFetch', () => appFetch('/x')],
+    ['api', () => api('GET', 'apps').catch(() => {})],
+  ])('has nothing to do with a request of %s that has waited since the page before it', async (_, send) => {
+    const { named } = hub(error(409, 'account_mismatch'));
+    const answered = Promise.withResolvers<void>();
+    connectAccount({ id: () => '', asked: () => answered.promise, refused });
+    const waiting = send();
+    const next = vi.fn();
+    connectAccount({ id: () => ANNA, refused: next });
+    answered.resolve();
+    await waiting;
+    expect(named()).toEqual(['']);
+    expect([refused.mock.calls, next.mock.calls]).toEqual([[], []]);
+  });
+
   it('does not hear of other answers, nor of a refusal that is not about it', async () => {
     hub(error(409, 'version_mismatch'));
     await appFetch('/x');

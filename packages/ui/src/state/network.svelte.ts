@@ -18,7 +18,7 @@
  * response" is a settable field (`network.unanswered`), so that an app adds
  * its own (Mail: `isJmapError(error, 'unreachable')`).
  */
-import { accountFor, accountNamed, inNameOf, noticeRefusal } from '../account.ts';
+import { accountFor, accountNamed, inNameOf, noticeRefusal, sendingPage, type PageAccount } from '../account.ts';
 import { texts } from '../i18n.ts';
 import { devLog } from './devlog.svelte.ts';
 
@@ -300,16 +300,22 @@ function isTimeout(reason: unknown): boolean {
  * caller gets the answer (409 `account_mismatch`).
  */
 export const appFetch: typeof fetch = async (input, init) => {
-  if (originOf(input) !== originOf('/')) return fetchFor(undefined, input, init);
+  const sender = sendingPage();
+  if (originOf(input) !== originOf('/')) return fetchFor(undefined, sender, input, init);
   const account = accountNamed(input, init) ?? accountFor(signalOf(input, init));
   // At once if that is known: a page that is being closed sends nothing any later.
-  return fetchFor(account instanceof Promise ? await account : account, input, init);
+  return fetchFor(account instanceof Promise ? await account : account, sender, input, init);
 };
 
-/** `appFetch` in the name of `account`, or of none, whoever the page shows. */
-export function fetchFor(account: string | undefined, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+/** `appFetch` in the name of `account`, or of none, whoever the page shows. `sender`: the page it is for. */
+export function fetchFor(
+  account: string | undefined,
+  sender: PageAccount | null,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
   if (account === undefined) return answerFor(input, init);
-  return answerFor(input, inNameOf(account, input, init)).then(noticeRefusal(account));
+  return answerFor(input, inNameOf(account, input, init)).then((response) => noticeRefusal(account, response, sender));
 }
 
 async function answerFor(input: RequestInfo | URL, init: RequestInit | undefined): Promise<Response> {
