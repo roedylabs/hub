@@ -1233,6 +1233,16 @@ describe('SettingsRow', () => {
     await view.rerender({ val: 'December 12, 2026', valStyle: 'plain' });
     expect(value().querySelector('wbr')).toBeNull();
   });
+
+  it('gives an identifier as its label places to break at, since not every browser breaks at its hyphens', async () => {
+    const view = row({ label: '0193a5e2-7c41-5a8c1e4b6d20', labelStyle: 'mono' });
+    const label = () => view.container.querySelector('.lbl')!;
+    expect(label()).toHaveTextContent('0193a5e2-7c41-5a8c1e4b6d20');
+    for (const wbr of label().querySelectorAll('wbr[aria-hidden="true"]')) wbr.replaceWith('|');
+    expect(label().textContent).toBe('0193a5e2-|7c41-|5a8c1e4b6d20');
+    await view.rerender({ label: 'Two-step sign-in', labelStyle: 'plain' });
+    expect(label().querySelector('wbr')).toBeNull();
+  });
 });
 
 describe('SettingsHero’s title', () => {

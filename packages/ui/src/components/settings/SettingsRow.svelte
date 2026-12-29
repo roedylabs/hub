@@ -176,11 +176,9 @@
   }
 </script>
 
-<!-- An address breaks between its parts rather than inside a word. -->
-{#snippet value(text: string)}
-  {#each valStyle === 'mono' ? emailParts(text) : [text] as part, i (i)}{#if i}<wbr
-        aria-hidden="true"
-      />{/if}{part}{/each}
+<!-- An address or an identifier breaks between its parts rather than inside a word. -->
+{#snippet words(text: string, mono: boolean)}
+  {#each mono ? emailParts(text) : [text] as part, i (i)}{#if i}<wbr aria-hidden="true" />{/if}{part}{/each}
 {/snippet}
 
 <div
@@ -258,17 +256,17 @@
               style:font-size="{fs}px"
               style:font-weight={fw}
             >
-              {label}
+              {@render words(label, labelStyle === 'mono')}
             </span>
             {#if chips.length}<SettingsChips {chips} />{/if}
           </div>
           {#if desc}<span id={did} class="desc">{desc}</span>{/if}
           {#if desc2}<span class="desc2">{desc2}</span>{/if}
-          {#if val && isMobile}<span class="val2 {valStyle}">{@render value(val)}</span>{/if}
+          {#if val && isMobile}<span class="val2 {valStyle}">{@render words(val, valStyle === 'mono')}</span>{/if}
           {@render extra?.()}
         </div>
       </div>
-      {#if val && !isMobile}<span class="val {valStyle}">{@render value(val)}</span>{/if}
+      {#if val && !isMobile}<span class="val {valStyle}">{@render words(val, valStyle === 'mono')}</span>{/if}
       {#if controls}<div class="ctl">{@render controls()}</div>{/if}
       {#if nav}<span class="go" aria-hidden="true"><Icon name={nav.icon ?? 'ti-chevron-right'} /></span>{/if}
       {#if radio}<span class="mark" class:on={radio.checked} aria-hidden="true"><Icon name="ti-check" /></span>{/if}
