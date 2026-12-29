@@ -387,12 +387,14 @@
     opacity: 0.55;
   }
 
+  /* A word longer than the tile breaks rather than being cut off at its edge */
   .text {
     flex: 0 1 auto;
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 4px;
+    overflow-wrap: anywhere;
   }
 
   .desc {
