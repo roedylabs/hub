@@ -596,9 +596,12 @@ export class Notifications {
     return fresh;
   }
 
-  /** Someone else is signed in in the place of `account`: also when nobody is shown here, there is someone after all. */
+  /**
+   * Someone else is signed in in the place of `account`: also when nobody is shown here, there is someone after all, and
+   * when it is not known yet whose the list is, the answer on its way may be from before.
+   */
   readonly #onReplaced = (account: string) => {
-    if (this.#list.kind === 'signed-out' || account === this.#account) this.reset();
+    if (this.#account === null || account === this.#account) this.reset();
   };
 
   readonly #onVisible = () => {

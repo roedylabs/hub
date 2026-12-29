@@ -708,6 +708,12 @@ describe('<roedy-app-switcher>', () => {
     asked.length = 0;
     replaced('03L');
     expect(asked).toEqual([]);
+    // Back in the page it asks again, as it has not heard of anyone meanwhile.
+    document.body.append(element);
+    expect(asked).toEqual([
+      [APPS_URL, '03L'],
+      [SESSION_URL, undefined],
+    ]);
   });
 
   it('shows the hub’s entries alone without apps: no line, no message', async () => {

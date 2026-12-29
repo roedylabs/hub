@@ -3,7 +3,7 @@ import { TAG as MENU } from './account-menu.ts';
 import { APPS_URL, TAG as SWITCHER } from './app-switcher.ts';
 import { AccountMismatch, onReplaced, replaced, request, SESSION_URL } from './base.ts';
 import './frame.ts';
-import { LIST_URL } from './notifications.ts';
+import { LIST_URL, notifications } from './notifications.ts';
 
 const BELL = 'roedy-notification-bell';
 
@@ -16,7 +16,13 @@ function mockHub() {
     robin: { id: '02K', name: 'Robin Example', app: 'Contacts', title: 'For Robin' },
   };
   type Person = (typeof people)['alex'];
-  const hub = { ...people, now: people.alex as Person | null, asked: [] as [string, string | undefined][] };
+  const hub = {
+    ...people,
+    now: people.alex as Person | null,
+    asked: [] as [string, string | undefined][],
+    /** Until when the answer to the next request for a path is on its way: whose it is, is decided before. */
+    late: {} as Record<string, Promise<void> | undefined>,
+  };
   const answer = (path: string, { id, name, app, title }: Person): unknown => {
     if (path === SESSION_URL) return { user: { id, name, email: 'x@example.com' }, prefs: {}, hub: {} };
     if (path === APPS_URL) return { apps: [{ slug: 'x', name: app, url: '/x/', icon: '/x.svg' }] };
@@ -29,7 +35,10 @@ function mockHub() {
     hub.asked.push([`${init.method ?? 'GET'} ${path}`, account]);
     if (!hub.now) return Promise.resolve(json({ error: 'unauthorized' }, 401));
     const refused = account !== undefined && account !== hub.now.id && path !== SESSION_URL;
-    return Promise.resolve(refused ? json({ error: 'account_mismatch' }, 409) : json(answer(path, hub.now)));
+    const reply = refused ? json({ error: 'account_mismatch' }, 409) : json(answer(path, hub.now));
+    const late = hub.late[path] ?? Promise.resolve();
+    delete hub.late[path];
+    return late.then(() => reply);
   };
   vi.stubGlobal('fetch', vi.fn(fetch));
   return hub;
@@ -129,6 +138,33 @@ describe('the frame of a page', () => {
     const { length } = hub.asked;
     await settle();
     expect(hub.asked).toHaveLength(length);
+  });
+
+  it.each([
+    ['the switcher, which opens', SWITCHER, APPS_URL, true],
+    ['the bell, which opens', BELL, LIST_URL, true],
+    ['the switcher, which asks again', SWITCHER, APPS_URL, false],
+    ['the bell, which asks again', BELL, LIST_URL, false],
+  ])('shows them also in %s, when an answer from before comes after all', async (_, tag, path, first) => {
+    const hub = mockHub();
+    const answered = Promise.withResolvers<void>();
+    // The bell's list is the document's, so it is there from the test before.
+    notifications.reset();
+    if (first) hub.late[path] = answered.promise;
+    document.body.append(...[MENU, SWITCHER, BELL].map((name) => document.createElement(name)));
+    await settle();
+    if (!first) {
+      hub.late[path] = answered.promise;
+      element(tag).refresh();
+    }
+    // The menu finds out while the answer for Alex is on its way.
+    hub.now = hub.robin;
+    element(MENU).refresh();
+    await settle();
+    answered.resolve();
+    await settle();
+    open();
+    expect(shown()).toEqual(['Robin Example', 'Contacts', 'For Robin']);
   });
 
   it.each([

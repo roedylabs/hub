@@ -47,17 +47,7 @@
  * closes. Parts: `button`, `menu`.
  */
 import { LOGOS, type HubEntryKey, type LogoKey } from '#lib/brand.ts';
-import {
-  AccountMismatch,
-  adoptStyles,
-  localPath,
-  onReplaced,
-  plainClick,
-  request,
-  SESSION_URL,
-  signInPath,
-  STALE_MS,
-} from './base.ts';
+import { adoptStyles, localPath, onReplaced, plainClick, request, SESSION_URL, signInPath, STALE_MS } from './base.ts';
 import { icon, type IconName } from './icons.ts';
 import { Layer } from './layer.ts';
 import { MESSAGES, localeOf, type Locale, type Messages } from './messages.ts';
@@ -225,7 +215,7 @@ async function getJson(url: string, account?: string | null): Promise<{ status: 
 
 /**
  * Loads what the menu shows; on a network or server error `failed`. With the `account` it shows by now, the apps are that
- * one's – or, if someone else is signed in in its place, theirs.
+ * one's: if someone else is signed in in its place, the hub refuses them, and the menu hears of that (`onReplaced`).
  */
 export async function loadView(account: string | null = null): Promise<View> {
   try {
@@ -234,8 +224,8 @@ export async function loadView(account: string | null = null): Promise<View> {
     const parsed = parseApps(apps.body);
     if (!parsed) return { kind: 'failed' };
     return { kind: 'ready', apps: parsed, links: parseLinks(session?.body), account: idOf(session?.body) ?? account };
-  } catch (error) {
-    return error instanceof AccountMismatch ? loadView() : { kind: 'failed' };
+  } catch {
+    return { kind: 'failed' };
   }
 }
 
@@ -253,6 +243,8 @@ export class RoedyAppSwitcher extends HTMLElement {
   #view: View = { kind: 'loading' };
   #loadedAt = 0;
   #loading: Promise<void> | null = null;
+  /** Counts how often someone else has turned up: what was asked for before that is dropped. */
+  #generation = 0;
   /** After "Try again": focus on the first item once the result is there. */
   #retried = false;
   #scheme: MediaQueryList | null = null;
@@ -321,11 +313,16 @@ export class RoedyAppSwitcher extends HTMLElement {
     this.#applyTheme();
     this.#layer.connect();
     this.#label();
-    // Also when it shows nobody: someone is signed in, after all.
+    // Unless it shows them already. Also when it shows nobody, as someone is signed in after all, or not yet: an answer
+    // that is still on its way may be from before.
     this.#stop = onReplaced((account) => {
       const view = this.#view;
-      if (view.kind === 'ready' && view.account === account) this.#view = { ...view, account: null };
-      else if (view.kind !== 'signed-out') return;
+      if (view.kind === 'ready') {
+        if (view.account !== null && view.account !== account) return;
+        this.#view = { ...view, account: null };
+      }
+      this.#generation++;
+      this.#loading = null;
       void this.refresh();
     });
     if (!this.#loadedAt) void this.refresh();
@@ -335,6 +332,8 @@ export class RoedyAppSwitcher extends HTMLElement {
     this.#scheme?.removeEventListener('change', this.#applyTheme);
     this.#stop?.();
     this.#stop = null;
+    // Outside the page it does not hear of anyone else: back in it, it asks again.
+    this.#loadedAt = 0;
     this.#layer.disconnect();
   }
 
@@ -350,7 +349,10 @@ export class RoedyAppSwitcher extends HTMLElement {
   /** Fetches the apps and the hub's links again. */
   refresh(): Promise<void> {
     const account = this.#view.kind === 'ready' ? this.#view.account : null;
+    const generation = this.#generation;
     this.#loading ??= loadView(account).then((view) => {
+      // Someone else has turned up meanwhile: what they can open is asked for already.
+      if (generation !== this.#generation) return this.#loading ?? undefined;
       // A failed refresh keeps the apps already shown.
       if (view.kind !== 'failed' || this.#view.kind !== 'ready') this.#view = view;
       this.#loadedAt = Date.now();
