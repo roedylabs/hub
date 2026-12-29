@@ -861,13 +861,15 @@
     if (scroller) scroller.scrollTop = 0;
   });
 
-  // The page and "Couldn't load your settings" take each other's place, at the same address: the control that had the
-  // focus goes, also one in a sheet that the page put on the body, and the focus would fall back on the document. The
-  // heading, which both have, takes it; a control that stays keeps it. "No connection" can lie over them meanwhile and
-  // gives the focus back when it closes; when that control is gone, the same applies.
+  // The page and "Couldn't load your settings" take each other's place, at the same address, and so do the pages of two
+  // accounts (`opened`): the control that had the focus goes, also one in a sheet that the page put on the body, and the
+  // focus would fall back on the document. The heading, which each has, takes it; a control that stays keeps it. "No
+  // connection" can lie over them meanwhile and gives the focus back when it closes; when that control is gone, the same
+  // applies.
   let contentFocus: { path: string; covered: boolean; focused: boolean } | null = null;
   $effect.pre(() => {
     void missingPage;
+    void accountId;
     const covered = net.open;
     const at = path;
     const before = contentFocus?.path === at ? contentFocus : null;
@@ -878,7 +880,10 @@
     void tick().then(() => {
       const now = document.activeElement;
       if (at !== path || (now && now !== document.body && now.isConnected)) return;
-      document.getElementById('st-h1')?.focus({ preventScroll: true });
+      const heading = scroller?.querySelector('h1');
+      // The headings of Start's pages take no focus by themselves.
+      if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+      heading?.focus({ preventScroll: true });
     });
   });
 

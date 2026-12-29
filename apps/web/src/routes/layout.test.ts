@@ -338,6 +338,40 @@ describe('root layout', () => {
     },
   );
 
+  it.each([
+    ['/hub/start', '<h1>Page heading</h1>'],
+    ['/hub/account/log', '<h1 id="st-h1" tabindex="-1">Page heading</h1>'],
+  ])(
+    'gives the focus of a control that goes with %s to the heading then, and leaves it on others',
+    async (path, h1) => {
+      const opened = createRawSnippet(() => ({ render: () => `<div>${h1}<button type="button">In it</button></div>` }));
+      const next = sessionOf({ id: '01K', email: 'jordan@example.com', name: 'Jordan Example' });
+      // Each account is read twice: to find out, and with its settings.
+      const { view } = renderAt(
+        path,
+        true,
+        {},
+        {
+          'GET session': [SESSION, next, next, SESSION, SESSION].map((body) => ({ body })),
+          'GET settings': Array.from({ length: 3 }, () => ({ body: { version: 1, settings: { lang: 'en' } } })),
+        },
+        opened,
+      );
+      const inside = await view.findByRole('button', { name: 'In it' });
+      inside.focus();
+      await session.refreshUser();
+      await vi.waitFor(() => expect(inside).not.toBeInTheDocument());
+      await vi.waitFor(() => expect(view.getByRole('heading', { level: 1, name: 'Page heading' })).toHaveFocus());
+
+      const outside = view.getByRole('button', { name: 'Jordan Example' });
+      outside.focus();
+      await session.refreshUser();
+      await vi.waitFor(() => expect(outside).toHaveAccessibleName(SESSION.user.name));
+      await tick();
+      expect(outside).toHaveFocus();
+    },
+  );
+
   it('shows a signed-in account without administrator rights only the maintenance page', async () => {
     const maintenance = {
       message: { en: 'Moving to a new server.', de: 'Umzug auf einen neuen Server.' },
