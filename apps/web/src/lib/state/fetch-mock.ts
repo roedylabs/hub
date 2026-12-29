@@ -1,5 +1,5 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/state/fetch-mock.ts`).
-import { network } from '@roedy/ui';
+import { ACCOUNT_HEADER, network } from '@roedy/ui';
 import { vi } from 'vitest';
 
 export interface Call {
@@ -7,6 +7,8 @@ export interface Call {
   path: string;
   body: unknown;
   headers: Record<string, string>;
+  /** The account it names; `null` for none. */
+  account: string | null;
 }
 
 /** `raw` is sent as it is (e.g. a CSV file), `body` as JSON. */
@@ -31,11 +33,13 @@ export function mockApi(routes: Record<string, Reply[]>) {
   const fetch = vi.fn((input: string, init: RequestInit = {}): Promise<Response> => {
     const method = init.method ?? 'GET';
     const path = input.replace(/^\/api\/v1\//, '');
+    const headers = init.headers instanceof Headers ? Object.fromEntries(init.headers) : init.headers;
     const call: Call = {
       method,
       path,
       body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
-      headers: (init.headers ?? {}) as Record<string, string>,
+      headers: (headers ?? {}) as Record<string, string>,
+      account: new Headers(init.headers).get(ACCOUNT_HEADER),
     };
     const asked = path === 'public/config' && init.cache === 'no-store';
     if (!asked) calls.push(call);

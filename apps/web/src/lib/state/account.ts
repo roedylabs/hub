@@ -4,14 +4,18 @@
  * mail has reset (then the server has already ended all sessions). Also what
  * the hub's open tabs tell each other: sign-in, sign-out, saved settings and a
  * change of the account's name, photo or colour. A tab that missed another
- * one's sign-in finds out by itself (`resync`).
+ * one's sign-in finds out by itself: every request of a page names the account
+ * it shows (`connectAccount`), and once the hub refuses one for that, the tab
+ * catches up (`resync`). That is all there is to do about it: nothing of the
+ * request happened, and nobody sends it again.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/account.ts`) without
  * the state of mail accounts; push registers this browser again after every
  * sign-in.
  */
-import { api, ApiError, network, ui } from '@roedy/ui';
+import { api, ApiError, connectAccount, isApiError, network, ui } from '@roedy/ui';
 import { push } from '#lib/push.svelte.ts';
+import { isGuestPath } from '#lib/routes.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -19,29 +23,36 @@ import { forgetRecent } from '#lib/search.svelte.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
+import { onReplaced } from '../../frame/base.ts';
 
 /** So often in a row `resync` reads: when someone else has signed in once more meanwhile, or the settings did not come. */
 const MAX_ROUNDS = 3;
 /** Someone else is signed in, as this tab has learned, and it has not read yet who and with which settings. */
 let behind = false;
-/** A `resync` runs. */
-let resyncing = false;
+/** The `resync` that runs, for all who ask meanwhile. */
+let resyncing: Promise<void> | null = null;
 /** The `loadSession`s that run: each reads both itself, and a request for the session beside it would void its answer. */
 let reading = 0;
 
 /** The account, its settings or both are to be read again. */
 const outdated = () => behind || prefs.mismatched;
 
+/** The account the page shows. The pages for guests show none: they are for whoever opens them, a sign-in above all. */
+const shown = () => (isGuestPath(location.pathname) ? undefined : session.user?.id);
+
 /**
- * Someone else has signed in, and this tab learns of it without a word from theirs: the server has refused a change for
- * the account shown here (409 `account_mismatch`), or the account and the settings that loaded are not the same
- * person's. Reads both again, the account first: for another one `onEnd` starts afresh. For the same one – it may have
- * been the settings that were out of date – they follow. Without an answer it waits until the connection is back.
+ * Someone else has signed in, and this tab learns of it without a word from theirs: the hub has refused a request in
+ * the name of the account shown here (409 `account_mismatch`), or the account and the settings that loaded are not the
+ * same person's. Reads both again, the account first: for another one `onEnd` starts afresh. For the same one – it may
+ * have been the settings that were out of date – they follow. Without an answer it waits until the connection is back.
+ * Neither of the two names an account: they tell whose they are.
  */
-export async function resync(): Promise<void> {
+function resync(): Promise<void> {
   behind = true;
-  if (resyncing) return;
-  resyncing = true;
+  return (resyncing ??= Promise.resolve().then(catchUp));
+}
+
+async function catchUp(): Promise<void> {
   try {
     for (let round = 1; outdated() && !reading && session.user && round <= MAX_ROUNDS; round++) {
       behind = false;
@@ -53,7 +64,7 @@ export async function resync(): Promise<void> {
   } catch {
     behind = true;
   } finally {
-    resyncing = false;
+    resyncing = null;
   }
 }
 
@@ -141,6 +152,11 @@ session.onAnnounced(() => {
 });
 // That someone else has signed in shows here also without a message: from a tab that is closed by then, say, or one that
 // had not read the account yet.
+connectAccount({ id: shown, refused: () => void resync() });
+// The bell is part of the frame, which sends its requests itself.
+onReplaced((account) => {
+  if (account === shown()) void resync();
+});
 prefs.onMismatch(
   () => session.user?.id,
   () => void resync(),
@@ -169,16 +185,26 @@ export function forgetAccount(signedOut = true): void {
 }
 
 /**
- * Sends pending settings, signs out at the server (docs/app-contract.md › Signing out) and discards the state.
- * `false` if signing out failed (then everything stays as it is); 401 means "already signed out".
+ * Sends pending settings, signs out at the server (docs/app-contract.md › Signing out) and discards the state: `out`,
+ * also when nobody was signed in any more. `failed`: everything stays as it is. `switched`: someone else has signed in
+ * since, whose session stays, and this tab shows them.
  */
-export async function signOut(): Promise<boolean> {
+export async function signOut(): Promise<'out' | 'failed' | 'switched'> {
+  // The one who signs out: the tab may show someone else by the time the settings are through.
+  const account = shown() ?? null;
   await prefs.settled();
   try {
-    await api('POST', 'auth/logout');
+    await api('POST', 'auth/logout', undefined, { account });
   } catch (error) {
-    if (!(error instanceof ApiError && error.status === 401)) return false;
+    if (isApiError(error, 409, 'account_mismatch')) {
+      // Until the tab has caught up, unless it had before.
+      await resyncing;
+      // Nobody is signed in any more: `onEnd` has discarded the state.
+      if (!session.user) return 'out';
+      return session.user.id === account ? 'failed' : 'switched';
+    }
+    if (!(error instanceof ApiError && error.status === 401)) return 'failed';
   }
   forgetAccount();
-  return true;
+  return 'out';
 }

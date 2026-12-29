@@ -50,12 +50,14 @@ const ROBIN = '02K';
 const CASEY = '03L';
 
 /**
- * The hub with three accounts and their settings; Alex is signed in, in every tab, as one browser has one session. `asked`
- * lists the requests, each with its tab, and `named` whose each change is said to be.
+ * The hub with three accounts and their settings; Alex is signed in, in every tab, as one browser has one session. It
+ * refuses a request in the name of anyone else. `asked` lists the requests, each with its tab, `named` in whose name the
+ * changes among them came, and `done` whom one that stores nothing here has reached.
  */
 function hub(robins: Partial<Settings> = {}, version = 1) {
   const asked: string[] = [];
   const named: unknown[] = [];
+  const done: string[] = [];
   const of = (user: SessionInfo['user'], at: number, settings: Partial<Settings>) => ({
     user,
     version: at,
@@ -71,14 +73,13 @@ function hub(robins: Partial<Settings> = {}, version = 1) {
   type Reply = { status?: number; body?: unknown };
   /** As often as it is asked, for the account of the session then. */
   const every = (reply: (account: NonNullable<typeof now>, body: unknown) => Reply | Promise<Reply>) =>
-    Array.from({ length: 50 }, () => ({ method, path, body }: Call) => {
+    Array.from({ length: 50 }, () => ({ method, path, body, account }: Call) => {
       const what = `${method} ${path}`;
       asked.push(`${running.getStore()!.name} ${what}`);
-      const id = (body as { id?: string } | undefined)?.id;
-      if (body) named.push(id);
+      if (method !== 'GET') named.push(account);
       const answer = !now
         ? { status: 401, body: { error: 'unauthorized' } }
-        : id !== undefined && id !== now.user.id
+        : account !== null && account !== now.user.id
           ? { status: 409, body: { error: 'account_mismatch' } }
           : reply(now, body);
       const then = after[what];
@@ -86,13 +87,20 @@ function hub(robins: Partial<Settings> = {}, version = 1) {
       then?.();
       return answer;
     });
-  /** `GET auth/me` of the account as it is now. */
+  const reach = (status: number, body?: unknown) =>
+    every(({ user }) => {
+      done.push(user.id);
+      return { status, body };
+    });
+  /** `GET auth/me` of the account as it is now: with a new address that waits for its confirmation. */
+  const change = { email: 'new@example.com', expires_at: '2026-12-30T10:00:00Z' };
   const me = ({ user }: NonNullable<typeof now>) => ({
     id: user.id,
     email: user.email,
     display_name: user.name,
     role: user.role,
     avatar: user.avatar,
+    email_change: change,
   });
   const stored = ({ user, version, settings }: NonNullable<typeof now>) => ({ id: user.id, version, settings });
   mockApi({
@@ -112,6 +120,11 @@ function hub(robins: Partial<Settings> = {}, version = 1) {
       account.user = { ...account.user, avatar: { ...account.user.avatar, color: (body as { color: string }).color } };
       return { body: { avatar: account.user.avatar } };
     }),
+    'POST auth/me/email/resend': reach(200, change),
+    'POST auth/sessions/revoke-others': reach(204),
+    'GET admin/security': every(() => ({ body: { mfa_required: 'admins' } })),
+    'PUT admin/security': reach(204),
+    'GET users': every(() => ({ body: { users: [] } })),
     'POST auth/logout': every(() => {
       now = undefined;
       return { status: 204 };
@@ -133,6 +146,7 @@ function hub(robins: Partial<Settings> = {}, version = 1) {
   return {
     asked,
     named,
+    done,
     after,
     alex,
     robin,
@@ -170,13 +184,26 @@ async function openTab(name: string, zone = 'Europe/Berlin', signedIn = true) {
     const { session } = await import('#lib/state/session.svelte.ts');
     const { loadSession, loadSettings, signOut } = await import('#lib/state/account.ts');
     const { ProfilePage } = await import('#lib/profile.svelte.ts');
+    const { OtherDevices } = await import('#lib/other-devices.svelte.ts');
+    const { AdminSecurity } = await import('#lib/admin-security.svelte.ts');
+    const { replaced } = await import('../../frame/base.ts');
     session.watchTabs();
     if (signedIn) {
       await session.load();
       await loadSettings();
     }
-    const profile = new ProfilePage();
-    return { prefs, session, profile, network, ui, signIn: () => run(loadSession), signOut: () => run(signOut) };
+    const pages = { profile: new ProfilePage(), devices: new OtherDevices(), admin: new AdminSecurity() };
+    const [signIn, out] = [() => run(loadSession), () => run(signOut)];
+    return {
+      prefs,
+      session,
+      ...pages,
+      network,
+      ui,
+      signIn,
+      signOut: out,
+      replaced: (id: string) => run(() => replaced(id)),
+    };
   });
   await rest();
   return { ...tab, run, device };
@@ -569,16 +596,54 @@ describe('someone else who has signed in in another tab', () => {
     expect(mock.asked).toEqual(['A PUT settings', ...heard('A'), ...heard('A'), ...heard('A')]);
   });
 
-  it('does not hold up the sign-out with a change for the one before', async () => {
+  it.each<[string, (tab: Tab) => void, string[]]>([
+    ['', () => {}, []],
+    [', nor by a change that goes out before', ({ prefs }) => prefs.set({ mode: 'dark' }), ['A PUT settings']],
+  ])('stays signed in when the one before signs out here%s: this tab only follows', async (_, change, sent) => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.asked.length = 0;
+    mock.named.length = 0;
+    mock.signIn(mock.robin);
+    a.run(() => change(a));
+    expect(await a.signOut()).toBe('switched');
+    await rest();
+    isRobins(a, mock);
+    // However far this tab had come by then, it is Alex who signs out.
+    expect(mock.named).toEqual([...sent.map(() => ALEX), ALEX]);
+    expect(mock.asked.filter((what) => what === 'A POST auth/logout')).toHaveLength(1);
+    expect(mock.robin.settings.mode).toBeNull();
+    // Whoever signs out from now on is Robin.
+    expect(await a.signOut()).toBe('out');
+    expect([mock.named.at(-1), a.session.user]).toEqual([ROBIN, null]);
+  });
+
+  it('and out again leaves nobody to sign out here', async () => {
     const mock = hub(robins);
     const a = await openTab('A');
     mock.signIn(mock.robin);
-    // Who is signed in is asked, but nobody waits for the answer.
-    const asking = vi.spyOn(a.session, 'refreshUser').mockReturnValue(new Promise(() => {}));
-    a.run(() => a.prefs.set({ mode: 'dark' }));
-    expect(await a.signOut()).toBe(true);
-    expect(asking).toHaveBeenCalledOnce();
-    expect([a.session.user, mock.robin.settings.mode]).toEqual([null, null]);
+    mock.after['POST auth/logout'] = mock.signOut;
+    expect(await a.signOut()).toBe('out');
+    expect([a.session.user, a.prefs.values]).toEqual([null, RESET0]);
+  });
+
+  it('and is gone again, or cannot be asked for, leaves the account signed in: the sign-out has failed', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.signIn(mock.robin);
+    mock.after['POST auth/logout'] = () => mock.signIn(mock.alex);
+    expect(await a.signOut()).toBe('failed');
+    await rest();
+    expect([a.session.user?.id, a.prefs.mismatched]).toEqual([ALEX, false]);
+
+    mock.signIn(mock.robin);
+    mock.after['POST auth/logout'] = () => a.network.simulate(true);
+    expect(await a.signOut()).toBe('failed');
+    expect(a.session.user?.id).toBe(ALEX);
+    // Once the connection is back, the tab follows.
+    a.run(() => a.network.simulate(false));
+    await rest();
+    isRobins(a, mock);
   });
 
   it.each<[string, (tab: Tab) => Promise<void>, string]>([
@@ -612,6 +677,66 @@ describe('someone else who has signed in in another tab', () => {
     expect([a.profile.me?.display_name, a.profile.nameDraft]).toEqual(['Robin Example', null]);
   });
 
+  it.each<[string, (tab: Tab) => Promise<unknown> | void, string, string]>([
+    [
+      '"Sign out all others"',
+      ({ devices }) => devices.signOut(),
+      'A POST auth/sessions/revoke-others',
+      'Couldn’t sign out the other devices',
+    ],
+    [
+      '"Resend link"',
+      ({ profile }) => profile.resend(),
+      'A POST auth/me/email/resend',
+      'That didn’t work. Please try again.',
+    ],
+    [
+      'a change in the administration',
+      ({ admin }) => admin.pick('none'),
+      'A PUT admin/security',
+      'That didn’t work. Please try again.',
+    ],
+  ])('keeps what is theirs when the page still shows the one before and sends %s, which failed', async (...row) => {
+    const [, change, sent, said] = row;
+    const mock = hub(robins);
+    const a = await openTab('A');
+    await a.run(() => Promise.all([a.profile.load(), a.admin.load()]));
+    mock.asked.length = 0;
+    mock.named.length = 0;
+    mock.signIn(mock.robin);
+    await a.run(() => change(a));
+    await rest();
+    // Refused, and nobody sends it again. That it failed is said, and still when the page shows who is signed in now.
+    expect([mock.done, mock.named, mock.asked]).toEqual([[], [ALEX], [sent, ...follows('A')]]);
+    expect([a.ui.toast?.text, a.ui.toast?.error]).toEqual([said, true]);
+    expect([a.session.user, a.prefs.values]).toEqual([mock.robin.user, mock.robin.settings]);
+  });
+
+  it('is found by the bell, too, which asks the hub itself', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.asked.length = 0;
+    mock.signIn(mock.robin);
+    // It had shown yet another one, whom this tab does not show.
+    a.replaced('03C');
+    await rest();
+    expect(mock.asked).toEqual([]);
+    a.replaced(ALEX);
+    await rest();
+    isRobins(a, mock);
+    expect(mock.asked).toEqual(follows('A'));
+  });
+
+  it('gets the pages for guests to themselves: what is sent there is for whoever opens them', async () => {
+    const mock = hub(robins);
+    const a = await openTab('A');
+    mock.signIn(mock.robin);
+    vi.stubGlobal('location', new URL('http://localhost/login?reauth=1'));
+    await a.run(() => a.devices.signOut());
+    await rest();
+    expect([mock.done, mock.named, a.session.user?.id]).toEqual([[ROBIN], [null], ALEX]);
+  });
+
   it('is found also when the page is behind this tab, which knows only of someone in between', async () => {
     const mock = hub(robins);
     const a = await openTab('A');
@@ -624,8 +749,9 @@ describe('someone else who has signed in in another tab', () => {
     mock.signIn(mock.robin);
     await a.run(() => a.profile.setColor('sky'));
     await rest();
+    // The page has followed this tab, and the read for Casey was refused in turn.
     isRobins(a, mock);
-    expect(a.profile.me?.id).toBe(ROBIN);
+    expect(a.profile.me).toBeNull();
     expect([mock.alex, mock.casey, mock.robin].map(({ user }) => user.avatar.color)).toEqual([null, null, null]);
   });
 });

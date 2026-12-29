@@ -17,6 +17,7 @@ import {
   vertical,
 } from './app-switcher.ts';
 import { RoedyAppSwitcher as FromFrame } from './frame.ts';
+import { replaced } from './base.ts';
 import { localeOf } from './messages.ts';
 import { CSS } from './styles.ts';
 
@@ -635,6 +636,58 @@ describe('<roedy-app-switcher>', () => {
     await vi.waitFor(() => expect(fetch.mock.calls.length).toBeGreaterThan(calls));
     await element.refresh();
     expect(items(element).map(label)).toContain('Mail');
+  });
+
+  it('asks for the apps of the one it shows, and shows those of someone else who is signed in by now', async () => {
+    let now = { id: '01J', role: 'admin', apps: APPS.apps };
+    const asked: [string, string | undefined][] = [];
+    const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+    const fetch = vi.fn((url: string, init: RequestInit) => {
+      const account = (init.headers as Record<string, string>)['X-Roedy-Account'];
+      asked.push([url, account]);
+      const { apps, ...user } = now;
+      const admin = user.role === 'admin' ? '/hub/admin' : null;
+      const reply =
+        url === SESSION_URL
+          ? answer(200, { user, hub: { ...SESSION.hub, admin } })
+          : account !== undefined && account !== user.id
+            ? answer(409, { error: 'account_mismatch' })
+            : answer(200, { apps });
+      return Promise.resolve(reply);
+    });
+    vi.stubGlobal('fetch', fetch);
+    const element = await mount();
+    toggle(element).click();
+    // Whose they are the hub says with the first answer.
+    expect(asked.splice(0)).toEqual([
+      [APPS_URL, undefined],
+      [SESSION_URL, undefined],
+    ]);
+    await element.refresh();
+    expect(asked.splice(0)[0]).toEqual([APPS_URL, '01J']);
+    expect(items(element).map(label)).toEqual(['Start', 'Account', 'Admin', 'Mail', 'Contacts']);
+
+    now = { id: '02K', role: 'user', apps: APPS.apps.slice(1) };
+    await element.refresh();
+    expect(items(element).map(label)).toEqual(['Start', 'Account', 'Contacts']);
+    expect(asked.splice(0)).toEqual([
+      [APPS_URL, '01J'],
+      [SESSION_URL, undefined],
+      [APPS_URL, undefined],
+      [SESSION_URL, undefined],
+    ]);
+
+    // Another part of the frame may find out first, which then concerns this one or not.
+    now = { id: '03L', role: 'user', apps: [] };
+    replaced('01J');
+    await vi.waitFor(() => Promise.resolve());
+    expect(asked).toEqual([]);
+    replaced('02K');
+    await vi.waitFor(() => expect(items(element).map(label)).toEqual(['Start', 'Account']));
+    element.remove();
+    asked.length = 0;
+    replaced('03L');
+    expect(asked).toEqual([]);
   });
 
   it('shows the hub’s entries alone without apps: no line, no message', async () => {

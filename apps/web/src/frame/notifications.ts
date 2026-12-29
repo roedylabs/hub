@@ -24,11 +24,13 @@
  * row whose removal is under way stays out of every list and its number until
  * the hub has answered; it keeps its place for the case that it comes back.
  *
- * What is read names the session of its list. With another one signed in by
- * now, in another tab for instance, the hub refuses it, so that nothing of
- * that account turns read, and the list is fetched anew.
+ * What is sent names the account of the list. With someone else signed in by
+ * now, in another tab for instance, the hub refuses it and the list starts
+ * over, for them – as it does when another part of the frame finds out
+ * (`onReplaced`). What is read names the session of the list as well: once
+ * that is another one, nothing turns read, and the list is fetched anew.
  */
-import { localPath, request } from './base.ts';
+import { localPath, onReplaced, request } from './base.ts';
 import { subscribe } from './live.ts';
 import { fill, type BellMessages, type Locale } from './messages.ts';
 
@@ -70,6 +72,8 @@ export interface NotificationList {
   more: boolean;
   /** The ID of the session the hub answered in; `null` if it does not say. */
   session: string | null;
+  /** The ID of the account whose they are; `null` if the hub does not say. */
+  account: string | null;
 }
 
 /** Why a list could not be fetched: the hub's error, or no answer at all (`status` `null`). */
@@ -83,8 +87,8 @@ export type NotificationsView =
   | { kind: 'loading' }
   | LoadFailure
   | { kind: 'signed-out' }
-  /** The newest ones, `limit` of them asked for; without `more` these are all. `session`: as in `NotificationList`. */
-  | { kind: 'ready'; items: NotificationItem[]; more: boolean; limit: number; session: string | null };
+  /** The newest ones, `limit` of them asked for; without `more` these are all. The rest as in `NotificationList`. */
+  | ({ kind: 'ready'; limit: number } & Omit<NotificationList, 'unread'>);
 
 /** What changed; without any of them a fetch has failed and the list stays. */
 export interface NotificationsChange {
@@ -112,7 +116,7 @@ function parseApp(value: unknown): NotificationApp | null {
 
 /** The list of a `GET /api/v1/notifications` body; entries without the needed fields are left out. */
 export function parseList(body: unknown): NotificationList | null {
-  const b = body as { notifications?: unknown; unread?: unknown; more?: unknown; session?: unknown } | null;
+  const b = body as Record<'notifications' | 'unread' | 'more' | 'session' | 'account', unknown> | null;
   if (!Array.isArray(b?.notifications)) return null;
   const items = b.notifications.flatMap((entry: Record<string, unknown> | null): NotificationItem[] => {
     const createdAt = typeof entry?.created_at === 'string' ? Date.parse(entry.created_at) : NaN;
@@ -131,7 +135,8 @@ export function parseList(body: unknown): NotificationList | null {
     ];
   });
   const unread = typeof b.unread === 'number' && b.unread >= 0 ? b.unread : items.filter((n) => !n.read).length;
-  return { items, unread, more: b.more === true, session: typeof b.session === 'string' ? b.session : null };
+  const id = (value: unknown) => (typeof value === 'string' ? value : null);
+  return { items, unread, more: b.more === true, session: id(b.session), account: id(b.account) };
 }
 
 /**
@@ -177,10 +182,14 @@ export function sourceOf(item: NotificationItem, t: BellMessages): string {
   return item.app?.name ?? HUB_SOURCES.get(item.topic)?.(t).join(' · ') ?? '';
 }
 
-/** Marks `what` as read, as long as the `session` of its list is the one signed in: else the hub refuses it (409). */
-function postRead(what: { ids: string[] } | { all: true }, session: string | null, init: RequestInit = {}) {
+/** Marks `what` as read, as long as the session of its `list` is the one signed in: else the hub refuses it (409). */
+function postRead(
+  what: { ids: string[] } | { all: true },
+  { session, account }: Pick<NotificationList, 'session' | 'account'>,
+  init: RequestInit = {},
+) {
   const body = JSON.stringify(session === null ? what : { ...what, session });
-  return request(READ_URL, { method: 'POST', body, ...init });
+  return request(READ_URL, { method: 'POST', body, ...init }, account);
 }
 
 /** The number of unread ones in the answer to reading them, else `null`. */
@@ -207,10 +216,10 @@ interface Removal {
   counted: number;
 }
 
-/** Loads the newest `limit` notifications. */
-async function loadList(limit: number): Promise<Loaded> {
+/** Loads the newest `limit` notifications, of `account` if there is a list of its already. */
+async function loadList(limit: number, account: string | null): Promise<Loaded> {
   try {
-    const response = await request(`${LIST_URL}?limit=${limit}`);
+    const response = await request(`${LIST_URL}?limit=${limit}`, {}, account);
     if (response.status === 401) return { kind: 'signed-out' };
     const body: unknown = await response.json().catch((error: unknown) => {
       // No JSON is an answer too; a body that breaks off is none.
@@ -254,7 +263,7 @@ export class Notifications {
   #generation = 0;
   readonly #listeners = new Set<(change: NotificationsChange) => void>();
   readonly #needs = new Set<NotificationsNeed>();
-  #unsubscribe: (() => void) | null = null;
+  #unsubscribe: (() => void)[] = [];
 
   get view(): NotificationsView {
     const list = this.#list;
@@ -265,6 +274,11 @@ export class Notifications {
   /** How many are unread, also among those the list does not hold. */
   get unread(): number {
     return this.#unread;
+  }
+
+  /** Whose list this is, as far as that is known. */
+  get #account(): string | null {
+    return this.#list.kind === 'ready' ? this.#list.account : null;
   }
 
   /** Why the latest fetch failed, also while the list before it stays; `null` after one that worked. */
@@ -286,7 +300,7 @@ export class Notifications {
     const first = this.#needs.size === 0;
     this.#needs.add(need);
     if (first) {
-      this.#unsubscribe = subscribe(this.#onCount);
+      this.#unsubscribe = [subscribe(this.#onCount), onReplaced(this.#onReplaced)];
       document.addEventListener('visibilitychange', this.#onVisible);
       addEventListener('online', this.#onVisible);
     }
@@ -296,8 +310,7 @@ export class Notifications {
     else if (need.shown?.()) this.freshen();
     return () => {
       if (!this.#needs.delete(need) || this.#needs.size > 0) return;
-      this.#unsubscribe?.();
-      this.#unsubscribe = null;
+      for (const stop of this.#unsubscribe.splice(0)) stop();
       document.removeEventListener('visibilitychange', this.#onVisible);
       removeEventListener('online', this.#onVisible);
       // Nobody hears of the counts from now on.
@@ -333,7 +346,7 @@ export class Notifications {
     const [answered, counted, generation] = [this.#answered, this.#counted, this.#generation];
     const limit = this.#rows();
     this.#asked = limit;
-    this.#loading = loadList(limit).then((loaded) => {
+    this.#loading = loadList(limit, this.#account).then((loaded) => {
       if (generation !== this.#generation) return;
       this.#loading = null;
       // Fetch once more instead: the server confirmed a change meanwhile that this list may lack, or someone came
@@ -355,8 +368,8 @@ export class Notifications {
       // Everyone has left meanwhile: nobody hears of the counts after it. A failed refresh changes nothing about it.
       if (loaded.kind !== 'failed') this.#stale = overtaken || this.#needs.size === 0;
       if (loaded.kind === 'ready') {
-        const { items, more, session } = loaded;
-        this.#list = { kind: 'ready', items, more, limit, session };
+        const { items, more, session, account } = loaded;
+        this.#list = { kind: 'ready', items, more, limit, session, account };
         this.#lists += 1;
         change.list = true;
         change.count = this.#takeNumber(loaded, overtaken);
@@ -413,7 +426,7 @@ export class Notifications {
       }
       void this.refresh();
     };
-    void postRead({ ids: [id] }, view.session, { keepalive: true })
+    void postRead({ ids: [id] }, view, { keepalive: true })
       .then(async (response) => {
         if (generation !== this.#generation) return;
         if (!response.ok) return failed();
@@ -450,7 +463,7 @@ export class Notifications {
       void this.refresh();
     };
     try {
-      const response = await postRead({ all: true }, view.session);
+      const response = await postRead({ all: true }, view);
       const unread = response.ok ? await unreadOf(response) : null;
       if (unread === null) return failed();
       if (generation !== this.#generation) return;
@@ -478,7 +491,7 @@ export class Notifications {
     const generation = this.#generation;
     let gone = false;
     try {
-      const response = await request(`${LIST_URL}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const response = await request(`${LIST_URL}/${encodeURIComponent(id)}`, { method: 'DELETE' }, this.#account);
       gone = response.ok || response.status === 404;
     } catch {
       // No answer: not gone, as far as this one knows.
@@ -582,6 +595,11 @@ export class Notifications {
     };
     return fresh;
   }
+
+  /** Someone else is signed in in the place of `account`: also when nobody is shown here, there is someone after all. */
+  readonly #onReplaced = (account: string) => {
+    if (this.#list.kind === 'signed-out' || account === this.#account) this.reset();
+  };
 
   readonly #onVisible = () => {
     if (document.visibilityState === 'visible' && Date.now() - this.#loadedAt > STALE_MS) void this.refresh();

@@ -10,12 +10,11 @@
  *   copy is there. One that expired or was deleted on another device gets a
  *   message of its own, and then the state as it is now.
  *
- * State and toast follow the server's answer, never the click. Both requests
- * that change something name the account, so nothing happens once the session
- * belongs to another one (409 `account_mismatch`). Those that only read name
- * none, as everywhere in the hub: they get what belongs to the account that is
- * signed in. One instance per account: after `dispose` whatever still arrives
- * writes nothing and says nothing.
+ * State and toast follow the server's answer, never the click. One instance
+ * per account, in whose name every request goes out: once someone else is
+ * signed in, the hub refuses it (409 `account_mismatch`), the tab catches up
+ * (`#lib/state/account.ts`), and nothing is said here. After `dispose` whatever
+ * still arrives writes nothing and says nothing.
  *
  * A change without an answer may have arrived all the same, so the state is
  * read once more: here when only the answer got lost, by the page once a lost
@@ -63,9 +62,7 @@ export class DataExport {
   #disposed = false;
   /** Counts the clicks that changed the copy: a read that began before one no longer counts. */
   #changes = 0;
-  /** The newest reload of the session's account while the card waits for it (`#syncSession`). */
-  #sync: object | null = null;
-  /** The state has to be read (again) as soon as nothing is in the way anymore (`#blocked`). */
+  /** The state has to be read (again) as soon as no click is on its way anymore. */
   #due = false;
 
   constructor(owner: string) {
@@ -77,19 +74,14 @@ export class DataExport {
     this.#disposed = true;
   }
 
-  /** What a read names may not hold: a click is on its way, or it is not known yet who is signed in. */
-  get #blocked(): boolean {
-    return this.busy !== null || this.#sync !== null;
-  }
-
   /**
-   * Asks the server for the state, at first and again and again while a copy is being prepared. While that is blocked it
-   * waits, and follows unless the answer to a click has named the state by then. A failure shows only while nothing is
-   * known.
+   * Asks the server for the state, at first and again and again while a copy is being prepared. While a click is on its
+   * way it waits, and follows unless the answer to that has named the state by then. A failure shows only while nothing
+   * is known.
    */
   async read(): Promise<void> {
     if (this.reading || this.#disposed) return;
-    if (this.#blocked) {
+    if (this.busy) {
       this.#due = true;
       return;
     }
@@ -99,11 +91,12 @@ export class DataExport {
     try {
       // With a deadline: a read that stalls must not keep the card loading without "Try again".
       const { export: copy } = await api<Answer>('GET', EXPORT, undefined, {
+        account: this.owner,
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       });
       // A click since then decides: this answer may be older than what it did.
       if (this.#disposed || this.#changes !== changes) return;
-      if (this.#blocked) {
+      if (this.busy) {
         this.#due = true;
         return;
       }
@@ -114,7 +107,7 @@ export class DataExport {
     } catch (error) {
       if (this.#disposed) return;
       this.failed = this.copy === undefined;
-      if (isApiError(error, 401)) void this.#syncSession();
+      this.#sessionEnded(error);
     } finally {
       this.reading = false;
       if (this.#due) await this.read();
@@ -145,7 +138,7 @@ export class DataExport {
     if (copy?.state !== 'ready' || this.busy || this.#disposed) return;
     this.busy = 'download';
     try {
-      const blob = await apiBlob('GET', `${EXPORT}/download`);
+      const blob = await apiBlob('GET', `${EXPORT}/download`, { account: this.owner });
       // After leaving the page neither file nor toast: they would land on the next page.
       if (this.#disposed) return;
       if (downloadBlob(copy.file, blob)) ui.toasts.show(m.sec_codes_downloaded({ file: copy.file }), 'ti-download');
@@ -168,7 +161,7 @@ export class DataExport {
     if (this.busy || this.#disposed) return;
     this.busy = busy;
     try {
-      const { export: copy } = await api<Answer>(method, EXPORT, { id: this.owner });
+      const { export: copy } = await api<Answer>(method, EXPORT, undefined, { account: this.owner });
       if (this.#disposed) return;
       this.copy = copy;
       this.#changes++;
@@ -186,27 +179,14 @@ export class DataExport {
 
   /** A click failed: the toast says so, unless the session has ended or is another account's. */
   #failed(error: unknown): void {
-    if (this.#disposed) return;
-    if (isApiError(error, 401) || isApiError(error, 409, 'account_mismatch')) void this.#syncSession();
-    else ui.toasts.error(loadFailText(error));
+    if (this.#disposed || this.#sessionEnded(error) || isApiError(error, 409, 'account_mismatch')) return;
+    ui.toasts.error(loadFailText(error));
   }
 
-  /**
-   * Reloads the session's account: the page then shows another one's, or the layout the sign-in. Until then nothing is
-   * read, as it could be another account's copy – but for no longer than a read may take. Only the wait ends, not the
-   * request: a late answer still counts for the session. Only the newest reload counts, as for the session itself.
-   */
-  async #syncSession(): Promise<void> {
-    const sync = {};
-    this.#sync = sync;
-    let limit: ReturnType<typeof setTimeout> | undefined;
-    const tooLate = new Promise<void>((resolve) => {
-      limit = setTimeout(resolve, READ_TIMEOUT_MS);
-    });
-    await Promise.race([session.refreshUser().catch(() => {}), tooLate]);
-    clearTimeout(limit);
-    if (this.#sync !== sync) return;
-    this.#sync = null;
-    if (this.#due) await this.read();
+  /** Nobody is signed in any more: the session is read again, and the layout shows the sign-in. */
+  #sessionEnded(error: unknown): boolean {
+    if (!isApiError(error, 401)) return false;
+    void session.refreshUser().catch(() => {});
+    return true;
   }
 }

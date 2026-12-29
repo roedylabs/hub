@@ -902,6 +902,9 @@
 />
 <svelte:body onkeydown={onShortcut} />
 
+<!-- The page at the address, for another account an instance of its own: nothing of the one before stays. -->
+{#snippet opened()}{#key accountId}{@render children()}{/key}{/snippet}
+
 <!-- Page content; administration without admin rights "Access denied"; settings that did not load say so. -->
 {#snippet content()}
   {#if forbidden}<ErrorView code="403" logo={LOGOS.hub} appName={session.appName} />
@@ -915,7 +918,7 @@
         onretry={() => void loadSettings()}
       />
     {/key}
-  {:else}{@render children()}{/if}
+  {:else}{@render opened()}{/if}
 {/snippet}
 
 {#snippet notices()}<roedy-notice-bar
@@ -1036,7 +1039,7 @@
       >
         {#if hubPage}
           <!-- The phone's search screen takes the page's place in the one `main`. -->
-          {#if searching}<HubSearchScreen s={hubSearch} hub={hubLinks} {go} />{:else}{@render children()}{/if}
+          {#if searching}<HubSearchScreen s={hubSearch} hub={hubLinks} {go} />{:else}{@render opened()}{/if}
         {:else if panelList}
           <SettingsIndex
             label={areaName}
