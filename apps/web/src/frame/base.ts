@@ -41,12 +41,47 @@ export function adoptStyles(root: ShadowRoot, css: string): void {
   }
 }
 
-/** A request to the hub with the session cookie, never from the browser's cache. */
-export async function request(url: string, init: RequestInit = {}): Promise<Response> {
+/** The hub has refused a request in the name of an account, as someone else is signed in by now. */
+export class AccountMismatch extends Error {}
+
+const replacedListeners = new Set<(account: string) => void>();
+
+/**
+ * Calls `listener` with the ID of an account in whose place someone else is signed in, as soon as one part of the frame
+ * finds out: each that shows it starts over then, so that all of them show the same person. Returns how to stop.
+ */
+export function onReplaced(listener: (account: string) => void): () => void {
+  replacedListeners.add(listener);
+  return () => void replacedListeners.delete(listener);
+}
+
+/** Tells everyone who may show `account` that someone else is signed in in its place. */
+export function replaced(account: string): void {
+  for (const listener of [...replacedListeners]) listener(account);
+}
+
+/**
+ * A request to the hub with the session cookie, never from the browser's cache. With `account`, the one that is shown,
+ * it is for that one alone (contract § 4.6): if someone else is signed in by now, the hub refuses it, everyone who shows
+ * the account hears of it, and this throws `AccountMismatch`.
+ */
+export async function request(url: string, init: RequestInit = {}, account: string | null = null): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (init.method && init.method !== 'GET') headers['X-Requested-With'] = 'fetch';
   if (init.body) headers['Content-Type'] = 'application/json';
-  return fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init, headers });
+  if (account !== null) headers['X-Roedy-Account'] = account;
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init, headers });
+  if (account !== null && response.status === 409) {
+    const body = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as { error?: unknown } | null;
+    if (body?.error === 'account_mismatch') {
+      replaced(account);
+      throw new AccountMismatch();
+    }
+  }
+  return response;
 }
 
 /**

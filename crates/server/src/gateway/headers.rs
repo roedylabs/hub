@@ -3,7 +3,8 @@
 //! changes):
 //!
 //! - [`request_headers`]: what the app receives – hop-by-hop headers and
-//!   every `X-Roedy-*` of the client removed, only the app's own cookies,
+//!   every `X-Roedy-*` of the client removed (its `X-Roedy-Account` the
+//!   gateway has compared by then), only the app's own cookies,
 //!   `Host` and `X-Forwarded-*` from the hub's public URL, `Forwarded`
 //!   removed, then the hub's `X-Roedy-Request-Id` and `X-Roedy-Identity`.
 //! - [`forwarded_for`]: the trusted part of `X-Forwarded-For` plus the hub's
@@ -286,6 +287,7 @@ mod tests {
             ("host", "internal.example.test"),
             ("x-roedy-identity", "forged.token.value"),
             ("X-Roedy-Request-Id", "forged"),
+            ("X-Roedy-Account", "01JDX5ACCOUNT000000000000"),
             ("x-roedy-anything", "1"),
             ("x-forwarded-host", "evil.example"),
             ("x-forwarded-proto", "http"),
@@ -333,6 +335,8 @@ mod tests {
             // Forged hub headers are gone; the hub's own are set.
             ("x-roedy-identity", &["hub.signed.token"]),
             ("x-roedy-request-id", &["01JDX5REQUEST000000000000"]),
+            // The account of the page is between the browser and the hub.
+            ("x-roedy-account", &[]),
             ("x-roedy-anything", &[]),
             // Only the app's cookies, in one line; neither the hub's session
             // nor another app's (also not one whose slug starts the same).

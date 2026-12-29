@@ -60,6 +60,7 @@ export * from './actions/tooltip.ts';
 export { closeOnOutside } from './beside.ts';
 
 // State, texts and helpers
+export { ACCOUNT_HEADER, connectAccount, pageAccount, type PageAccount } from './account.ts';
 export * from './ago.ts';
 export * from './api.ts';
 export * from './app-worker.ts';

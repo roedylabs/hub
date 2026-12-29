@@ -486,7 +486,7 @@ async fn read_ids_limit_and_user_isolation() {
     assert_eq!(unread, 1);
 }
 
-/// The list names its session; what is read in it counts only there.
+/// The list names its account and its session; what is read in it counts only there.
 #[tokio::test]
 async fn reading_belongs_to_the_session_of_the_list() {
     let hub = hub().await;
@@ -499,6 +499,7 @@ async fn reading_belongs_to_the_session_of_the_list() {
     let own = list["session"].as_str().unwrap().to_owned();
     let session = hub.max(Method::GET, "/session", None).await.json();
     assert_eq!(own, session["session"]["id"]);
+    assert_eq!(list["account"], session["user"]["id"]);
     let path = "/notifications/read";
 
     // Made in another session (another tab signed in since): nothing changes.

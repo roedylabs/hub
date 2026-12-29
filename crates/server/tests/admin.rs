@@ -160,11 +160,12 @@ async fn list_and_details_show_users_and_invitations() {
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
     let reply = t
         .env
-        .as_user(
+        .as_page_of(
+            &t.user_id,
             &t.user,
             Method::PUT,
             "/auth/me/avatar/color",
-            Some(json!({ "color": "sage", "id": t.user_id })),
+            Some(json!({ "color": "sage" })),
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);

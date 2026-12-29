@@ -70,6 +70,10 @@ function held() {
 /** The answer to a change of an account that is not the session's any more. */
 const MISMATCH: Reply = { status: 409, body: { error: 'account_mismatch' } };
 
+/** What was sent as `method`, and in whose name. */
+const changes = (calls: Call[], method: string) =>
+  calls.filter((c) => c.method === method).map((c) => [c.account, c.body]);
+
 /** An answer that gets lost: the request may have arrived all the same. */
 const lost = () => Promise.reject(new TypeError('Failed to fetch'));
 
@@ -332,7 +336,7 @@ describe('display name', () => {
     expect(p.nameDraft).toBe('Alex Example');
     p.setName('  Alex   Rivera ');
     await p.saveName();
-    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ display_name: 'Alex Rivera', id: ME.id });
+    expect(changes(calls, 'PATCH')).toEqual([[ME.id, { display_name: 'Alex Rivera' }]]);
     expect([p.me?.display_name, p.nameDraft, ui.toast?.text]).toEqual(['Alex Rivera', null, 'Saved']);
     expect(calls.map((c) => c.path)).toContain('session');
   });
@@ -425,8 +429,9 @@ describe('display name', () => {
     await p.saveName();
     await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
     expect([p.nameDraft, ui.toast]).toEqual([null, null]);
-    // It may be yet another one by now, so that is read all the same.
-    expect(calls.filter((c) => c.path === 'session')).toHaveLength(1);
+    // It may be yet another one by now: then the hub refuses this read, too, and the tab catches up after all.
+    expect(calls.filter((c) => c.path === 'auth/me').map((c) => c.account)).toEqual([ME.id, ME.id, other.id]);
+    expect(calls.filter((c) => c.path === 'session')).toEqual([]);
   });
 });
 
@@ -1086,7 +1091,7 @@ describe('avatar', () => {
     await p.setPhoto(file('image/jpeg'));
     expect(announce).toHaveBeenCalledTimes(1);
     expect(drawImage).toHaveBeenCalledWith(expect.anything(), 100, 0, 600, 600, 0, 0, 512, 512);
-    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ image: 'data:image/webp;base64,AAAA', id: ME.id });
+    expect(changes(calls, 'PUT')).toEqual([[ME.id, { image: 'data:image/webp;base64,AAAA' }]]);
     expect([p.photoErr, p.photoBusy, p.me?.avatar, session.avatar, ui.toast?.text]).toEqual([
       null,
       false,
@@ -1123,7 +1128,7 @@ describe('avatar', () => {
     await setting;
     expect([p.me?.avatar.color, session.avatar.color]).toEqual([null, null]);
     expect(ui.toast).toMatchObject({ error: true });
-    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ color: 'sky', id: ME.id });
+    expect(changes(calls, 'PUT')).toEqual([[ME.id, { color: 'sky' }]]);
   });
 
   it('drops a waiting colour of an account that is no longer signed in', async () => {
@@ -1143,9 +1148,9 @@ describe('avatar', () => {
     void p.setColor('rose');
     late.release(ok('sky'));
     await first;
-    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      { color: 'sky', id: ME.id },
-      { color: 'rose', id: other.id },
+    expect(changes(calls, 'PUT')).toEqual([
+      [ME.id, { color: 'sky' }],
+      [other.id, { color: 'rose' }],
     ]);
     expect(p.me?.avatar.color).toBe('rose');
   });
@@ -1208,7 +1213,7 @@ describe('avatar', () => {
       const avatar = { photo: '/api/v1/users/01JUSER/avatar?v=1', color: 'sage' };
       const { p, calls } = await loaded({ [route]: [MISMATCH] }, { ...ME, avatar });
       await change(p);
-      expect(calls.find((c) => `${c.method} ${c.path}` === route)?.body).toMatchObject({ id: ME.id });
+      expect(calls.find((c) => `${c.method} ${c.path}` === route)?.account).toBe(ME.id);
       expect([p.me?.avatar, p.photoErr, p.occupied, ui.toast]).toEqual([avatar, null, false, null]);
       expect(calls.filter((c) => c.path === 'session')).toHaveLength(1);
     },
@@ -1229,9 +1234,9 @@ describe('avatar', () => {
     const second = p.setColor('rose');
     late.release({ body: { avatar: { photo: null, color: 'sky' } } });
     await Promise.all([first, second]);
-    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      { color: 'sky', id: ME.id },
-      { color: 'rose', id: other.id },
+    expect(changes(calls, 'PUT')).toEqual([
+      [ME.id, { color: 'sky' }],
+      [other.id, { color: 'rose' }],
     ]);
     expect(p.me?.avatar.color).toBe('rose');
   });
@@ -1443,7 +1448,7 @@ describe('delete account', () => {
     p.askDelete();
     expect(p.deleteOpen).toBe(true);
     await p.deleteAccount();
-    expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ confirm: 'delete', id: ME.id });
+    expect(changes(calls, 'DELETE')).toEqual([[ME.id, { confirm: 'delete' }]]);
     expect(nav.goto).toHaveBeenCalledWith('/login', { replace: true });
     expect([p.deleteOpen, p.deleting, session.user, ui.toast?.text]).toEqual([false, false, null, 'Account deleted']);
   });

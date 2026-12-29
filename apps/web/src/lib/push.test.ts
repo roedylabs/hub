@@ -276,6 +276,51 @@ describe('signing out meanwhile', () => {
     expect(push.current).toBeNull();
   });
 
+  // Turned on, or a test whose subscription is gone; the browser takes its time at one of the steps.
+  it.each([
+    ['request', 'the worker registers'],
+    ['request', 'the key loads'],
+    ['request', 'the browser subscribes'],
+    ['test', 'the worker registers'],
+    ['test', 'the key loads'],
+    ['test', 'the browser subscribes'],
+  ] as const)('%s turns nothing on for someone else who signs in while %s', async (what, step) => {
+    const browser = fakeBrowser();
+    push.env = browser.env;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const waits = vi.fn(() => gate);
+    const register = browser.register.getMockImplementation()!;
+    const subscribe = browser.subscribe.getMockImplementation()!;
+    if (step === 'the worker registers') browser.register.mockImplementation(() => waits().then(register));
+    if (step === 'the browser subscribes')
+      browser.subscribe.mockImplementation((options) => waits().then(() => subscribe(options)));
+    const key = { body: { key: KEY } };
+    const { calls } = mockApi({
+      'POST push/test': [{ status: 409, body: { error: 'no_subscription' } }, { body: { sent: 1 } }],
+      'GET push/vapid-public-key': [step === 'the key loads' ? () => waits().then(() => key) : key, key],
+      'POST push/subscriptions': [{ status: 201, body: entry() }],
+      'DELETE push/subscriptions/s1': [{ status: 204 }],
+    });
+    await push.resume('u1');
+    const done = push[what]();
+    await vi.waitFor(() => expect(waits).toHaveBeenCalled());
+    push.reset();
+    await push.resume('u2');
+    release();
+    await done;
+    // Nothing after the step it was at, neither at the hub nor in the browser.
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      ...(what === 'test' ? ['POST push/test'] : []),
+      ...(step === 'the worker registers' ? [] : ['GET push/vapid-public-key']),
+    ]);
+    expect(browser.subscribe).toHaveBeenCalledTimes(step === 'the browser subscribes' ? 1 : 0);
+    expect(push.current).toBeNull();
+    expect(browser.store.has(OWNER_KEY)).toBe(false);
+    expect(show).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it('turning off after waiting for a registration of an earlier session deletes nothing', async () => {
     const browser = fakeBrowser({ permission: 'granted', key: KEY, owner: 'u1' });
     push.env = browser.env;

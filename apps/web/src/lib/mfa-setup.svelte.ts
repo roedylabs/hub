@@ -63,10 +63,10 @@ export interface MfaSetupHooks extends WizardHooks {
    */
   signedIn?: () => Promise<boolean | 'out'>;
   /**
-   * The session the app's check created no longer applies: the check answered after the sign-in was left, or the
-   * recovery codes were left without Continue.
+   * The session the app's check created for `account` (its ID) no longer applies: the check answered after the sign-in
+   * was left, or the recovery codes were left without Continue.
    */
-  signOut?: () => void;
+  signOut?: (account: string) => void;
 }
 
 /** Key in `sessionStorage` (prefix `roedy.hub.mfa.`): the app's name. */
@@ -121,6 +121,8 @@ export class MfaSetupFlow extends WizardFlow {
   #opening = false;
   /** The app whose recovery codes are shown: Continue confirms them for it. */
   #device = '';
+  /** Whose session its check created. Someone else may have signed in by the time the codes are left. */
+  #account = '';
 
   /** `account`: the sign-in's address or name, the account line of the recovery codes' download. */
   constructor(hooks: MfaSetupHooks = {}, account = '') {
@@ -180,14 +182,15 @@ export class MfaSetupFlow extends WizardFlow {
    */
   protected override async verifyKey(code: string, name: string): Promise<{ recovery_codes: string[] }> {
     const id = this.keyNow?.id ?? '';
-    const res = await api<{ recovery_codes: string[] }>(
+    const res = await api<{ user: { id: string }; recovery_codes: string[] }>(
       'POST',
       'auth/totp/setup/verify',
       { id, name, code },
       { signal: AbortSignal.timeout(SETUP_REQUEST_MS) },
     );
     this.#device = id;
-    if (this.gone) this.hooks.signOut?.();
+    this.#account = res.user.id;
+    if (this.gone) this.hooks.signOut?.(this.#account);
     return res;
   }
 
@@ -225,7 +228,7 @@ export class MfaSetupFlow extends WizardFlow {
     this.#opening = false;
     if (this.gone) {
       // Left meanwhile (another route) without the hub opening: the session goes too.
-      if (ok !== 'out') this.hooks.signOut?.();
+      if (ok !== 'out') this.hooks.signOut?.(this.#account);
       return;
     }
     this.loading = false;
@@ -266,7 +269,7 @@ export class MfaSetupFlow extends WizardFlow {
    * (it would open nothing anyway; a reload or a closed tab leaves it to the server, which ends it after 30 minutes).
    */
   override dispose(): void {
-    if (!this.gone && this.step === 5 && this.codes.length > 0 && !this.#opening) this.hooks.signOut?.();
+    if (!this.gone && this.step === 5 && this.codes.length > 0 && !this.#opening) this.hooks.signOut?.(this.#account);
     super.dispose();
   }
 

@@ -131,11 +131,12 @@ async fn the_avatar_has_a_photo_and_a_colour() {
     let eva = env.session_for("eva@example.com").await;
 
     let reply = env
-        .as_user(
+        .as_page_of(
+            &id,
             &max,
             Method::PUT,
             "/auth/me/avatar",
-            Some(json!({ "image": PNG, "id": id })),
+            Some(json!({ "image": PNG })),
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
@@ -178,11 +179,12 @@ async fn the_avatar_has_a_photo_and_a_colour() {
         ),
     ] {
         let reply = env
-            .as_user(
+            .as_page_of(
+                &id,
                 &max,
                 Method::PUT,
                 "/auth/me/avatar",
-                Some(json!({ "image": image, "id": id })),
+                Some(json!({ "image": image })),
             )
             .await;
         assert_eq!(
@@ -194,49 +196,25 @@ async fn the_avatar_has_a_photo_and_a_colour() {
     }
     // The colour stays when the photo goes.
     let reply = env
-        .as_user(
+        .as_page_of(
+            &id,
             &max,
             Method::PUT,
             "/auth/me/avatar/color",
-            Some(json!({ "color": "honey", "id": id })),
+            Some(json!({ "color": "honey" })),
         )
         .await;
     assert_eq!(reply.json()["avatar"]["color"], "honey");
     let bad = env
-        .as_user(
+        .as_page_of(
+            &id,
             &max,
             Method::PUT,
             "/auth/me/avatar/color",
-            Some(json!({ "color": "purple", "id": id })),
+            Some(json!({ "color": "purple" })),
         )
         .await;
     assert_eq!(bad.json()["fields"]["color"]["code"], "invalid");
-    // Meant for another account (the page still showed it while another tab
-    // signed in someone else): nothing changes.
-    for (path, body) in [
-        ("/auth/me/avatar", json!({ "image": PNG, "id": "01JOTHER" })),
-        (
-            "/auth/me/avatar/color",
-            json!({ "color": "sky", "id": "01JOTHER" }),
-        ),
-    ] {
-        let reply = env.as_user(&max, Method::PUT, path, Some(body)).await;
-        assert_eq!(reply.status, StatusCode::CONFLICT, "{path}");
-        assert_eq!(reply.json()["error"], "account_mismatch", "{path}");
-    }
-    {
-        let path = "/auth/me/avatar";
-        let reply = env
-            .as_user(
-                &max,
-                Method::DELETE,
-                path,
-                Some(json!({ "id": "01JOTHER" })),
-            )
-            .await;
-        assert_eq!(reply.status, StatusCode::CONFLICT, "{path}");
-        assert_eq!(reply.json()["error"], "account_mismatch", "{path}");
-    }
     let me = env
         .as_user(&max, Method::GET, "/auth/me", None)
         .await
@@ -244,12 +222,7 @@ async fn the_avatar_has_a_photo_and_a_colour() {
     assert_eq!(me["avatar"]["color"], "honey");
     assert!(me["avatar"]["photo"].is_string(), "{me}");
     let reply = env
-        .as_user(
-            &max,
-            Method::DELETE,
-            "/auth/me/avatar",
-            Some(json!({ "id": id })),
-        )
+        .as_page_of(&id, &max, Method::DELETE, "/auth/me/avatar", None)
         .await;
     assert_eq!(
         reply.json()["avatar"],
@@ -321,11 +294,12 @@ async fn pages_show_the_photo_as_an_image_and_embed_nothing_else() {
     let eva = env.session_for("eva@example.com").await;
     let anna = env.session_for("anna@example.com").await;
     let reply = env
-        .as_user(
+        .as_page_of(
+            &id,
             &max,
             Method::PUT,
             "/auth/me/avatar",
-            Some(json!({ "image": PNG, "id": id })),
+            Some(json!({ "image": PNG })),
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);

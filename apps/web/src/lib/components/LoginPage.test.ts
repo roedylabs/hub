@@ -1010,6 +1010,18 @@ describe('page required setup', () => {
     expect(view.calls.find((c) => c.path === 'auth/totp/setup/confirm')?.body).toEqual({ id: 'k1' });
   });
 
+  it('ends the session of this sign-in, and only that, when the recovery codes are left', async () => {
+    const view = await atSetup({
+      'POST auth/totp/setup/verify': [{ body: { status: 'ok', user: ME, recovery_codes: CODES } }],
+      'POST auth/logout': [{ status: 204 }],
+    });
+    await type('Name', 'iPhone');
+    await type('Verification code', '123456');
+    await view.findByRole('heading', { name: 'Recovery codes' });
+    view.unmount();
+    await vi.waitFor(() => expect(view.calls.at(-1)).toMatchObject({ path: 'auth/logout', account: ME.id }));
+  });
+
   it('returns to the password with "Sign-in expired" when the intermediate step ran out', async () => {
     const view = await atSetup({ 'POST auth/totp/setup/verify': [{ status: 422, body: { error: 'login_expired' } }] });
     await type('Name', 'iPhone');

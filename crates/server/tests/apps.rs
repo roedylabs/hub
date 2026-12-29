@@ -1002,11 +1002,12 @@ async fn the_users_endpoint_lists_access_and_tombstones() {
     // Deleting the own account leaves one too.
     let eva_session = env.session_for("eva@example.com").await;
     let reply = env
-        .as_user(
+        .as_page_of(
+            &eva,
             &eva_session,
             Method::DELETE,
             "/auth/me",
-            Some(json!({ "confirm": "delete", "id": eva })),
+            Some(json!({ "confirm": "delete" })),
         )
         .await;
     assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.body);

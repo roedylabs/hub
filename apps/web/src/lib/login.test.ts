@@ -148,7 +148,7 @@ describe('step password', () => {
     // The late success of the left sign-in is signed out, not applied.
     answer({ status: 200, body: { status: 'ok', user: USER } });
     await first;
-    expect(h.signOut).toHaveBeenCalledOnce();
+    expect(h.signOut).toHaveBeenCalledExactlyOnceWith(USER.id);
     expect(h.signedIn).not.toHaveBeenCalled();
     flow.editPw('Safe-enough1');
     await flow.submit();
@@ -461,6 +461,19 @@ describe('steps code and recovery code', () => {
     expect(calls[0]!.body).toEqual({ code: '123456', code_app: 'd1' });
     expect(h.signedIn).toHaveBeenCalledOnce();
     expect(flow.codeLoading).toBe(true);
+  });
+
+  it('signs out the session a code created after its step was left', async () => {
+    const { flow, h } = await atCode();
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    mockApi({ 'POST auth/totp': [() => reply.promise] });
+    flow.editOtp('123456');
+    const checking = flow.submitCode();
+    flow.route({ kind: 'forgot' });
+    reply.resolve({ body: { status: 'ok', user: USER } });
+    await checking;
+    expect(h.signOut).toHaveBeenCalledExactlyOnceWith(USER.id);
+    expect(h.signedIn).not.toHaveBeenCalled();
   });
 
   it('names the attempts left on a wrong code and a used code by itself, with the app', async () => {

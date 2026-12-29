@@ -105,7 +105,7 @@
       if (reauth || route.kind !== 'login') leaveTo(nextOf(page.url));
       return true;
     },
-    signOut: () => void signOut(),
+    signOut: (account) => void signOut(account),
     // The reset ends all sessions, including one in this browser.
     passwordReset: () => {
       if (session.authed) forgetAccount();

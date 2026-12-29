@@ -535,7 +535,7 @@ describe('“Sign in with a passkey”', () => {
     flow.dispose();
     answer({ body: { status: 'ok', user: USER } });
     await run;
-    expect(h.signOut).toHaveBeenCalledOnce();
+    expect(h.signOut).toHaveBeenCalledExactlyOnceWith(USER.id);
     expect(h.signedIn).not.toHaveBeenCalled();
   });
 });
@@ -673,7 +673,7 @@ describe('“Use a passkey instead” on the password step', () => {
     expect(flow.view).toBe('email');
     answer({ body: { status: 'ok', user: USER } });
     await run;
-    expect(h.signOut).toHaveBeenCalledOnce();
+    expect(h.signOut).toHaveBeenCalledExactlyOnceWith(USER.id);
     expect(h.signedIn).not.toHaveBeenCalled();
     await flow.signInWithPasskey();
     expect(sent(calls)).toHaveLength(2);

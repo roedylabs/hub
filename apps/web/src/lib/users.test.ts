@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
-import { ui } from '@roedy/ui';
+import { connectAccount, ui } from '@roedy/ui';
 import { offlineApp, pairedApp, pendingApp } from '#lib/test/apps.ts';
+import { sessionOf } from '#lib/test/session.ts';
 import { signIn, TEST_USER } from '#lib/test/signed-in.ts';
 import { personValues } from './person.ts';
 import { UsersPage, rowsValues, usersValues, type ListedUser, type UserRow } from './users.svelte.ts';
@@ -1865,6 +1866,29 @@ describe('App access', () => {
       { action: 'access', ids: ['u2', 'u3'], slug: 'notes', access: false },
     ]);
     expect(v().bulkAccess).toBeNull();
+  });
+
+  it('names the one who applied it for every app, also once someone else is signed in', async () => {
+    connectAccount({ id: () => session.user?.id, refused: () => {} });
+    const first = held();
+    const { p, v, calls } = await withAccess({
+      'POST users/bulk': [first.reply, { status: 409, body: { error: 'account_mismatch' } }],
+    });
+    p.toggleSelect('u2');
+    v().selection?.access();
+    const b = () => v().bulkAccess;
+    b()?.access[0]?.pick('admin');
+    b()?.access[1]?.pick('user');
+    b()?.apply();
+    session.user = sessionOf({ id: '02K', email: 'jordan@example.com', name: 'Jordan Example', role: 'admin' }).user;
+    first.release({ body: { changed: ['u2'] } });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Access wasn’t changed. Please try again.'));
+    const bulk = calls.filter((c) => c.path === 'users/bulk');
+    expect(bulk.map((c) => [c.account, (c.body as { slug: string }).slug])).toEqual([
+      [TEST_USER.id, 'mail'],
+      [TEST_USER.id, 'notes'],
+    ]);
+    connectAccount(null);
   });
 
   it('keeps the accounts "App access" was opened for, whatever a reload brings', async () => {

@@ -47,23 +47,6 @@ function later(answer: Answer) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** Each reload of the session's account ends with `done()`, the oldest first or the newest; every other one fails. */
-function reloading() {
-  const ends: (() => void)[] = [];
-  let count = 0;
-  const refresh = vi.spyOn(session, 'refreshUser').mockImplementation(
-    () =>
-      new Promise((resolve, reject) => {
-        ends.push(count++ % 2 ? () => reject(new Error('offline')) : resolve);
-      }),
-  );
-  const done = async (which: 'oldest' | 'newest' = 'oldest') => {
-    (which === 'oldest' ? ends.shift() : ends.pop())?.();
-    await settle();
-  };
-  return { refresh, done };
-}
-
 /** The copy of `OWNER` as its first read finds it, and the requests from then on. */
 async function shown(copy: DataCopy | null, routes: Parameters<typeof mockApi>[0] = {}) {
   const { [READ]: reads = [], ...rest } = routes;
@@ -203,7 +186,7 @@ describe('requesting a copy', () => {
       answer.release();
       await request;
       expect([exp.copy, exp.busy]).toEqual([PREPARING, null]);
-      expect(calls.map((c) => c.body)).toEqual([{ id: OWNER }]);
+      expect(calls.map((c) => [c.account, c.body])).toEqual([[OWNER, undefined]]);
       expect(ui.toast).toMatchObject({ text: 'Preparing your copy', icon: 'ti-hourglass', error: false });
       ui.toasts.dismiss();
     }
@@ -247,7 +230,7 @@ describe('canceling and deleting', () => {
       answer.release();
       await remove;
       expect([exp.copy, exp.busy]).toEqual([null, null]);
-      expect(calls.map((c) => c.body)).toEqual([{ id: OWNER }]);
+      expect(calls.map((c) => [c.account, c.body])).toEqual([[OWNER, undefined]]);
       expect([ui.toast?.text, ui.toast?.icon, ui.toast?.error]).toEqual([text, icon, false]);
       ui.toasts.dismiss();
     }
@@ -500,119 +483,31 @@ describe('when it fails', () => {
     }
   });
 
-  it('leaves it to the session when that has ended or belongs to another account', async () => {
-    const { refresh, done } = reloading();
+  it('says nothing when the session has ended, which is read again, or is another account’s by now', async () => {
+    const refresh = vi.spyOn(session, 'refreshUser').mockRejectedValue(new Error('offline'));
     for (const [copy, click, route] of CLICKS) {
-      for (const answer of click === 'download' ? [SIGNED_OUT] : [SIGNED_OUT, OTHER_ACCOUNT]) {
-        const { exp, calls } = await shown(copy, { [route]: [answer], [READ]: [is(PREPARING)] });
+      for (const answer of [SIGNED_OUT, OTHER_ACCOUNT]) {
+        const { exp, calls } = await shown(copy, { [route]: [answer] });
         await exp[click]();
-        expect(refresh).toHaveBeenCalledOnce();
+        // Of the other account the tab learns by itself, from the refusal.
+        expect(refresh).toHaveBeenCalledTimes(answer === SIGNED_OUT ? 1 : 0);
         expect(ui.toast).toBeNull();
         expect([exp.copy, exp.busy]).toEqual([copy, null]);
-        // Until it is known who is signed in, a read could name another account's copy.
-        await exp.read();
-        expect(sent(calls)).toEqual([route]);
-        // Still the same account: what was due follows.
-        await done();
-        expect(sent(calls)).toEqual([route, READ]);
-        expect(exp.copy).toEqual(PREPARING);
+        expect(calls.map((c) => [`${c.method} ${c.path}`, c.account])).toEqual([[route, OWNER]]);
         refresh.mockClear();
       }
     }
   });
 
-  it('reads nothing either once a read says that the session has ended, whichever ends first', async () => {
-    const { refresh, done } = reloading();
-    for (const readFirst of [true, false]) {
-      const read = later(SIGNED_OUT);
-      const click = later(NOT_FOUND);
-      const { exp, calls } = await shown(READY, { [READ]: [read.reply, is(null)], [DOWNLOAD]: [click.reply] });
-      const both = [exp.read(), exp.download()];
-      for (const { release } of readFirst ? [read, click] : [click, read]) {
-        release();
-        await settle();
-      }
-      await Promise.all(both);
-      expect(refresh).toHaveBeenCalledOnce();
-      expect(sent(calls)).toEqual([READ, DOWNLOAD]);
-      expect(exp.copy).toEqual(READY);
-      await done();
-      expect(sent(calls)).toEqual([READ, DOWNLOAD, READ]);
-      expect(exp.copy).toBeNull();
-      refresh.mockClear();
-    }
-  });
-
-  it('waits for the last one when the session is being reloaded more than once', async () => {
-    const { refresh, done } = reloading();
-    const { exp, calls } = await shown(READY, { [REMOVE]: [OTHER_ACCOUNT, SIGNED_OUT], [READ]: [is(null)] });
-    await exp.remove();
+  it('never shows the copy of whoever has signed in since: it asks in the name of its own account', async () => {
+    const { exp, calls } = await shown(READY, { [REMOVE]: [OTHER_ACCOUNT], [READ]: [OTHER_ACCOUNT, is(null)] });
     await exp.remove();
     await exp.read();
-    expect(refresh).toHaveBeenCalledTimes(2);
-    await done();
-    expect(sent(calls)).toEqual([REMOVE, REMOVE]);
-    await done();
-    expect(sent(calls)).toEqual([REMOVE, REMOVE, READ]);
-  });
-
-  it('waits for the newest one only: what an older one says no longer counts', async () => {
-    const { done } = reloading();
-    const { exp, calls } = await shown(READY, { [REMOVE]: [OTHER_ACCOUNT, SIGNED_OUT], [READ]: [is(null), is(null)] });
-    await exp.remove();
-    await exp.remove();
+    expect([exp.copy, exp.failed, ui.toast]).toEqual([READY, false, null]);
+    // The same account is back.
     await exp.read();
-    expect(sent(calls)).toEqual([REMOVE, REMOVE]);
-    await done('newest');
-    expect(sent(calls)).toEqual([REMOVE, REMOVE, READ]);
-    await done();
-    expect(sent(calls)).toEqual([REMOVE, REMOVE, READ]);
-  });
-
-  it('waits for it no longer than a read may take: one that stalls must not hold the card', async () => {
-    const refresh = vi.spyOn(session, 'refreshUser').mockReturnValue(new Promise(() => {}));
-    const { exp, calls } = await shown(READY, { [REMOVE]: [OTHER_ACCOUNT], [READ]: [is(null)] });
-    vi.useFakeTimers();
-    await exp.remove();
-    await exp.read();
-    expect(refresh).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
-    expect(sent(calls)).toEqual([REMOVE]);
-    // What was due follows.
-    await vi.advanceTimersByTimeAsync(1);
-    expect(sent(calls)).toEqual([REMOVE, READ]);
     expect(exp.copy).toBeNull();
-  });
-
-  it('takes the answer to a click meanwhile: the server gives it only to the account that the click names', async () => {
-    const { refresh, done } = reloading();
-    const click = later(is(null));
-    const { exp, calls } = await shown(READY, { [READ]: [SIGNED_OUT], [REMOVE]: [click.reply] });
-    const both = [exp.read(), exp.remove()];
-    await settle();
-    expect(refresh).toHaveBeenCalledOnce();
-    click.release();
-    await Promise.all(both);
-    expect(exp.copy).toBeNull();
-    expect(ui.toast?.text).toBe('Copy deleted');
-    await done();
-    expect(sent(calls)).toEqual([READ, REMOVE]);
-  });
-
-  it('drops the answer to a read that arrives before it is known who is signed in', async () => {
-    const { done } = reloading();
-    const read = later(is(READY));
-    const { exp, calls } = await shown(PREPARING, { [READ]: [read.reply, is(null)], [REMOVE]: [OTHER_ACCOUNT] });
-    const reading = exp.read();
-    await exp.remove();
-    read.release();
-    await reading;
-    expect(exp.copy).toEqual(PREPARING);
-    expect(ui.toast).toBeNull();
-    expect(sent(calls)).toEqual([READ, REMOVE]);
-    await done();
-    expect(sent(calls)).toEqual([READ, REMOVE, READ]);
-    expect(exp.copy).toBeNull();
+    expect(calls.map((c) => c.account)).toEqual([OWNER, OWNER, OWNER]);
   });
 });
 

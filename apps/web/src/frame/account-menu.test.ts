@@ -30,12 +30,12 @@ interface Answer {
   body?: unknown;
 }
 
-/** The hub's answer to a change for an account other than the one that is signed in. */
+/** The hub's answer to a request in the name of an account other than the one that is signed in. */
 const MISMATCH: Answer = { status: 409, body: { error: 'account_mismatch' } };
 
 /** A hub with one account: its settings with their version, as the server keeps them, and what it was asked. */
 function mockHub(user: Record<string, unknown> = {}, settings: Partial<Settings> = {}) {
-  const calls: { method: string; url: string; body: unknown; init: RequestInit }[] = [];
+  const calls: { method: string; url: string; account: string | undefined; body: unknown; init: RequestInit }[] = [];
   const hub = {
     calls,
     user: {
@@ -69,8 +69,9 @@ function mockHub(user: Record<string, unknown> = {}, settings: Partial<Settings>
     },
     asked: (what?: string) => calls.map(({ method, url }) => `${method} ${url}`).filter((c) => !what || c === what),
   };
-  const answer = (method: string, url: string, body: unknown): Answer => {
+  const answer = (method: string, url: string, account: string | undefined, body: unknown): Answer => {
     if (!hub.user) return { status: 401, body: { error: 'unauthorized' } };
+    if (account !== undefined && account !== hub.user.id && url !== SESSION_URL) return MISMATCH;
     if (`${method} ${url}` === `GET ${SESSION_URL}`) {
       const admin = hub.user.role === 'admin' ? '/hub/admin' : null;
       const links = { start: '/hub/start', account: '/hub/account', admin, version: '1.0.0' };
@@ -83,8 +84,7 @@ function mockHub(user: Record<string, unknown> = {}, settings: Partial<Settings>
     if (url !== SETTINGS_URL) throw new TypeError('unexpected request');
     const stored = () => ({ version: hub.version, settings: { ...hub.settings } });
     if (method === 'PUT') {
-      const sent = body as { id?: string; version: number; settings: Partial<Settings> };
-      if (sent.id !== undefined && sent.id !== hub.user.id) return MISMATCH;
+      const sent = body as { version: number; settings: Partial<Settings> };
       if (sent.version !== hub.version) return { status: 409, body: { error: 'version_conflict', ...stored() } };
       hub.change(sent.settings);
     }
@@ -93,10 +93,11 @@ function mockHub(user: Record<string, unknown> = {}, settings: Partial<Settings>
   const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET';
     const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
-    calls.push({ method, url, body, init });
+    const account = (init.headers as Record<string, string>)['X-Roedy-Account'];
+    calls.push({ method, url, account, body, init });
     const own = await hub.next[`${method} ${url}`]?.shift();
     if (own instanceof Error) throw own;
-    const reply = own ?? answer(method, url, body);
+    const reply = own ?? answer(method, url, account, body);
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status });
   });
   vi.stubGlobal('fetch', fetch);
@@ -179,13 +180,14 @@ const key = (element: RoedyAccountMenu, name: string, init: KeyboardEventInit = 
 const told = (event: Event | undefined) => (event as CustomEvent<{ prefs: HubPrefs }>).detail.prefs;
 const copy = () => JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null') as Partial<HubPrefs> | null;
 
-/** Where the page went, which jsdom cannot. */
+/** Where the page went, and that it was loaded anew, which jsdom cannot. */
 const left = vi.fn<(to: string) => void>();
+const reloaded = vi.fn();
 
 beforeEach(() => {
   history.replaceState(null, '', '/mail/inbox?q=1#top');
   vi.stubGlobal('BroadcastChannel', Channel);
-  vi.stubGlobal('location', { ...window.location, replace: left });
+  vi.stubGlobal('location', { ...window.location, replace: left, reload: reloaded });
   system();
 });
 
@@ -195,6 +197,7 @@ afterEach(() => {
   Channel.open.clear();
   Channel.posted = [];
   left.mockReset();
+  reloaded.mockReset();
   localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -419,10 +422,12 @@ describe('<roedy-account-menu>', () => {
       expect(marked(element)).toEqual(['Dark', 'EN English']);
       expect(changed).not.toHaveBeenCalled();
       await settle();
-      expect(hub.calls.slice(1).map(({ method, url, body }) => [method, url, body])).toEqual([
-        ['GET', SETTINGS_URL, undefined],
-        ['PUT', SETTINGS_URL, { id: '01J', version: 7, settings: { mode: 'dark' } }],
-        ['GET', SESSION_URL, undefined],
+      // Whoever is signed in may ask who that is; the rest is for this account alone.
+      expect(hub.calls.map(({ method, url, account, body }) => [method, url, account, body])).toEqual([
+        ['GET', SESSION_URL, undefined, undefined],
+        ['GET', SETTINGS_URL, '01J', undefined],
+        ['PUT', SETTINGS_URL, '01J', { version: 7, settings: { mode: 'dark' } }],
+        ['GET', SESSION_URL, undefined, undefined],
       ]);
       // Outlives a navigation, and carries what the hub asks of a change.
       const { init } = hub.calls[2]!;
@@ -470,8 +475,8 @@ describe('<roedy-account-menu>', () => {
       radio(element, 'Light').click();
       await settle();
       expect(hub.calls.slice(4).map(({ method, body }) => [method, body])).toEqual([
-        ['PUT', { id: '01J', version: 8, settings: { mode: 'light' } }],
-        ['PUT', { id: '01J', version: 9, settings: { mode: 'light' } }],
+        ['PUT', { version: 8, settings: { mode: 'light' } }],
+        ['PUT', { version: 9, settings: { mode: 'light' } }],
         ['GET', undefined],
       ]);
       expect(hub.settings).toMatchObject({ mode: 'light', lang: 'de' });
@@ -532,7 +537,7 @@ describe('<roedy-account-menu>', () => {
       hub.change({ mode: 'dark' });
       slow.resolve({ status: 200, body: { version: hub.version, settings: hub.settings } });
       await settle();
-      expect(hub.calls.at(-2)?.body).toEqual({ id: '01J', version: 8, settings: { lang: 'de', mode: 'light' } });
+      expect(hub.calls.at(-2)?.body).toEqual({ version: 8, settings: { lang: 'de', mode: 'light' } });
       expect(changed).toHaveBeenCalledOnce();
       expect(told(changed.mock.calls[0]?.[0])).toMatchObject({ theme: 'light', language: 'de' });
       expect(Channel.posted).toHaveLength(1);
@@ -618,53 +623,72 @@ describe('<roedy-account-menu>', () => {
     describe('for someone who is no longer signed in, as no other tab has told', () => {
       const put = `PUT ${SETTINGS_URL}`;
       const read = `GET ${SESSION_URL}`;
+      const version = `GET ${SETTINGS_URL}`;
       const robins = { mode: 'dark', lang: 'de' };
 
-      it.each<[string, (hub: ReturnType<typeof mockHub>, element: RoedyAccountMenu) => Promise<void>]>([
-        ['whose version is not known yet', () => Promise.resolve()],
+      it.each<[string, (hub: ReturnType<typeof mockHub>, choose: () => void, signIn: () => void) => unknown, string[]]>(
         [
-          'whose version is known',
-          async (hub, element) => {
-            radio(element, 'Dark').click();
-            await settle();
-            hub.settings.mode = 'light';
-            await element.refresh();
-          },
+          [
+            'whose version is not known yet',
+            (_hub, choose, signIn) => {
+              signIn();
+              choose();
+            },
+            [version],
+          ],
+          [
+            'whose version is known',
+            async (hub, choose, signIn) => {
+              choose();
+              await settle();
+              hub.calls.length = 0;
+              signIn();
+              choose();
+            },
+            [put],
+          ],
+          [
+            'that meets a conflict first',
+            async (hub, choose, signIn) => {
+              const late = Promise.withResolvers<Answer>();
+              hub.next[put] = [late.promise];
+              choose();
+              await settle();
+              signIn();
+              late.resolve({ status: 409, body: { error: 'version_conflict', version: 6, settings: {} } });
+            },
+            [version, put, put],
+          ],
         ],
-        [
-          'that meets a conflict first',
-          (hub) => {
-            hub.next[put] = [{ status: 409, body: { error: 'version_conflict', version: 6, settings: {} } }];
-            return Promise.resolve();
-          },
-        ],
-      ])('is refused, and the menu finds out by itself who is: one %s', async (_, before) => {
+      )('is refused, and the menu finds out by itself who is: one %s', async (_, chosen, sent) => {
         const hub = mockHub();
         const element = await mount();
         element.show();
-        await before(hub, element);
         const changed = vi.fn();
-        element.addEventListener('change', changed);
-        hub.signIn('02K', 'Robin Example', robins);
-        const { version, settings } = hub;
-        const { length } = hub.calls;
-        radio(element, 'Dark').click();
+        const choose = () => radio(element, 'Dark').click();
+        hub.calls.length = 0;
+        let theirs = '';
+        const signIn = () => {
+          element.addEventListener('change', changed);
+          hub.signIn('02K', 'Robin Example', robins);
+          theirs = JSON.stringify([hub.version, hub.settings]);
+        };
+        await chosen(hub, choose, signIn);
         await settle();
-        const bodies = hub.calls.slice(length).filter(({ method }) => method === 'PUT');
-        expect(bodies.at(-1)?.body).toMatchObject({ id: '01J', settings: { mode: 'dark' } });
-        expect([hub.version, hub.settings]).toEqual([version, settings]);
+        // Asked once who is, and then there is quiet.
+        expect(hub.asked()).toEqual([...sent, read]);
+        expect(hub.calls.slice(0, -1).map(({ account }) => account)).toEqual(sent.map(() => '01J'));
+        expect(JSON.stringify([hub.version, hub.settings])).toBe(theirs);
         // Robin's menu, and nobody hears of what someone else has lost.
         expect(one(element, '.name')).toHaveTextContent('Robin Example');
         expect(marked(element)).toEqual(['Dark', GERMAN]);
         expect(said(element)).toBe('');
         expect(changed).not.toHaveBeenCalled();
         expect(element.open).toBe(true);
-        // Asked once, and then there is quiet.
-        expect(hub.asked().slice(hub.asked().lastIndexOf(put))).toEqual([put, read]);
 
         radio(element, 'Light').click();
         await settle();
-        expect(hub.calls.findLast(({ method }) => method === 'PUT')?.body).toMatchObject({ id: '02K' });
+        expect(hub.calls.findLast(({ method }) => method === 'PUT')?.account).toBe('02K');
         expect(hub.settings).toMatchObject({ mode: 'light', lang: 'de' });
       });
 
@@ -698,7 +722,7 @@ describe('<roedy-account-menu>', () => {
         hub.next[read] = [new TypeError('Failed to fetch')];
         radio(element, 'Dark').click();
         await settle();
-        expect(hub.asked(put)).toHaveLength(1);
+        expect(hub.asked().slice(1)).toEqual([version, read]);
         expect(hub.settings.mode).toBe('light');
         expect(one(element, '.name')).toHaveTextContent('Alex Example');
         expect(marked(element)).toEqual(['Light', 'EN English']);
@@ -726,10 +750,12 @@ describe('<roedy-account-menu>', () => {
         const out = element.signOut();
         await settle();
         expect(hub.asked(`POST ${LOGOUT_URL}`)).toEqual([]);
+        // The hub refuses it for a moment only: the same person is back.
         second!.resolve(MISMATCH);
         await settle();
         expect(hub.asked().slice(-2)).toEqual([read, `POST ${LOGOUT_URL}`]);
         await expect(out).resolves.toBe(true);
+        expect(left.mock.calls).toEqual([['/login']]);
 
         const { length } = hub.calls;
         asking!.resolve({
@@ -779,10 +805,9 @@ describe('<roedy-account-menu>', () => {
       hub.change({ mode: 'dark' });
       late.resolve({ status: 200, body: { id: '01J', version: hub.version, settings: hub.settings } });
       await settle();
-      expect(hub.calls.findLast(({ method }) => method === 'PUT')?.body).toEqual({
-        id: '01J',
-        version: 8,
-        settings: { lang: 'de' },
+      expect(hub.calls.findLast(({ method }) => method === 'PUT')).toMatchObject({
+        account: '01J',
+        body: { version: 8, settings: { lang: 'de' } },
       });
       expect(hub.settings).toMatchObject({ mode: 'dark', lang: 'de' });
       expect(marked(element)).toEqual(['Dark', GERMAN]);
@@ -1058,7 +1083,7 @@ describe('<roedy-account-menu>', () => {
       control(element, 'Sign out')!.click();
       await settle();
       expect(asked).toHaveBeenCalledOnce();
-      expect(hub.calls.at(-1)).toMatchObject({ method: 'POST', url: LOGOUT_URL });
+      expect(hub.calls.at(-1)).toMatchObject({ method: 'POST', url: LOGOUT_URL, account: '01J' });
       expect(hub.calls.at(-1)!.init.headers).toMatchObject({ 'X-Requested-With': 'fetch' });
       expect(Channel.posted).toEqual([[HUB_CHANNEL, null]]);
       expect(left.mock.calls).toEqual([['/login']]);
@@ -1146,6 +1171,43 @@ describe('<roedy-account-menu>', () => {
       await expect(element.signOut()).resolves.toBe(true);
       expect(said(element)).toBe('');
       expect(left).toHaveBeenCalledWith('/login');
+    });
+
+    it('leaves someone else signed in who has taken the place of the one it shows, and loads the page anew', async () => {
+      const hub = mockHub();
+      localStorage.setItem(PREFS_KEY, JSON.stringify(hub.prefs()));
+      const element = await mount();
+      element.show();
+      hub.signIn('02K', 'Robin Example');
+      control(element, 'Sign out')!.click();
+      await settle();
+      expect(hub.asked(`POST ${LOGOUT_URL}`)).toHaveLength(1);
+      expect(hub.user).toMatchObject({ id: '02K' });
+      expect([reloaded.mock.calls.length, left.mock.calls.length, said(element)]).toEqual([1, 0, '']);
+      // Nobody has signed out: no tab is told so, and the settings stay.
+      expect([Channel.posted, copy()]).toEqual([[], hub.prefs()]);
+      // Whoever signs out in this menu from now on is Robin.
+      await expect(element.signOut()).resolves.toBe(true);
+      expect(hub.calls.at(-1)).toMatchObject({ url: LOGOUT_URL, account: '02K' });
+      expect([hub.user, left.mock.calls]).toEqual([null, [['/login']]]);
+    });
+
+    it('is that of the one it showed, also when a choice before it finds out first who is signed in', async () => {
+      const hub = mockHub();
+      const element = await mount();
+      const late = Promise.withResolvers<Answer>();
+      hub.next[`PUT ${SETTINGS_URL}`] = [late.promise];
+      radio(element, 'Dark').click();
+      await settle();
+      const out = element.signOut();
+      hub.signIn('02K', 'Robin Example');
+      new Channel(HUB_CHANNEL).postMessage('02K');
+      await settle();
+      expect(avatar(element)).toHaveAttribute('title', 'Robin Example');
+      late.resolve({ status: 200, body: { version: 8, settings: {} } });
+      await expect(out).resolves.toBe(true);
+      expect(hub.calls.findLast(({ url }) => url === LOGOUT_URL)?.account).toBe('01J');
+      expect([hub.user?.id, reloaded.mock.calls.length, left.mock.calls.length]).toEqual(['02K', 1, 0]);
     });
 
     it('lets a choice arrive first, and the one that waits behind it', async () => {
