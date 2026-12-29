@@ -4,8 +4,8 @@ import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 // The phone's lists of settings. Account: what is set on every row, with a photo, and what needs a look – a second step
 // that is required, recovery codes running out, notifications paused, the bell off; Security while its answer is on its
 // way and when it fails; a long name and address. Administration: what each page is for, with and without updates. In
-// English and German, the sentences also on a window of 360 px, where none may be cut off. Then the same marks in the
-// desktop's sidebar, wide and as the rail (its recovery codes and updates: `narrow.mjs`, `folded.mjs`).
+// English and German, the longer ones also on a window of 360 px, where no text may be cut off. Then the same marks in
+// the desktop's sidebar, wide and as the rail (its recovery codes and updates: `narrow.mjs`, `folded.mjs`).
 export default ({ mock, pending, SESSION }) => {
   const ME = { mfa_enabled: true, mfa_required: false, recovery_unused: 9, system_mail_configured: true };
   const OFF = { ...ME, mfa_enabled: false, recovery_unused: null };
@@ -38,16 +38,17 @@ export default ({ mock, pending, SESSION }) => {
   /** The count beside Updates, read as what it counts. */
   const counts = (text) => (page) => row(page, new RegExp(`^Updates.* ${text}$`)).waitFor();
 
-  /** A window of 360 px: every sentence is there in full, and nothing is wider than the window. */
+  /** A window of 360 px: every text is there in full, and nothing is wider than the window. */
   const narrowest = async (page) => {
     await page.setViewportSize({ width: 360, height: 780 });
-    const sentences = await page
-      .locator('main .index .sub.wrap')
-      .evaluateAll((lines) =>
-        lines.map((el) => [el.textContent, el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight]),
-      );
-    if (!sentences.length) throw new Error('lists.mjs: no sentence on the list');
-    const cut = sentences.filter(([, isCut]) => isCut).map(([text]) => text);
+    const texts = await page.locator('main .index :is(.name, .mail, .lbl, .sub)').evaluateAll((lines) =>
+      lines.map((el) => {
+        const lower = getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight;
+        return [el.textContent, lower || el.scrollWidth > el.clientWidth];
+      }),
+    );
+    if (!texts.length) throw new Error('lists.mjs: no text on the list');
+    const cut = texts.filter(([, isCut]) => isCut).map(([text]) => text);
     if (cut.length) throw new Error(`lists.mjs: cut off: ${cut.join(' | ')}`);
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
       throw new Error('lists.mjs: the list is wider than the window');
@@ -158,28 +159,12 @@ export default ({ mock, pending, SESSION }) => {
       },
       { routes: { 'GET auth/me': { status: 500, body: { error: 'internal' } } } },
     ),
-    account(
-      'long name',
-      async (page) => {
-        await page.setViewportSize({ width: 360, height: 780 });
-        await says(/^Security/, en.settings_sub_mfa_on)(page);
-        // The name, the address and the line of Profile each keep to one line and end in "…", not just clipped.
-        const ended = await page.locator('main .index :is(.name, .mail, .box .row:first-child .sub)').evaluateAll(
-          (lines) =>
-            lines.filter((el) => {
-              const { overflowX, textOverflow } = getComputedStyle(el);
-              return el.scrollWidth > el.clientWidth && overflowX !== 'visible' && textOverflow === 'ellipsis';
-            }).length,
-        );
-        if (ended !== 3) throw new Error(`lists.mjs: ${ended} lines end in "…", not 3`);
-      },
-      {
-        routes: user({
-          name: 'Alexandra-Wilhelmine Morgan-Featherstonehaugh',
-          email: 'alexandra-wilhelmine.morgan-featherstonehaugh@accounting.example.com',
-        }),
-      },
-    ),
+    account('long name', all(says(/^Security/, en.settings_sub_mfa_on), narrowest), {
+      routes: user({
+        name: 'Alexandra-Wilhelmine Morgan-Featherstonehaugh',
+        email: 'alexandra-wilhelmine.morgan-featherstonehaugh@accounting.example.com',
+      }),
+    }),
     admin('', all(counts(en.nav_updates_badge_many.replace('{n}', '2')), narrowest), { routes: updates(2) }),
     admin('', all(counts(de.nav_updates_badge_one), narrowest), { routes: updates(1), lang: 'de' }),
     admin(
