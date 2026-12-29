@@ -308,7 +308,7 @@
       </span>
     {:else}
       <div class="mtext">
-        <span class="nline"><span class="name">{r.name}</span>{@render meChip(r)}</span>
+        <span class="nline"><span class="name">{@render whole(r.name)}</span>{@render meChip(r)}</span>
         <span class="mline">
           {r.role}{#if r.mfa}<span class="mmfa">
               <Icon name="ti-shield-check" /><span class="sr-only">{m.users_mfa_on()}</span>
@@ -1109,6 +1109,9 @@
 
   .mob .name {
     font-size: 15.5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
   .me {
@@ -1246,7 +1249,7 @@
     font-weight: 800;
   }
 
-  .row wbr {
+  .row:not(.mob) wbr {
     display: none;
   }
 

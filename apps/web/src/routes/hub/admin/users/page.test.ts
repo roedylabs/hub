@@ -472,6 +472,8 @@ describe('Administration › Users', () => {
       const view = renderPage();
       await view.findByText('Alice Brown');
       expect(rowOf(view, 'Sophie Taylor').querySelector('.mline')).toHaveTextContent('User · Suspended');
+      // An invited person's address stands for the name: it breaks after "@" and ".", which no screen reader hears of.
+      expect(rowOf(view, 'paul@example.com').querySelectorAll('.name wbr[aria-hidden="true"]')).toHaveLength(2);
       expect(view.queryByRole('button', { name: 'Sort by Name' })).toBeNull();
       expect(view.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
       // One as wide as a tablet in portrait, or a little less, has the columns.
@@ -479,7 +481,6 @@ describe('Administration › Users', () => {
       await tick();
       expect(rowOf(view, 'Sophie Taylor').querySelector('.mline')).toBeNull();
       expect(view.getByRole('button', { name: 'Sort by Name' })).toBeInTheDocument();
-      // The address there breaks after "@" and ".", which no screen reader hears of.
       expect(rowOf(view, 'Sophie Taylor').querySelectorAll('.sub wbr[aria-hidden="true"]')).toHaveLength(2);
     },
   );
