@@ -2,6 +2,9 @@
   Error page of the router and of the gateway: an error the gateway answered a
   page load with (`gatewayErrorIn`, docs/app-contract.md › Errors), otherwise
   the router's own (unknown address 404, 500). "Try again" reloads the page.
+  When a file of the page did not load as the connection was lost
+  (`hooks.client.ts`), the offline page, which reloads it by itself once the
+  hub answers.
   It carries the hub's brand (its logo and "Roedy Hub"), and for maintenance
   mode (`maintenance`) the administrators' notice and the expected end below
   its text – both from `GET public/config`, which the layout loads for the
@@ -22,7 +25,7 @@
   import { session } from '#lib/state/session.svelte.ts';
 
   const gateway = gatewayErrorIn();
-  const code = $derived(gateway ?? errorCodeOf(page.status));
+  const code = $derived(gateway ?? (page.error?.offline ? 'offline' : errorCodeOf(page.status)));
 
   /** The gateway's error: the page loaded the configuration (or tried to). */
   let loaded = $state(false);

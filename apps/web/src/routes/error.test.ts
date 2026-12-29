@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { CONFIG_WAIT_MS, session } from '#lib/state/session.svelte.ts';
 import { page } from '#lib/test/page.svelte.ts';
@@ -61,6 +61,28 @@ describe('error page of the router', () => {
     const view = render(ErrorPage);
     expect(view.getByRole('heading', { level: 1, name: 'Something went wrong' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('shows the offline page when a file of the page did not load without a connection, and loads it once there is one', async () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', Object.assign(new URL('http://localhost/hub/account/profile'), { reload }));
+    const asked = vi.fn(() => Promise.reject<Response>(new TypeError('Failed to fetch')));
+    vi.stubGlobal('fetch', asked);
+    page.status = 500;
+    page.error = { message: 'Internal Error', offline: true };
+    onTestFinished(() => {
+      page.error = null;
+    });
+    session.status = 'error';
+    const view = render(ErrorPage);
+    expect(view.getByRole('heading', { level: 1, name: 'No connection' })).toBeInTheDocument();
+    expectHubBrand('No connection');
+    asked.mockResolvedValue(new Response());
+    await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(asked.mock.calls).toEqual([
+      ['http://localhost/hub/account/profile', expect.objectContaining({ method: 'HEAD' })],
+    ]);
   });
 
   it('ignores an unknown code of the gateway', () => {
