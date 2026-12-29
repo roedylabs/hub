@@ -130,7 +130,8 @@ describe('the panel of the frame on a zoomed page', () => {
   it('gives what does not fit one line more of them: a message up to four, the bell’s head a second', () => {
     const rule = (css: string, selector: string) => css.split(`\n${selector}{`)[1]?.split('}')[0];
     expect(rule(ACCOUNT_CSS, '.toast .text')).toMatch(/line-clamp:4/);
-    expect(rule(ACCOUNT_CSS, '.toast .text')).not.toContain('nowrap');
+    // Also in an app whose header, around the frame, keeps its own texts to one line.
+    expect(rule(ACCOUNT_CSS, '.toast .text')).toContain('white-space:normal');
     expect(rule(BELL_CSS, '.head')).toContain('flex-wrap:wrap');
   });
 

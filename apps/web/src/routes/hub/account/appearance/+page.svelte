@@ -202,9 +202,10 @@
 <SettingsPage title={m.nav_appearance()} lead={m.nav_appearance_desc()} {cards} {isMobile} />
 
 <style>
+  /* No card is narrower than its name: where one has no room for it, "Light" leaves it some of its share */
   .modes {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(min-content, 1fr));
     gap: 10px;
     padding: 12px;
   }
@@ -214,9 +215,7 @@
     padding: 10px;
   }
 
-  /* No card is narrower than its name: "Hell" leaves some of its share to the others */
   .modes.tight {
-    grid-template-columns: repeat(3, minmax(min-content, 1fr));
     gap: 6px;
     padding: 8px;
   }
