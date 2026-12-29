@@ -30,7 +30,8 @@
 
 /*
  * What scrolls is a stop of the keyboard as well, for the arrow keys to move it: in Firefox always, elsewhere where
- * nothing in it takes the focus. It fills its place up to the edge, so its ring goes inside.
+ * nothing in it takes the focus. It fills its place up to the edge, so its ring goes inside. With a `tabindex` of its
+ * own it has the ring outside, as a control does, unless its component puts it inside.
  */
 :focus-visible:not(a, button, input, select, textarea, summary, [tabindex]) {
   outline-offset: calc(-1 * var(--ring-w));
@@ -38,7 +39,8 @@
 
 /*
  * What is off or busy fades, and its ring with it. In the text's colour the ring stands out all the same, by 3:1 at
- * half the strength, below which nothing fades that has the focus. On --ink that colour is --inkfg.
+ * half the strength, below which nothing fades that has the focus. On --ink that colour would not show: a bar there
+ * sets --inkfg.
  */
 :is([aria-disabled='true'], [aria-busy='true']):focus-visible {
   outline-color: var(--fg);

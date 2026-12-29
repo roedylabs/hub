@@ -78,13 +78,18 @@ A component styles `:focus-visible` only where it differs:
   what gets the focus stays clear of it: `scroll-padding-bottom`.
 
 What is off or busy (`aria-disabled`, `aria-busy`) has a ring in the text's
-colour, which stands out even where the control fades to half its strength; on
-`--ink` it is `--inkfg`. What only a script focuses has no ring: a dialog with
-`aria-modal`, and whatever has `tabindex="-1"` without being a control, such as a
-heading or `<main>`. What scrolls is a stop of the keyboard too, in Firefox
-always, and has its ring inside; where there is room around it, put the ring back
-outside (`outline-offset: 2px`), so that nothing which scrolls lies over it. The
-ring's tokens: README of `@roedy/tokens` › Focus ring.
+colour, `--fg`, which stands out even where the control fades to half its
+strength. On `--ink` it would not show: a bar there gives such a control
+`outline-color: var(--inkfg)` itself, as `DirtyBar` does. What only a script
+focuses has no ring: a dialog with `aria-modal`, and whatever has
+`tabindex="-1"` without being a control, such as a heading or `<main>`.
+
+What scrolls is a stop of the keyboard too, in Firefox always, and has its ring
+inside; where there is room around it, put the ring back outside
+(`outline-offset: 2px`), so that nothing which scrolls lies over it. With a
+`tabindex="0"` of its own it has the ring outside, as a control does; where its
+panel would cut that off, put it inside, as `ShortcutsDialog` does. The ring's
+tokens: README of `@roedy/tokens` › Focus ring.
 
 ## Contents
 
