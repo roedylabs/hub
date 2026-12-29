@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ACCOUNT_HEADER } from './account.ts';
+import { ACCOUNT_HEADER, pageAccount } from './account.ts';
 import { api } from './api.ts';
 import { firstDayOfWeek, formatDate, formatNumber, formatTime } from './date.ts';
 import { connectHub, hubLang, hubPrefs, type SignedInUser } from './hub.svelte.ts';
@@ -329,15 +329,46 @@ describe('connectHub: the account of the page', () => {
     expect(hubPrefs()).toEqual(prefs);
   });
 
+  it.each([
+    ['loads the page anew also when that refusal arrives only once it is known', false],
+    ['does not when the page it was sent from has gone by then', true],
+  ])('%s', async (_, gone) => {
+    const reload = stubReload();
+    const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+    const refused = Promise.withResolvers<Response>();
+    let known = false;
+    vi.stubGlobal('fetch', (path: string) => {
+      if (path === '/mail/api/v1/a') return refused.promise;
+      if (path !== SESSION) return Promise.resolve(answer(200, {}));
+      return Promise.resolve(known ? answer(200, { user: ANNA, prefs: {} }) : answer(500, { error: 'internal' }));
+    });
+    disconnect = connectHub({ root: null });
+    const first = appFetch('/mail/api/v1/a');
+    await settled();
+    known = true;
+    if (gone) {
+      disconnect();
+      disconnect = connectHub({ root: null });
+    }
+    expect((await appFetch('/mail/api/v1/b')).status).toBe(200);
+    expect(pageAccount()).toBe(ANNA.id);
+    refused.resolve(answer(409, { error: 'account_mismatch' }));
+    expect((await first).status).toBe(409);
+    await settled();
+    expect(reload).toHaveBeenCalledTimes(gone ? 0 : 1);
+  });
+
   it('is not waited for any longer than the hub may take to say it', async () => {
     const deadline = new AbortController();
     vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
     const sent: (string | null)[] = [];
     vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
-      if (path !== SESSION) {
-        if (path.startsWith('/mail')) sent.push(new Headers(init?.headers).get(ACCOUNT_HEADER));
+      if (path.startsWith('/mail')) {
+        sent.push(new Headers(init?.headers).get(ACCOUNT_HEADER));
         return Promise.resolve(new Response('{}'));
       }
+      // Nor does it say whether it is there at all, which `network` asks then.
+      if (path !== SESSION) return new Promise(() => {});
       return new Promise((_, reject) => {
         init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason as Error));
       });
@@ -347,9 +378,9 @@ describe('connectHub: the account of the page', () => {
     await settled();
     expect(sent).toEqual([]);
     deadline.abort(new DOMException('Too late', 'TimeoutError'));
-    await waiting;
     // A service worker may answer it; the hub would refuse it.
-    expect(sent).toEqual(['']);
+    await vi.waitFor(() => expect(sent).toEqual(['']), { timeout: 500 });
+    await waiting;
   });
 
   it.each([

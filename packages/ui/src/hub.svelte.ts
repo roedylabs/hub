@@ -20,7 +20,7 @@
  * The hub's own web app connects its state with `connectSettings()` and
  * `connectAccount()` instead.
  */
-import { connectAccount } from './account.ts';
+import { connectAccount, waitFor } from './account.ts';
 import { api, isApiError, isRecord } from './api.ts';
 import {
   applyDisplay,
@@ -172,10 +172,9 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
   let account = options.session === false ? undefined : (userOf(options.session)?.id ?? '');
   /** The hub has refused a request, and who is signed in is being asked, or the app told. */
   let asking = false;
-  const refused = async () => {
+  const refused = async (named: string) => {
     if (asking) return;
     asking = true;
-    const named = account;
     try {
       // Without an answer the next refusal asks again.
       const now = await signedIn().catch(() => undefined);
@@ -204,16 +203,20 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
     // A change after the request started is newer than this answer.
     if (live && before === changes && isRecord(body) && isRecord(body.prefs)) take(knownPrefs(body.prefs));
   };
+  const ask = () => {
+    const signal = AbortSignal.timeout(ANSWER_MS);
+    // `api` alone would take longer than that, as it finds out first whether the hub is there at all.
+    return waitFor(load(api('GET', 'session', undefined, { signal })), signal);
+  };
   /** The question whose the page is, while it is on its way. */
   let question: Promise<void> | undefined;
   /** Asks that, as long as the hub has not said so: at the start, with every request and once it can be reached again. */
   const asked = () => {
     if (account !== '') return undefined;
-    return (question ??= load(api('GET', 'session', undefined, { signal: AbortSignal.timeout(ANSWER_MS) })).finally(
-      () => (question = undefined),
-    ));
+    question ??= ask().finally(() => (question = undefined));
+    return question;
   };
-  connectAccount({ id: () => account, asked, refused: () => void refused() });
+  connectAccount({ id: () => account, asked, refused: (named) => void refused(named) });
 
   let stopReturn = () => {};
   if (options.session) void load(Promise.resolve(options.session));

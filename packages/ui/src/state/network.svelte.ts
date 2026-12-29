@@ -309,7 +309,7 @@ export const appFetch: typeof fetch = async (input, init) => {
 /** `appFetch` in the name of `account`, or of none, whoever the page shows. */
 export function fetchFor(account: string | undefined, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   if (account === undefined) return answerFor(input, init);
-  return answerFor(input, inNameOf(account, input, init)).then((response) => noticeRefusal(account, response));
+  return answerFor(input, inNameOf(account, input, init)).then(noticeRefusal(account));
 }
 
 async function answerFor(input: RequestInfo | URL, init: RequestInit | undefined): Promise<Response> {

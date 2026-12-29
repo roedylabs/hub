@@ -89,6 +89,24 @@ describe('the account of the page', () => {
     expect(named().slice(4)).toEqual([ANNA, ANNA, ANNA]);
   });
 
+  it('leaves nothing behind on a signal that outlives the wait', async () => {
+    hub();
+    shown = '';
+    const answered = Promise.withResolvers<void>();
+    connectAccount({ id: () => shown, asked: () => (shown === '' ? answered.promise : undefined), refused });
+    const { signal } = new AbortController();
+    const added = vi.spyOn(signal, 'addEventListener');
+    const removed = vi.spyOn(signal, 'removeEventListener');
+    const waiting = appFetch('/x', { signal });
+    shown = ANNA;
+    answered.resolve();
+    await waiting;
+    expect(added).toHaveBeenCalledOnce();
+    expect(removed.mock.calls.map(([type, listener]) => [type, listener])).toEqual(
+      added.mock.calls.map(([type, listener]) => [type, listener]),
+    );
+  });
+
   it('gives way to the one a request is for', async () => {
     const { named } = hub();
     await api('PUT', 'settings', {}, { account: MAX });
@@ -112,6 +130,24 @@ describe('the account of the page', () => {
     await expect(apiBlob('GET', 'auth/me/export/file')).rejects.toBeInstanceOf(ApiError);
     expect(refused).toHaveBeenCalledTimes(3);
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('hears of nothing any more once it has gone, whoever is there instead', async () => {
+    for (const named of [ANNA, '']) {
+      shown = named;
+      connectAccount({ id: () => shown, refused });
+      const late = Promise.withResolvers<Response>();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => late.promise),
+      );
+      const waiting = appFetch('/x');
+      const next = vi.fn();
+      connectAccount({ id: () => ANNA, refused: next });
+      late.resolve(error(409, 'account_mismatch')());
+      expect((await waiting).status).toBe(409);
+      expect([refused.mock.calls, next.mock.calls]).toEqual([[], []]);
+    }
   });
 
   it('does not hear of other answers, nor of a refusal that is not about it', async () => {

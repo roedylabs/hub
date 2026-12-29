@@ -28,9 +28,9 @@ export interface PageAccount {
   /**
    * The hub has refused a request of the page, as someone else is signed in by now. Nothing happened, and nobody sends
    * it again: the page asks who that is and goes on with them. Called for every request refused, before its sender gets
-   * the answer.
+   * the answer, with the account it named.
    */
-  refused: () => void;
+  refused: (account: string) => void;
 }
 
 let page: PageAccount | null = null;
@@ -48,6 +48,18 @@ export function pageAccount(): string | undefined {
   return page?.id();
 }
 
+/** Waits until `asked` settles, but no longer than until `signal` aborts. */
+export async function waitFor(asked: Promise<unknown>, signal: AbortSignal): Promise<void> {
+  const ended = Promise.withResolvers<void>();
+  const end = () => ended.resolve();
+  signal.addEventListener('abort', end);
+  try {
+    await Promise.race([asked, ended.promise]);
+  } finally {
+    signal.removeEventListener('abort', end);
+  }
+}
+
 /**
  * The account a request of the page is for: at once, or as soon as it is known whose the page is (`asked`). `signal`,
  * the request's own, ends the wait. It stays this page's, also if that has disconnected by then.
@@ -56,8 +68,7 @@ export function accountFor(signal?: AbortSignal | null): string | undefined | Pr
   const sender = page;
   const asked = signal?.aborted ? undefined : sender?.asked?.();
   if (!asked) return sender?.id();
-  const ended = new Promise<void>((end) => signal?.addEventListener('abort', () => end(), { once: true }));
-  return Promise.race([asked, ended]).then(() => sender?.id());
+  return (signal ? waitFor(asked, signal) : asked).then(() => sender?.id());
 }
 
 /** The headers `fetch` would send: those in `init` replace those of a `Request`. */
@@ -78,16 +89,21 @@ export function inNameOf(account: string, input: RequestInfo | URL, init?: Reque
 }
 
 /**
- * Passes on the answer to a request in the name of `account`. If the hub has refused it for that, the page hears of it
- * first – not once it shows someone else, whom that request does not concern.
+ * What becomes of the answer to a request that the page sends now, in the name of `account`: it is passed on. If the hub
+ * has refused the request for that, the page hears of it first. Not if it has gone by then, or shows someone else, whom
+ * the request does not concern. But if it was not known yet whose the page is (`''`), whoever it turned out to be: they
+ * have not got what was asked for.
  */
-export async function noticeRefusal(account: string, response: Response): Promise<Response> {
-  if (response.status !== 409) return response;
-  const copy = response.clone();
-  const body = (await copy.json().catch(() => null)) as { error?: unknown } | null;
-  if (body?.error === 'account_mismatch') {
-    const shown = pageAccount();
-    if (shown === undefined || shown === account) page?.refused();
-  }
-  return response;
+export function noticeRefusal(account: string): (response: Response) => Promise<Response> {
+  const sender = page;
+  return async (response) => {
+    if (response.status !== 409) return response;
+    const copy = response.clone();
+    const body = (await copy.json().catch(() => null)) as { error?: unknown } | null;
+    if (body?.error === 'account_mismatch' && sender && sender === page) {
+      const shown = sender.id();
+      if (account === '' || shown === undefined || shown === account) sender.refused(account);
+    }
+    return response;
+  };
 }
