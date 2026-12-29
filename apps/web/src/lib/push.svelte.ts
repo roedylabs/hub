@@ -163,7 +163,7 @@ export class Push {
       if (generation !== this.#generation) return;
       this.permission = permission;
       if (permission === 'granted') {
-        await this.#subscribe(await this.env.register());
+        await this.#subscribe(await this.env.register(), generation);
         if (generation === this.#generation) ui.toasts.show(m.push_toast_on(), 'ti-device-mobile-message');
       } else if (permission === 'default') {
         ui.toasts.show(m.push_toast_no_decision());
@@ -184,13 +184,15 @@ export class Push {
 
   /** "Send a test". */
   async test(): Promise<void> {
+    const generation = this.#generation;
     try {
       try {
         await api('POST', 'push/test');
       } catch (error) {
         // The subscription ended with an earlier session: register again, then once more.
         if (!isApiError(error, 409, 'no_subscription')) throw error;
-        await this.#subscribe(await this.env.register());
+        await this.#subscribe(await this.env.register(), generation);
+        if (generation !== this.#generation) return;
         await api('POST', 'push/test');
       }
       ui.toasts.show(m.push_toast_test(), 'ti-send');
@@ -265,7 +267,7 @@ export class Push {
         if (generation === this.#generation) this.current = null;
         return;
       }
-      await this.#subscribe(registration);
+      await this.#subscribe(registration, generation);
     } catch {
       if (generation === this.#generation) this.current = null;
     }
@@ -294,11 +296,17 @@ export class Push {
     if (!deleted) await subscription.unsubscribe().catch(() => false);
   }
 
-  /** Subscribes the browser (the existing subscription, otherwise a new one) and remembers the entry. */
-  async #subscribe(registration: ServiceWorkerRegistration): Promise<void> {
-    const generation = this.#generation;
+  /**
+   * Subscribes the browser (the existing subscription, otherwise a new one) for the account of `generation` and
+   * remembers the entry. Once that account has signed out nothing more goes out: whoever is signed in by then has not
+   * asked for push.
+   */
+  async #subscribe(registration: ServiceWorkerRegistration, generation: number): Promise<void> {
+    if (generation !== this.#generation) return;
     const { key } = await api<{ key: string }>('GET', 'push/vapid-public-key');
+    if (generation !== this.#generation) return;
     const subscription = await browserSubscription(registration.pushManager, key);
+    if (generation !== this.#generation) return;
     const entry = await api<PushSubscriptionEntry>('POST', 'push/subscriptions', subscription.toJSON());
     if (generation !== this.#generation) {
       await this.#dropStale(entry.id, subscription);
