@@ -110,6 +110,8 @@
     e.stopPropagation();
     if (e.key === 'Tab') {
       e.preventDefault();
+      // Anew while it has no ring: Firefox looks at the keyboard only when the focus moves.
+      if (!button?.matches(':focus-visible')) button?.blur();
       button?.focus();
     }
   }

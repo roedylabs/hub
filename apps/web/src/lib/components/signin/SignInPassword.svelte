@@ -327,7 +327,7 @@
 
   /* The focus ring of the check box shows on its face */
   .cb-wrap input:focus-visible + .cb {
-    outline: 2px solid var(--acc);
+    outline: var(--ring-w) solid var(--ring);
     outline-offset: 2px;
   }
 

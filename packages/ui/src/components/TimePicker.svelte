@@ -8,7 +8,8 @@
   Style values (`bg`, `color`, `hoverBg`, `hoverC`) are the class `on`.
   On desktop the columns are a pointer aid next to the field, which keeps the
   focus and takes the keyboard (typing, arrow keys): hidden from screen
-  readers and out of the tab order. On mobile they are listboxes of buttons.
+  readers and out of the tab order, which a browser would put them in for
+  scrolling. On mobile they are listboxes of buttons.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/TimePicker.svelte`)
   with its own texts and `ui.motion` instead of Mail's preferences.
@@ -59,22 +60,26 @@
 
 {#snippet column(name: string, cells: TimeCell[], kind: 'h' | 'm')}
   {#if kind === 'h'}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
       data-tcol="h"
       role={isMobile ? 'listbox' : undefined}
       aria-label={isMobile ? name : undefined}
       aria-hidden={isMobile ? undefined : 'true'}
+      tabindex={isMobile ? undefined : -1}
       class="col no-scrollbar"
       bind:this={hCol}
     >
       {@render options(cells)}
     </div>
   {:else}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
       data-tcol="m"
       role={isMobile ? 'listbox' : undefined}
       aria-label={isMobile ? name : undefined}
       aria-hidden={isMobile ? undefined : 'true'}
+      tabindex={isMobile ? undefined : -1}
       class="col no-scrollbar"
       bind:this={mCol}
     >
@@ -168,9 +173,11 @@
     mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent);
   }
 
+  /* The room at the sides is that of the focus ring, which reaches up to 5 px out */
   .mobile .col {
     height: 276px;
-    padding: 112px 0;
+    margin: 0 -6px;
+    padding: 112px 6px;
     mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
   }
 
@@ -200,6 +207,12 @@
     transition:
       background-color 120ms,
       color 120ms;
+  }
+
+  /* With the focus in the middle of its column, where nothing fades, and its ring over the next one */
+  .cell:focus-visible {
+    z-index: 1;
+    scroll-margin: 112px;
   }
 
   .cell:hover {

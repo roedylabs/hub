@@ -1192,6 +1192,13 @@
     transition: background-color 300ms;
   }
 
+  /* Around a panel there is room for its focus ring: outside, nothing that scrolls lies over it */
+  .st-panel:focus-visible,
+  .hub-panel:focus-visible,
+  .m-panel:focus-visible {
+    outline-offset: 2px;
+  }
+
   .m-page {
     position: relative;
     z-index: 1;

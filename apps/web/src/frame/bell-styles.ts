@@ -56,7 +56,7 @@ ${layerCss('.badge')}
 .list{margin:0;padding:0;list-style:none}
 .row{position:relative;display:flex;border-radius:18px;transition:background-color var(--_dur)}
 .row:focus-within{background:var(--_hov)}
-.open{flex:1;min-width:0;display:flex;gap:12px;padding:10px 12px;border-radius:18px;text-align:left;outline-offset:-2px}
+.open{flex:1;min-width:0;display:flex;gap:12px;padding:10px 12px;border-radius:18px;text-align:left;outline-offset:calc(-1px - var(--_ring-w))}
 .tile{position:relative;width:40px;height:40px;flex-shrink:0;border-radius:13px;display:grid;place-items:center;background:var(--_surface);box-shadow:var(--_sh1);font-size:20px;color:var(--_mfg)}
 .tile img{display:block;width:66%;height:66%}
 .tile.security{color:var(--_danger)}

@@ -559,11 +559,8 @@
   }
 
   .go:focus-visible {
-    outline: none;
-  }
-
-  .row:has(> .go:focus-visible) {
-    box-shadow: 0 0 0 3px var(--acc);
+    outline-width: var(--ring-w-l);
+    outline-offset: 0;
   }
 
   /* ---- The icon ---- */
@@ -885,6 +882,10 @@
   .mv[aria-disabled] {
     opacity: 0.35;
     cursor: default;
+  }
+
+  .mv[aria-disabled]:focus-visible {
+    opacity: 0.55;
   }
 
   .mv:not([aria-disabled]):active {

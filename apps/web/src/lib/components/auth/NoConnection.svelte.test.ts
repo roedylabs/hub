@@ -52,6 +52,19 @@ describe('NoConnection', () => {
     for (const target of [button, button.firstElementChild!]) expect(await fireEvent.mouseDown(target)).toBe(true);
   });
 
+  it('keeps Tab on "Try now", focused anew while it has no ring, which Firefox shows once the focus moves', async () => {
+    const { button } = await covered();
+    const focused = vi.fn();
+    button.addEventListener('focus', focused);
+    const ring = vi.spyOn(button, 'matches').mockReturnValue(false);
+    expect(await fireEvent.keyDown(button, { key: 'Tab' })).toBe(false);
+    expect(focused).toHaveBeenCalledTimes(1);
+    ring.mockReturnValue(true);
+    expect(await fireEvent.keyDown(button, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(focused).toHaveBeenCalledTimes(1);
+    expect(button).toHaveFocus();
+  });
+
   it('gives the focus back to what had it inside a custom element', async () => {
     const { host, button } = inside();
     const { view } = await covered();

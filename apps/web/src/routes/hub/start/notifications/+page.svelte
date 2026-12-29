@@ -475,6 +475,12 @@
     overflow-x: auto;
   }
 
+  /* Room for the focus ring, which reaches up to 5 px out */
+  .mobile .filters:has(:focus-visible) {
+    margin: 6px -6px -6px;
+    padding: 6px;
+  }
+
   .chip {
     height: 40px;
     flex-shrink: 0;
@@ -545,6 +551,10 @@
   [aria-disabled='true'] {
     opacity: 0.45;
     cursor: default;
+  }
+
+  [aria-disabled='true']:focus-visible {
+    opacity: 0.55;
   }
 
   .icon-btn {
@@ -723,7 +733,6 @@
   }
 
   .empty {
-    outline: none;
     animation: snFade 200ms ease-out;
   }
 </style>

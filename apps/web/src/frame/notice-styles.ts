@@ -8,7 +8,7 @@
  * fainter text of the description and the link's background.
  */
 import { DEFAULT_ACCENT, FONT_SANS, KEYFRAMES, MOBILE_BP, PALETTE } from '@roedy/tokens';
-import { modeVars } from './styles.ts';
+import { modeVars, ringCss } from './styles.ts';
 
 const USED = ['--surface', '--fg', '--ink', '--inkfg', '--danger'] as const;
 
@@ -51,8 +51,7 @@ export const NOTICE_CSS = `
 *,*::before,*::after{box-sizing:border-box}
 button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;margin:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .icon{width:1em;height:1em;flex-shrink:0;display:block}
-:focus{outline:none}
-:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+${ringCss('currentColor')}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 
 .list{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}

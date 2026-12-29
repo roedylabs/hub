@@ -770,7 +770,6 @@
 
   h1 {
     margin: 20px 0 0;
-    outline: none;
     font-family: var(--font-serif);
     font-weight: 400;
     font-size: 34px;
@@ -911,12 +910,6 @@
 
   .pill.bar {
     height: 52px;
-  }
-
-  /* Offline: "Try now" has the focus from entering, with the ring in the accent */
-  .pill.now:focus-visible {
-    outline: 2px solid var(--acc);
-    outline-offset: 2px;
   }
 
   .pill[aria-busy='true'] {

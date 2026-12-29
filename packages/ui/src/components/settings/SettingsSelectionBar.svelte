@@ -146,6 +146,15 @@
     padding: 0 10px;
   }
 
+  /* What the focus brings into view in the page stays clear of the bar and its 12 px below: 56 px high, or 120 px */
+  :global(*):has(> .dock) {
+    scroll-padding-bottom: 68px;
+  }
+
+  :global(*):has(> .dock.compact) {
+    scroll-padding-bottom: 132px;
+  }
+
   .bar {
     position: relative;
     flex: 0 1 auto;
@@ -175,6 +184,12 @@
   /* By the device, not by the form: the form can change while the bar shows, and that must not start it again. */
   .mob .bar {
     animation: suSheet 300ms var(--ease-sheet);
+  }
+
+  /* On the bar's --ink; what `above` holds stands on --pop. */
+  .sum,
+  .acts {
+    --ring: var(--toastacc);
   }
 
   .sum {
@@ -253,6 +268,11 @@
 
   .compact .acts {
     gap: 4px;
+  }
+
+  /* Its ring over the next one */
+  .compact .act:focus-visible {
+    z-index: 1;
   }
 
   .act {

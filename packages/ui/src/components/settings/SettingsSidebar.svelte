@@ -251,7 +251,7 @@
   }
 
   .item {
-    --ring: var(--cnv);
+    --ground: var(--cnv);
     position: relative;
     min-height: 44px;
     display: flex;
@@ -275,12 +275,17 @@
     padding: 0 10px;
   }
 
+  /* Its ring over the next entry, which is 3 px away */
+  .item:focus-visible {
+    z-index: 1;
+  }
+
   .item:hover {
     text-decoration: none;
   }
 
   .item.on {
-    --ring: var(--surface);
+    --ground: var(--surface);
     background: var(--surface);
     box-shadow: var(--sh1);
     color: var(--fg);
@@ -367,7 +372,7 @@
     height: 10px;
     border-radius: var(--radius-pill);
     background: var(--errfg);
-    box-shadow: 0 0 0 2px var(--ring);
+    box-shadow: 0 0 0 2px var(--ground);
   }
 
   .badge {
@@ -392,7 +397,7 @@
     min-width: 20px;
     height: 20px;
     padding: 0 6px;
-    box-shadow: 0 0 0 2px var(--ring);
+    box-shadow: 0 0 0 2px var(--ground);
   }
 
   @keyframes suFade {

@@ -734,6 +734,80 @@ async function runAxe(page) {
   }, AXE_TAGS);
 }
 
+/**
+ * What has the focus, by its text or its name, in the frame's elements too, and the sides on which its ring does not
+ * show (`faint`). The ring is what a picture of the page has and one without the outline lacks, so it counts as a person
+ * sees it, whatever cuts it off, covers it or fades it: across the middle of a side 2 px wide and with 3:1 to what is
+ * there without it.
+ */
+async function focusOn(page) {
+  const control = await page.evaluateHandle(() => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el ?? document.body;
+  });
+  const text = await control.evaluate((el) =>
+    el === document.body ? null : el.textContent.trim() || el.getAttribute('aria-label'),
+  );
+  // Around a tile or a row that is one link the ring is that of what holds the link.
+  const ringed = await control.evaluateHandle((el) => {
+    let at = el.matches(':focus-visible') ? el : null;
+    while (at && getComputedStyle(at).outlineStyle === 'none') at = at.parentElement;
+    return at;
+  });
+  const box = await ringed.evaluate((el) => el?.getBoundingClientRect().toJSON());
+  if (!box) return { text, faint: ['no outline'] };
+  const pictures = [];
+  for (const color of ['', 'transparent']) {
+    await ringed.evaluate((el, color) => el.style.setProperty('outline-color', color, 'important'), color);
+    // Of the whole window: what lies beyond its edges is cut off, too.
+    pictures.push((await page.screenshot()).toString('base64'));
+  }
+  await ringed.evaluate((el) => el.style.removeProperty('outline-color'));
+  const faint = await page.evaluate(
+    async ([pictures, box]) => {
+      // Around the control and into it: a ring lies up to 8 px outside, that of a menu's entry inside.
+      const [room, depth] = [10, 20];
+      const canvases = await Promise.all(
+        pictures.map(async (png) => {
+          const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))]));
+          const canvas = new OffscreenCanvas(Math.round(box.width) + 2 * room, Math.round(box.height) + 2 * room);
+          const context = canvas.getContext('2d', { willReadFrequently: true });
+          context.drawImage(image, room - Math.round(box.x), room - Math.round(box.y));
+          return context;
+        }),
+      );
+      const light = (rgb) => {
+        const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+      };
+      const apart = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0);
+      const shows = (at) => {
+        const line = Array.from({ length: depth }, (_, i) =>
+          canvases.map((context) => [...context.getImageData(...at(i), 1, 1).data].slice(0, 3)),
+        ).filter(([there, without]) => apart(there, without));
+        if (!line.length) return false;
+        const [ring, ground] = line.toSorted((a, b) => apart(...b) - apart(...a))[0];
+        // An edge between two pixels of the screen leaves both paler: they count for the part it fills.
+        const width = line.reduce((sum, [there, without]) => sum + apart(there, without) / apart(ring, without), 0);
+        const [a, b] = [light(ring), light(ground)];
+        return width > 1.9 && Math.max(a, b) / Math.min(a, b) >= 3;
+      };
+      const { width, height } = canvases[0].canvas;
+      const [x, y] = [width >> 1, height >> 1];
+      const across = {
+        top: (i) => [x, i],
+        right: (i) => [width - 1 - i, y],
+        bottom: (i) => [x, height - 1 - i],
+        left: (i) => [i, y],
+      };
+      return Object.keys(across).filter((side) => !shows(across[side]));
+    },
+    [pictures, box],
+  );
+  return { text, faint };
+}
+
 /** The colours of the hub's areas (`COLORS` in `apps/web/src/lib/brand.ts`), as `--acc` computes in both themes. */
 const ACCENT_BASE = { apricot: '#f5a06e', honey: '#f2c46b', orchid: '#da98d9', lavender: '#b0a2f2' };
 
@@ -803,16 +877,9 @@ async function check(browser, scenario, view, theme) {
     // The control with the focus once the state is there, where the scenario names it (`focus`), with a visible ring;
     // after the screenshot, so that a state that changed during the checks or the capture is reported.
     if (scenario.focus) {
-      const focused = await page.evaluate(() => {
-        const el = document.activeElement;
-        if (!el || el === document.body) return null;
-        const style = getComputedStyle(el);
-        const ring = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
-        return { text: el.textContent.trim(), ring: ring && el.matches(':focus-visible') };
-      });
-      if (focused?.text !== scenario.focus)
-        problems.push(`the focus on "${focused?.text ?? 'nothing'}", not on "${scenario.focus}"`);
-      else if (!focused.ring) problems.push(`"${scenario.focus}" has the focus without a visible ring`);
+      const { text, faint } = await focusOn(page);
+      if (text !== scenario.focus) problems.push(`the focus on "${text ?? 'nothing'}", not on "${scenario.focus}"`);
+      else if (faint.length) problems.push(`"${text}" has the focus without a visible ring (${faint.join(', ')})`);
     }
     return { id: scenario.id, view, theme, title, violations, problems, errors };
   } catch (error) {

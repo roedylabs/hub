@@ -168,6 +168,11 @@
       opacity 220ms;
   }
 
+  /* Its ring over the next button, beside it or below */
+  .b:focus-visible {
+    z-index: 1;
+  }
+
   .b:hover {
     text-decoration: none;
   }

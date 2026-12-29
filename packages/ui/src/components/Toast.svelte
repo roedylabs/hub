@@ -91,6 +91,7 @@
 
 <style>
   .toast {
+    --ring: var(--toastacc);
     position: absolute;
     left: 50%;
     bottom: 32px;

@@ -231,7 +231,6 @@
   .title.m {
     font-size: 20px;
     line-height: normal;
-    outline: none;
   }
 
   .sub {
@@ -325,7 +324,9 @@
   }
 
   input:focus-visible {
-    box-shadow: 0 0 0 3px var(--acc);
+    box-shadow:
+      inset 0 0 0 1.5px var(--deep),
+      0 0 0 4px var(--accsoft);
   }
 
   .segs {
@@ -592,6 +593,11 @@
     transition: background-color var(--dur, 220ms);
   }
 
+  /* Inside: the list cuts off what is over its edge */
+  .toggle:focus-visible {
+    outline-offset: calc(-1 * var(--ring-w));
+  }
+
   .toggle:hover {
     background: var(--hov);
   }
@@ -757,11 +763,6 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: text;
-    outline: none;
-  }
-
-  .text:focus-visible {
-    box-shadow: 0 0 0 3px var(--acc);
   }
 
   .m-list .text {

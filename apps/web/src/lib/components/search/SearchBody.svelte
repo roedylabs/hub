@@ -189,6 +189,12 @@
     scrollbar-width: none;
   }
 
+  /* Room for the focus ring, which reaches up to 5 px out */
+  .mobile .scopes:has(:focus-visible) {
+    margin: -2px;
+    padding: 6px 6px 12px;
+  }
+
   .chip {
     flex-shrink: 0;
     height: 36px;
@@ -231,11 +237,6 @@
 
   .chip:active {
     transform: scale(0.98);
-  }
-
-  .chip:focus-visible {
-    outline: 2px solid var(--acc);
-    outline-offset: 2px;
   }
 
   .chip-ico {

@@ -123,6 +123,9 @@
     min-height: 0;
     overflow-y: auto;
     padding: 4px 12px 16px;
+    /* At the bottom the dialog's own: the focus ring follows it */
+    border-radius: 16px 16px 30px 30px;
+    outline-offset: calc(-1 * var(--ring-w));
   }
 
   .row {

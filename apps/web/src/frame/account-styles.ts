@@ -78,7 +78,7 @@ ${layerCss('.toast')}
 .row[hidden]{display:none}
 .row .icon{font-size:19px;color:var(--_mfg)}
 .label{flex:1}
-.go{padding:0 14px;font-weight:700;outline-offset:-2px;transition:background-color var(--_dur)}
+.go{padding:0 14px;font-weight:700;outline-offset:calc(-1*var(--_ring-w));transition:background-color var(--_dur)}
 .go .icon + .label + .icon{font-size:18px;color:var(--_dim)}
 .out,.out .icon{color:var(--_errfg)}
 @media (hover:hover){${AT_BUTTON} .go:hover{background:var(--_hov)}}
@@ -86,6 +86,7 @@ ${layerCss('.toast')}
 
 .seg{display:flex;gap:2px;padding:3px;border-radius:9999px;background:var(--_sunken);box-shadow:inset 0 0 0 1px var(--_bd);flex-shrink:0}
 .seg button{height:34px;min-width:40px;padding:0 10px;border-radius:9999px;color:var(--_mfg);display:grid;place-items:center;font-size:17px;transition:background-color var(--_dur),color var(--_dur)}
+.seg button:focus-visible{z-index:1}
 .seg .icon{font-size:inherit;color:inherit}
 .seg [aria-checked="true"]{background:var(--_accsoft);color:var(--_deep);box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--_acc) 70%,transparent),var(--_sh1)}
 .seg .code{font-size:12.5px;font-weight:800;letter-spacing:.04em}
