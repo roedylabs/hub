@@ -229,7 +229,7 @@
   }
 
   /* Room for the focus ring of the scopes at its top */
-  .scroll:has(:focus-visible) {
+  .scroll:has(:global(:focus-visible)) {
     margin-top: -2px;
     padding-top: 2px;
   }
