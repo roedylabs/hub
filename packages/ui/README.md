@@ -80,9 +80,12 @@ A component styles `:focus-visible` only where it differs:
 What is off or busy (`aria-disabled`, `aria-busy`) has a ring in the text's
 colour, `--fg`, which stands out even where the control fades to half its
 strength. On `--ink` it would not show: a bar there gives such a control
-`outline-color: var(--inkfg)` itself, as `DirtyBar` does. What only a script
-focuses has no ring: a dialog with `aria-modal`, and whatever has
-`tabindex="-1"` without being a control, such as a heading or `<main>`.
+`outline-color: var(--inkfg)` itself, as `DirtyBar` does.
+
+What only a script focuses has no ring: a dialog with `aria-modal`, and whatever
+has `tabindex="-1"` and is neither a control nor has a `role`, such as a heading
+or `<main>`. A `role` may stand for a control, so it keeps the ring, except for
+`role="status"`.
 
 What scrolls is a stop of the keyboard too, in Firefox always, and has its ring
 inside; where there is room around it, put the ring back outside

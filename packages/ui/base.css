@@ -48,9 +48,11 @@
 
 /*
  * No ring where only a script puts the focus, for a screen reader to read on from there and for the next Tab: a heading,
- * a page's <main>, a text. The same for a dialog, which takes it itself (focus trap).
+ * a page's <main>, a text, also one that is a status. The same for a dialog, which takes it itself (focus trap). Any
+ * other role may stand for a control and keeps the ring.
  */
 [tabindex='-1']:not(a, button, input, select, textarea, [role]):focus,
+[tabindex='-1'][role='status']:focus,
 [aria-modal='true']:focus {
   outline: none;
 }
