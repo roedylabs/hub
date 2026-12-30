@@ -137,7 +137,7 @@
   const ruleIcon = (ok: boolean): IconName => (ok ? 'ti-circle-check' : 'ti-circle-dashed');
 </script>
 
-<div class="field" class:span class:mob={isMobile} class:off={disabled}>
+<div class={['field', { span, mob: isMobile, off: disabled }]}>
   <div class="top">
     <label for={id}>
       {#if optional}{`${label} `}<span class="opt">({t.optional()})</span>{:else}{label}{/if}
@@ -148,7 +148,7 @@
       <button type="button" class="link" aria-label={link.name} onclick={link.onclick}>{link.label}</button>
     {/if}
   </div>
-  <div class="wrap" class:multi={multiline}>
+  <div class={['wrap', { multi: multiline }]}>
     {#if multiline}
       <textarea
         bind:this={input}
@@ -162,7 +162,7 @@
         {disabled}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={described}
-        class:err={!!error}></textarea>
+        class={{ err: !!error }}></textarea>
     {:else}
       <input
         bind:this={input}
@@ -182,9 +182,7 @@
         {disabled}
         aria-invalid={error ? 'true' : undefined}
         aria-describedby={described}
-        class:mono
-        class:pw={password}
-        class:err={!!error}
+        class={{ mono, pw: password, err: !!error }}
       />
     {/if}
     {#if password}
@@ -203,7 +201,7 @@
   {#if rules?.length}
     <ul id="{id}-r" class="rules">
       {#each rules as rule (rule.label)}
-        <li class:ok={rule.ok}><Icon name={ruleIcon(rule.ok)} /><span>{rule.label}</span></li>
+        <li class={{ ok: rule.ok }}><Icon name={ruleIcon(rule.ok)} /><span>{rule.label}</span></li>
       {/each}
     </ul>
   {/if}

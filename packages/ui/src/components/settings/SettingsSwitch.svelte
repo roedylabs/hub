@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
-  import { tooltip } from '../../actions/tooltip.ts';
+  import { tooltip } from '../../actions/tooltip.svelte.ts';
 
   interface Props {
     /** ID of the switch, for moving the focus to it. */
@@ -31,9 +31,7 @@
 <button
   type="button"
   {id}
-  class="sw"
-  class:on
-  class:off={disabled}
+  class={['sw', { on, off: disabled }]}
   role="switch"
   aria-checked={on}
   aria-label={label}
@@ -41,7 +39,7 @@
   aria-describedby={describedby}
   aria-disabled={disabled ? 'true' : undefined}
   aria-busy={busy ? 'true' : undefined}
-  use:tooltip={tip}
+  {@attach tooltip(() => tip)}
   onclick={() => {
     if (!disabled) onchange();
   }}

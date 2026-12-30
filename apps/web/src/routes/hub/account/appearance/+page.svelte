@@ -113,7 +113,7 @@
       class:tight={ui.isTight && !ui.isWide}
       role="radiogroup"
       aria-labelledby="st-g-scheme"
-      use:radiogroup
+      {@attach radiogroup()}
     >
       {#each v.modeCards as c (c.name)}
         <button

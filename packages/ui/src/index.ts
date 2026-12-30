@@ -1,5 +1,5 @@
 /**
- * `@roedy/ui`: the Svelte 5 components, actions and helpers that every Roedy
+ * `@roedy/ui`: the Svelte 5 components, attachments and helpers that every Roedy
  * app shares, with their own English and German texts. Apps connect the hub's
  * shared settings once (`connectHub`; the hub's web app its own state with
  * `connectSettings`); see README.md.
@@ -51,12 +51,12 @@ export { default as TimePicker } from './components/TimePicker.svelte';
 export { default as Toast } from './components/Toast.svelte';
 export { default as Tooltip } from './components/Tooltip.svelte';
 
-// Actions
+// Attachments
 export * from './actions/focustrap.ts';
 export * from './actions/radiogroup.ts';
 export * from './actions/scrollbar.ts';
 export * from './actions/tablist.ts';
-export * from './actions/tooltip.ts';
+export * from './actions/tooltip.svelte.ts';
 export { closeOnOutside } from './beside.ts';
 
 // State, texts and helpers

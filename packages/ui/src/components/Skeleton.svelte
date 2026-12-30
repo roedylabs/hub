@@ -38,9 +38,7 @@
 <!-- One bone: surface with width, height, corners; `sunk` on a tinted surface, `still` without shimmer. -->
 {#snippet b(w: string, h: string, r: string, o: { d?: string; sunk?: boolean; still?: boolean; cls?: string } = {})}
   <span
-    class="bone {o.cls ?? ''}"
-    class:sunk={o.sunk}
-    class:still={o.still}
+    class={['bone', o.cls, { sunk: o.sunk, still: o.still }]}
     style:width={w}
     style:height={h}
     style:border-radius={r}

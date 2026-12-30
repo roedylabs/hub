@@ -347,7 +347,7 @@
   >
     <SettingsRow id="bntone" first label={m.bn_color()} {isMobile}>
       {#snippet extra()}
-        <div class="tones" class:mob={isMobile} role="radiogroup" aria-labelledby="st-l-bntone" use:radiogroup>
+        <div class="tones" class:mob={isMobile} role="radiogroup" aria-labelledby="st-l-bntone" {@attach radiogroup()}>
           {#each TONES as option (option)}
             {@const chosen = option === tone}
             {@const colors = toneColors(option)}
@@ -376,7 +376,7 @@
     </SettingsRow>
     <SettingsRow id="bnicon" label={m.bn_symbol()} {isMobile}>
       {#snippet extra()}
-        <div class="icons" class:mob={isMobile} role="radiogroup" aria-labelledby="st-l-bnicon" use:radiogroup>
+        <div class="icons" class:mob={isMobile} role="radiogroup" aria-labelledby="st-l-bnicon" {@attach radiogroup()}>
           {#each BN_ICONS as [option, label] (option)}
             {@const chosen = option === icon}
             <button
@@ -386,7 +386,7 @@
               role="radio"
               aria-checked={chosen}
               aria-label={label()}
-              use:tooltip={label()}
+              {@attach tooltip(() => label())}
               onclick={() => {
                 if (!chosen) p.set('icon', option);
               }}

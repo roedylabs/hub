@@ -1,7 +1,7 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/LicensesDialog.test.ts`), plus the German texts and axe.
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { hideTooltip, TIP_DELAY, TIP_FADE } from '../actions/tooltip.ts';
+import { hideTooltip, TIP_DELAY, TIP_FADE } from '../actions/tooltip.svelte.ts';
 import { licenseValues, parseLicenseList, type LicenseInput, type LicenseList } from '../licenses.svelte.ts';
 import { connectSettings } from '../settings.svelte.ts';
 import { ui } from '../state/ui.svelte.ts';

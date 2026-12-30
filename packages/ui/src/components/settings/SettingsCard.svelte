@@ -21,7 +21,6 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
   import AppIcon from '../AppIcon.svelte';
   import Icon from '../Icon.svelte';
   import { radiogroup, type RadioGroupOptions } from '../../actions/radiogroup.ts';
@@ -130,22 +129,15 @@
   const headless = $derived(plain || labelledby !== undefined);
   const padding = $derived(plain || pad === 'none' ? '0' : pad === 'tiles' && !isMobile ? '6px 14px 14px' : '6px');
   const delay = $derived(`${Math.min(index, 5) * 40}ms`);
-  /** The keyboard of the radio group, on the box. */
-  const group = $derived.by((): Attachment<HTMLElement> | undefined => {
-    if (!radio) return undefined;
-    const options = radio === true ? {} : radio;
-    return (box) => radiogroup(box, options).destroy;
-  });
+  /** Whether the box is a radio group. Its keyboard stays while only the options change. */
+  const group = $derived(!!radio);
 </script>
 
 {#if bare}
   <section class="bare" aria-labelledby={hid}>{@render children?.()}</section>
 {:else}
   <section
-    class="card"
-    class:mob={isMobile}
-    class:danger
-    class:plain
+    class={['card', { mob: isMobile, danger, plain }]}
     aria-labelledby={labelledby ?? hid}
     style:animation-delay={delay}
   >
@@ -174,24 +166,25 @@
     {/if}
     <div
       class="box"
-      role={radio ? 'radiogroup' : undefined}
-      aria-labelledby={radio ? hid : undefined}
+      role={group ? 'radiogroup' : undefined}
+      aria-labelledby={group ? hid : undefined}
       style:padding
-      {@attach group}
+      {@attach group && radiogroup(() => (typeof radio === 'object' ? radio : undefined))}
     >
       {#if banner}
         <div
-          class="banner {banner.tone}"
-          class:spaced={banner.spaced === true}
-          class:rows={banner.spaced === 'rows'}
-          class:alone={banner.spaced === 'none'}
+          class={[
+            'banner',
+            banner.tone,
+            { spaced: banner.spaced === true, rows: banner.spaced === 'rows', alone: banner.spaced === 'none' },
+          ]}
           role={banner.tone === 'err' ? 'alert' : banner.tone === 'info' ? 'status' : 'note'}
         >
           <span class="btile"><Icon name={banner.icon} /></span>
           <div class="btext">
             <span class="btitle" id={plain ? hid : undefined}>{banner.title}</span>
             <span class="bdesc">{banner.text}</span>
-            {#if banner.actions}<div class="bacts" class:under={small}>{@render banner.actions()}</div>{/if}
+            {#if banner.actions}<div class={['bacts', { under: small }]}>{@render banner.actions()}</div>{/if}
           </div>
         </div>
       {/if}

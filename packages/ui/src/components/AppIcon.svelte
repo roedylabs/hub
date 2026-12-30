@@ -54,11 +54,7 @@
 </script>
 
 <span
-  class="app-icon"
-  class:framed={fill}
-  class:bare
-  class:image={!logo}
-  class:pending={!logo && !src}
+  class={['app-icon', { framed: fill, bare, image: !logo, pending: !logo && !src }]}
   style:--plate={plate?.base}
   style:color={plate?.ink}
   style:--size={edge}

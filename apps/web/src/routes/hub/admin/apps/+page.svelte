@@ -252,7 +252,7 @@
     <span class="status">
       <span class="pill"><span class="dot" aria-hidden="true"></span><span class="cut">{r.status.label}</span></span>
       <span class="detail">
-        {#if r.problem}<span class="warn" use:tooltip={r.problem}>{@render warning(r.problem)}</span>{/if}
+        {#if r.problem}<span class="warn" {@attach tooltip(() => r.problem)}>{@render warning(r.problem)}</span>{/if}
         <span>{r.status.detail}</span>
       </span>
     </span>
@@ -293,7 +293,7 @@
     class="mv"
     aria-label={up ? m.apps_move_up({ name: r.lines.name }) : m.apps_move_down({ name: r.lines.name })}
     aria-disabled={edge ? 'true' : undefined}
-    use:tooltip={isMobile ? undefined : up ? m.apps_move_up_short() : m.apps_move_down_short()}
+    {@attach tooltip(() => (isMobile ? undefined : up ? m.apps_move_up_short() : m.apps_move_down_short()))}
     onclick={() => {
       if (!edge) void move(r.slug, up ? -1 : 1);
     }}

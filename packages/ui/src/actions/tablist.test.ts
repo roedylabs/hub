@@ -1,9 +1,10 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/actions/tablist.test.ts`).
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { attach, Stateful } from './attached.test.svelte.ts';
 import { tablist } from './tablist.ts';
 
-let open: { destroy: () => void }[] = [];
+let open: (() => void)[] = [];
 
 function $(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -36,7 +37,7 @@ function list(spec: string[]) {
     for (const el of node.querySelectorAll('[role="tab"]')) el.setAttribute('aria-selected', String(el === target));
   });
   document.body.append(node);
-  open.push(tablist(node));
+  open.push(attach(node, tablist));
   return { node, clicks };
 }
 
@@ -50,12 +51,12 @@ function tabStops(node: HTMLElement): Record<string, string | null> {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
-  for (const handle of open) handle.destroy();
+  for (const detach of open) detach();
   open = [];
   document.body.innerHTML = '';
 });
 
-describe('use:tablist', () => {
+describe('tablist', () => {
   it('has a tab stop on the chosen tab that moves with aria-selected', async () => {
     const { node } = list(['a', 'b*', 'c']);
     expect(tabStops(node)).toEqual({ a: '-1', b: '0', c: '-1' });
@@ -138,5 +139,19 @@ describe('use:tablist', () => {
     node.append(nested);
     await fireEvent.keyDown(own, { key: 'ArrowRight' });
     expect(clicks).toEqual(['b']);
+  });
+
+  it('is set up only once, also when state changes that a tab reads with its tab stop', () => {
+    const node = document.createElement('div');
+    node.setAttribute('role', 'tablist');
+    const tab = new Stateful();
+    tab.setAttribute('role', 'tab');
+    node.append(tab);
+    document.body.append(node);
+    open.push(attach(node, tablist));
+    expect(tab).toHaveAttribute('tabindex', '0');
+    const removed = vi.spyOn(node, 'removeEventListener');
+    tab.change();
+    expect(removed).not.toHaveBeenCalled();
   });
 });

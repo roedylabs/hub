@@ -121,7 +121,7 @@
 
 <!-- Without apps just the code. -->
 {#if apps.length}
-  <div class="field" class:mob={isMobile}>
+  <div class={['field', { mob: isMobile }]}>
     <div class="top"><span class="lbl" id="{id}-app-l">{appLabel}</span></div>
     {#if many}
       <div class="pick" {@attach closeOnOutside(() => (open = false))}>
@@ -129,8 +129,7 @@
           bind:this={button}
           id="{id}-app"
           type="button"
-          class="app sel"
-          class:open
+          class={['app sel', { open }]}
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-describedby="{id}-app-l"
@@ -156,8 +155,7 @@
             {#each apps as app (app.id)}
               <button
                 type="button"
-                class="opt"
-                class:on={app.id === appId}
+                class={['opt', { on: app.id === appId }]}
                 role="option"
                 aria-selected={app.id === appId}
                 onclick={() => pick(app)}
@@ -181,13 +179,13 @@
   </div>
 {/if}
 
-<div class="field" class:mob={isMobile}>
+<div class={['field', { mob: isMobile }]}>
   <div class="top"><label for={id}>{codeLabel}</label></div>
   <div class="boxes-wrap">
     <div class="boxes" aria-hidden="true">
       {#each boxes as b, i (i)}
         {#if i === 3}<span class="dash"></span>{/if}
-        <span class="box" class:cur={b.cur} class:has={!!b.d} class:err={!!error}>
+        <span class={['box', { cur: b.cur, has: !!b.d, err: !!error }]}>
           {#if b.d}<span class="d">{b.d}</span>{:else if b.cur}<span class="caret"></span>{/if}
         </span>
       {/each}

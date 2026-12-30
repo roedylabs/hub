@@ -21,7 +21,7 @@
   import Icon from '../Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
   import { focustrap } from '../../actions/focustrap.ts';
-  import { tooltip } from '../../actions/tooltip.ts';
+  import { tooltip } from '../../actions/tooltip.svelte.ts';
   import { texts } from '../../i18n.ts';
   import type { IconName } from '../../icons.ts';
   import { ui } from '../../state/ui.svelte.ts';
@@ -127,7 +127,7 @@
   }
 </script>
 
-<div class="layer" class:mob={isMobile}>
+<div class={['layer', { mob: isMobile }]}>
   <!-- A press keeps the focus in the dialog. -->
   <button
     bind:this={scrim}
@@ -148,14 +148,14 @@
     aria-describedby="st-fm-d"
     tabindex="-1"
     onkeydown={keydown}
-    use:focustrap
+    {@attach focustrap}
     {@attach dragSheet(() => (isMobile ? { animations: ui.motion, scrim: scrim ?? null, close: oncancel } : null))}
   >
     <div class="head">
       {#if isMobile}
         <span class="grip" aria-hidden="true"><span></span></span>
       {:else}
-        <button type="button" class="x" aria-label={t.close()} use:tooltip={t.close()} onclick={dismiss}>
+        <button type="button" class="x" aria-label={t.close()} {@attach tooltip(() => t.close())} onclick={dismiss}>
           <Icon name="ti-x" />
         </button>
       {/if}
@@ -165,7 +165,7 @@
       <h2 id="st-fm-t">{title}</h2>
       <p id="st-fm-d">{text}</p>
     </div>
-    <div bind:this={body} class="body" class:tight>
+    <div bind:this={body} class={['body', { tight }]}>
       <div bind:this={form} class="form">{@render children()}</div>
     </div>
     <!--

@@ -2,7 +2,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AccountMenu from './AccountMenu.svelte';
-import { hideTooltip } from '../actions/tooltip.ts';
+import { hideTooltip } from '../actions/tooltip.svelte.ts';
 import { ui } from '../state/ui.svelte.ts';
 import type { AccountMenuValues } from '../shell.ts';
 

@@ -50,7 +50,12 @@
 {/snippet}
 
 <div class="body" class:mobile>
-  <div class="scopes" role="radiogroup" aria-label={m.search_scope_title()} use:radiogroup={{ select: false }}>
+  <div
+    class="scopes"
+    role="radiogroup"
+    aria-label={m.search_scope_title()}
+    {@attach radiogroup(() => ({ select: false }))}
+  >
     {#each v.scopes as sc (sc.key)}
       <button
         type="button"

@@ -1,25 +1,19 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/actions/focustrap.test.ts`).
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { attach, Stateful } from './attached.test.svelte.ts';
 import { focustrap, tabbables } from './focustrap.ts';
 
 type Inertable = HTMLElement & { inert?: boolean };
 
 /** Open traps, so that the module-wide stack is empty after each test. */
-let open: { destroy: () => void }[] = [];
+let open: (() => void)[] = [];
 
-function trap(node: HTMLElement): { destroy: () => void } {
-  const handle = focustrap(node);
-  let done = false;
-  const wrapped = {
-    destroy() {
-      if (done) return;
-      done = true;
-      handle.destroy();
-    },
-  };
-  open.push(wrapped);
-  return wrapped;
+/** Traps the focus in `node`; the returned function closes the dialog, as the end of the test does otherwise. */
+function trap(node: HTMLElement): () => void {
+  const detach = attach(node, focustrap);
+  open.push(detach);
+  return detach;
 }
 
 function $(id: string): Inertable {
@@ -52,7 +46,7 @@ function page(): void {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
-  for (const handle of open.reverse()) handle.destroy();
+  for (const close of open.reverse()) close();
   open = [];
   (document.activeElement as HTMLElement | null)?.blur();
   document.body.innerHTML = '';
@@ -88,12 +82,12 @@ describe('tabbables', () => {
   });
 });
 
-describe('use:focustrap', () => {
+describe('focustrap', () => {
   describe('background', () => {
     it('makes everything next to the dialog inert and releases it on close', () => {
       page();
       $('behind').inert = true;
-      const handle = trap($('dialog'));
+      const close = trap($('dialog'));
 
       for (const id of ['head', 'main', 'sib', 'behind']) expect($(id).inert, id).toBe(true);
       // The dialog, its ancestors and parts without rendering stay untouched.
@@ -104,7 +98,7 @@ describe('use:focustrap', () => {
       document.body.append(toast);
       expect(toast.inert).toBeFalsy();
 
-      handle.destroy();
+      close();
       for (const id of ['head', 'main', 'sib']) expect($(id).inert, id).toBe(false);
       // What was inert before stays so.
       expect($('behind').inert).toBe(true);
@@ -125,10 +119,10 @@ describe('use:focustrap', () => {
       scrim.dataset.scrim = '';
       $('wrap').prepend(scrim);
       $('app').append(toast, alert, announcer);
-      const handle = trap($('dialog'));
+      const close = trap($('dialog'));
       for (const el of [toast, alert, announcer, scrim]) expect(el.inert).toBeFalsy();
       expect($('main').inert).toBe(true);
-      handle.destroy();
+      close();
     });
 
     it('makes a dialog without tabindex focusable and keeps an existing one', async () => {
@@ -265,7 +259,7 @@ describe('use:focustrap', () => {
 
     it('stops listening to Tab after the last trap closes', async () => {
       page();
-      trap($('dialog')).destroy();
+      trap($('dialog'))();
       $('last').focus();
       expect(await fireEvent.keyDown($('last'), { key: 'Tab' })).toBe(true);
       expect(document.activeElement).toBe($('last'));
@@ -405,7 +399,7 @@ describe('use:focustrap', () => {
       it('stays where it was pressed otherwise: in the dialog, on the body, on what handles it, without a dialog', async () => {
         page();
         const status = toast();
-        const dialog = trap($('dialog'));
+        const close = trap($('dialog'));
         $('middle').focus();
         await escape();
         $('middle').blur();
@@ -415,7 +409,7 @@ describe('use:focustrap', () => {
         status.addEventListener('keydown', own);
         await escape();
         status.removeEventListener('keydown', own);
-        dialog.destroy();
+        close();
         $('undo').focus();
         await escape();
         expect(from).toEqual([$('middle'), document.body, $('undo'), $('undo')]);
@@ -427,30 +421,30 @@ describe('use:focustrap', () => {
     it('returns focus to the opener on close', () => {
       page();
       $('opener').focus();
-      const handle = trap($('dialog'));
+      const close = trap($('dialog'));
       $('middle').focus();
-      handle.destroy();
+      close();
       expect(document.activeElement).toBe($('opener'));
     });
 
     it('also returns if the dialog is already removed and focus is on body', () => {
       page();
       $('opener').focus();
-      const handle = trap($('dialog'));
+      const close = trap($('dialog'));
       $('middle').focus();
       $('dialog').remove();
       expect(document.activeElement).toBe(document.body);
-      handle.destroy();
+      close();
       expect(document.activeElement).toBe($('opener'));
     });
 
     it('takes the last left element if the component moves focus into the dialog first', () => {
       page();
       $('opener').focus();
-      // The component focuses its field before the action runs.
+      // The component focuses its field before the trap is there.
       $('first').focus();
-      const handle = trap($('dialog'));
-      handle.destroy();
+      const close = trap($('dialog'));
+      close();
       expect(document.activeElement).toBe($('opener'));
     });
 
@@ -460,22 +454,22 @@ describe('use:focustrap', () => {
       $('other').focus();
       $('other').blur();
       expect(document.activeElement).toBe(document.body);
-      const handle = trap($('dialog'));
+      const close = trap($('dialog'));
       $('middle').focus();
-      handle.destroy();
+      close();
       expect(document.activeElement).not.toBe($('other'));
     });
 
     it('leaves focus where it is if it is outside the dialog by now', () => {
       page();
       $('opener').focus();
-      const handle = trap($('dialog'));
+      const close = trap($('dialog'));
       // For example a button in a toast that appeared after opening.
       const toast = document.createElement('button');
       toast.textContent = 'Undo';
       document.body.append(toast);
       toast.focus();
-      handle.destroy();
+      close();
       expect(document.activeElement).toBe(toast);
     });
 
@@ -484,9 +478,9 @@ describe('use:focustrap', () => {
       $('opener').focus();
       // The opener lies in an area the component itself keeps inert (`behind`).
       $('head').inert = true;
-      const handle = trap($('dialog'));
+      const close = trap($('dialog'));
       $('middle').focus();
-      handle.destroy();
+      close();
       expect(document.activeElement).toBe($('middle'));
       // Svelte releases the area right afterwards.
       $('head').inert = false;
@@ -503,10 +497,10 @@ describe('use:focustrap', () => {
       document.body.append(upper);
       trap(lower);
       $('middle').focus();
-      const handle = trap(upper);
+      const close = trap(upper);
       lower.inert = true;
       upper.querySelector('button')?.focus();
-      handle.destroy();
+      close();
       expect(document.activeElement).not.toBe($('middle'));
       // In the same pass: Svelte releases level 1, its effect focuses the panel.
       lower.inert = false;
@@ -518,11 +512,26 @@ describe('use:focustrap', () => {
     it('does not jump to an opener that is no longer in the document', () => {
       page();
       $('opener').focus();
-      const handle = trap($('dialog'));
+      const close = trap($('dialog'));
       $('middle').focus();
       $('opener').remove();
-      handle.destroy();
+      close();
       expect(document.activeElement).toBe($('middle'));
+    });
+
+    it('waits for the close: not when state changes that the dialog reads as it becomes focusable', () => {
+      page();
+      $('opener').focus();
+      const dialog = new Stateful();
+      dialog.innerHTML = '<button id="inside">Inside</button>';
+      document.body.append(dialog);
+      const close = trap(dialog);
+      expect(dialog).toHaveAttribute('tabindex', '-1');
+      $('inside').focus();
+      dialog.change();
+      expect(document.activeElement).toBe($('inside'));
+      close();
+      expect(document.activeElement).toBe($('opener'));
     });
   });
 
@@ -542,13 +551,13 @@ describe('use:focustrap', () => {
       $('opener').focus();
       trap($('dialog'));
       $('middle').focus();
-      const top = trap($('dialog2'));
+      const closeTop = trap($('dialog2'));
       $('yes').focus();
 
       expect($('app').inert).toBe(true);
       expect($('dialog2').inert).toBeFalsy();
 
-      top.destroy();
+      closeTop();
       expect($('app').inert).toBe(false);
       expect($('dialog').inert).toBeFalsy();
       // The background of the lower dialog stays inert, now also the closed upper one.
@@ -582,11 +591,11 @@ describe('use:focustrap', () => {
     it('keeps the upper trap when a lower dialog closes', () => {
       stacked();
       $('opener').focus();
-      const lower = trap($('dialog'));
+      const closeLower = trap($('dialog'));
       $('middle').focus();
       trap($('dialog2'));
       $('yes').focus();
-      lower.destroy();
+      closeLower();
       expect(document.activeElement).toBe($('yes'));
       expect($('app').inert).toBe(true);
       expect($('dialog2').inert).toBeFalsy();
@@ -634,7 +643,7 @@ describe('use:focustrap', () => {
 
     it('stops observing after close', async () => {
       page();
-      trap($('dialog')).destroy();
+      trap($('dialog'))();
       $('middle').focus();
       $('middle').remove();
       await settle();

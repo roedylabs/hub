@@ -262,7 +262,7 @@
         aria-checked={r.sel}
         aria-disabled={r.isMe ? 'true' : undefined}
         aria-label={r.ckLabel}
-        use:tooltip={r.isMe && !isMobile ? r.ckLabel : undefined}
+        {@attach tooltip(() => (r.isMe && !isMobile ? r.ckLabel : undefined))}
         onclick={r.togSel}
       >
         {#if folded}
@@ -294,7 +294,7 @@
         <span class="ricon" aria-hidden="true"><Icon name={r.roleIcon} /></span>
         <span class="rl">{r.role}</span>
         {#if r.mfa}
-          <span class="mfa" use:tooltip={m.users_mfa_on()}>
+          <span class="mfa" {@attach tooltip(() => m.users_mfa_on())}>
             <Icon name="ti-shield-check" /><span class="sr-only">{m.users_mfa_on()}</span>
           </span>
         {/if}
@@ -349,7 +349,7 @@
               type="button"
               class="qx"
               aria-label={m.users_search_clear()}
-              use:tooltip={m.users_search_clear()}
+              {@attach tooltip(() => m.users_search_clear())}
               onclick={clearSearch}
             >
               <Icon name="ti-x" />
@@ -370,7 +370,7 @@
               aria-checked={v.all.on}
               aria-disabled={v.all.disabled ? 'true' : undefined}
               aria-label={m.users_select_all()}
-              use:tooltip={m.users_select_all()}
+              {@attach tooltip(() => m.users_select_all())}
               onclick={v.all.toggle}
             >
               <span class="box" class:on={v.all.on !== false} aria-hidden="true"><Icon name={v.all.icon} /></span>
@@ -535,7 +535,7 @@
                 type="button"
                 class="cx"
                 aria-label={c.rmLabel}
-                use:tooltip={c.rmLabel}
+                {@attach tooltip(() => c.rmLabel)}
                 onclick={() => {
                   c.remove();
                   emails?.focus();
@@ -588,7 +588,7 @@
       </div>
       <div class="fgroup boxed">
         <span id="ad-r-l" class="flabel">{m.users_invite_role()}</span>
-        <div class="roles" class:mob={mobile} role="radiogroup" aria-labelledby="ad-r-l" use:radiogroup>
+        <div class="roles" class:mob={mobile} role="radiogroup" aria-labelledby="ad-r-l" {@attach radiogroup()}>
           {#each f.roles as r (r.role)}
             <SettingsRow
               id="inv-r-{r.role}"

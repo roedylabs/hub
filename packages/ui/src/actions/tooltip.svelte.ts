@@ -1,14 +1,16 @@
 /**
- * `use:tooltip`: tooltip after 520 ms above the element, at once while one was
- * just visible (450 ms "warm"); by keyboard on focus (`:focus-visible`), on
- * touch devices after a long press (480 ms, then visible for 1.5 s). Click,
- * scrolling, Escape and a gesture that starts (`onGestureStart`) hide it.
- * The text comes as a parameter; without text the element has no tooltip.
+ * `{@attach tooltip(() => text)}`: tooltip after 520 ms above the element, at once
+ * while one was just visible (450 ms "warm"); by keyboard on focus
+ * (`:focus-visible`), on touch devices after a long press (480 ms, then visible
+ * for 1.5 s). Click, scrolling, Escape and a gesture that starts
+ * (`onGestureStart`) hide it. The text comes as a parameter; without text the
+ * element has no tooltip.
  * It is shown by `Tooltip.svelte` in the layout from `ui.tip`.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/actions/tooltip.ts`).
  */
-import type { Action } from 'svelte/action';
+import { untrack } from 'svelte';
+import type { Attachment } from 'svelte/attachments';
 import { ui } from '../state/ui.svelte.ts';
 import { onGestureStart } from '../swipe.ts';
 import { rectOf } from '../zoom.ts';
@@ -165,7 +167,7 @@ function parse(param: TooltipParam): Target {
   return typeof param === 'object' ? { text: param.text, side: param.side ?? 'top' } : { text: param, side: 'top' };
 }
 
-/** Controls the one tooltip of the app; elements register via the action. */
+/** Controls the one tooltip of the app; elements register via the attachment. */
 class Controller {
   readonly targets = new WeakMap<HTMLElement, Target>();
   /** Element of the visible or measured tooltip. */
@@ -232,7 +234,7 @@ class Controller {
     }, TIP_FADE);
   }
 
-  /** Text of the element changed: a visible tooltip with the old text disappears. */
+  /** The element's text, at first and whenever it changes: a visible tooltip with the old text disappears. */
   update(el: HTMLElement, target: Target): void {
     const before = this.targets.get(el);
     this.targets.set(el, target);
@@ -368,33 +370,39 @@ export function hideTooltip(): void {
 // A sheet or toast that starts to follow the pointer takes the tooltip away.
 onGestureStart(hideTooltip);
 
-export const tooltip: Action<HTMLElement, TooltipParam> = (node, param) => {
-  tooltips.targets.set(node, parse(param));
-  const enter = (e: PointerEvent) => tooltips.enter(node, e);
-  const leave = (e: PointerEvent) => tooltips.leave(node, e);
-  const down = (e: PointerEvent) => tooltips.down(node, e);
-  const move = (e: PointerEvent) => tooltips.move(e);
-  const up = () => tooltips.up();
-  const click = (e: MouseEvent) => tooltips.click(node, e);
-  const menu = (e: Event) => tooltips.contextMenu(e);
-  const focus = () => tooltips.focus(node);
-  const blur = () => tooltips.blur(node);
-  node.addEventListener('pointerenter', enter);
-  node.addEventListener('pointerleave', leave);
-  node.addEventListener('pointerdown', down);
-  node.addEventListener('pointermove', move);
-  node.addEventListener('pointerup', up);
-  node.addEventListener('pointercancel', up);
-  node.addEventListener('click', click, true);
-  node.addEventListener('contextmenu', menu);
-  node.addEventListener('focus', focus);
-  node.addEventListener('blur', blur);
-  const unlisten = tooltips.listen();
-  return {
-    update(next) {
-      tooltips.update(node, parse(next));
-    },
-    destroy() {
+/**
+ * The tooltip of an element. Its text comes as a function wherever it can change, also with the language: only the text
+ * is then read again. A value that changes sets the whole element up anew, and its tooltip goes even with the same text.
+ */
+export function tooltip(param: TooltipParam | (() => TooltipParam)): Attachment<HTMLElement> {
+  const read = typeof param === 'function' ? param : () => param;
+  return (node) => {
+    // Before all other effects: one that moves the focus here already finds the text.
+    $effect.pre(() => {
+      const target = parse(read());
+      untrack(() => tooltips.update(node, target));
+    });
+    const enter = (e: PointerEvent) => tooltips.enter(node, e);
+    const leave = (e: PointerEvent) => tooltips.leave(node, e);
+    const down = (e: PointerEvent) => tooltips.down(node, e);
+    const move = (e: PointerEvent) => tooltips.move(e);
+    const up = () => tooltips.up();
+    const click = (e: MouseEvent) => tooltips.click(node, e);
+    const menu = (e: Event) => tooltips.contextMenu(e);
+    const focus = () => tooltips.focus(node);
+    const blur = () => tooltips.blur(node);
+    node.addEventListener('pointerenter', enter);
+    node.addEventListener('pointerleave', leave);
+    node.addEventListener('pointerdown', down);
+    node.addEventListener('pointermove', move);
+    node.addEventListener('pointerup', up);
+    node.addEventListener('pointercancel', up);
+    node.addEventListener('click', click, true);
+    node.addEventListener('contextmenu', menu);
+    node.addEventListener('focus', focus);
+    node.addEventListener('blur', blur);
+    const unlisten = tooltips.listen();
+    return () => {
       tooltips.remove(node);
       unlisten();
       node.removeEventListener('pointerenter', enter);
@@ -407,6 +415,6 @@ export const tooltip: Action<HTMLElement, TooltipParam> = (node, param) => {
       node.removeEventListener('contextmenu', menu);
       node.removeEventListener('focus', focus);
       node.removeEventListener('blur', blur);
-    },
+    };
   };
-};
+}

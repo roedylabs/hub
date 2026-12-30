@@ -16,7 +16,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { radiogroup } from '../actions/radiogroup.ts';
   import type { AccountMenuValues } from '../shell.ts';
-  import { tooltip } from '../actions/tooltip.ts';
+  import { tooltip } from '../actions/tooltip.svelte.ts';
   import Icon from './Icon.svelte';
   import { emailParts } from '../email.ts';
   import { texts } from '../i18n.ts';
@@ -109,16 +109,16 @@
     <div class="row">
       <span class="icon"><Icon name="ti-palette" /></span>
       <span class="label">{t.design()}</span>
-      <div class="seg" role="radiogroup" use:radiogroup aria-label={t.design()}>
+      <div class="seg" role="radiogroup" {@attach radiogroup()} aria-label={t.design()}>
         {#each modeSeg as s (s.label)}
           <button
             type="button"
             role="radio"
-            class:on={s.on}
+            class={{ on: s.on }}
             aria-checked={s.on}
             aria-label={s.label}
             onclick={s.onClick}
-            use:tooltip={s.label}
+            {@attach tooltip(() => s.label)}
           >
             <Icon name={s.icon} />
           </button>
@@ -128,13 +128,12 @@
     <div class="row">
       <span class="icon"><Icon name="ti-language" /></span>
       <span class="label">{t.language()}</span>
-      <div class="seg" role="radiogroup" aria-label={t.language()} use:radiogroup={{ select: false }}>
+      <div class="seg" role="radiogroup" aria-label={t.language()} {@attach radiogroup(() => ({ select: false }))}>
         {#each langSeg as l (l.id)}
           <button
             type="button"
             role="radio"
-            class="code"
-            class:on={l.on}
+            class={['code', { on: l.on }]}
             aria-checked={l.on}
             aria-label={l.label}
             lang={l.id}
