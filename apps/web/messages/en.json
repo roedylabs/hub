@@ -751,8 +751,6 @@
   "net_title": "No connection",
   "password_hide": "Hide password",
   "password_kbd_hint": "{keys} shows or hides the password",
-  "password_kbd_keys": "Alt+Shift+P",
-  "password_kbd_keys_mac": "Option+Shift+P",
   "password_rule_case": "Upper- and lowercase letters",
   "password_rule_case_error": "The new password needs upper- and lowercase letters.",
   "password_rule_len": "At least 10 characters",

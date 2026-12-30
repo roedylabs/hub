@@ -26,7 +26,7 @@
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import AuthenticatorBox from '#lib/components/auth/AuthenticatorBox.svelte';
   import CodeField from '#lib/components/auth/CodeField.svelte';
-  import { FieldMessage, Icon, waitText } from '@roedy/ui';
+  import { FieldMessage, Icon, TextField, waitText } from '@roedy/ui';
   import { deskLevels, mobLevels, setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import type { Look } from '#lib/auth-layout.ts';
@@ -72,10 +72,6 @@
   const described = $derived(err === 'short' ? 'su-otp-err' : note ? 'su-code-alert' : undefined);
 
   const appErr = $derived(errorText(flow.err.app));
-  const appLen = $derived(nameLength(flow.app));
-  const counted = $derived(appLen >= APP_NAME_WARN);
-  const full = $derived(appLen >= MAX_APP_NAME);
-  const appDescribed = $derived([appErr ? 'su-app-err' : '', counted ? 'su-app-count' : ''].join(' ').trim());
 </script>
 
 {#snippet intro(short: boolean)}{short ? flow.copy.mfaIntroShort() : flow.copy.mfaIntro()}{/snippet}
@@ -119,37 +115,26 @@
 
     <div class="flds">
       <!-- The app's name comes first: the sixth digit confirms by itself -->
-      <div class="fld">
-        <div class="label-row">
-          <label for="su-app">{m.setup_app_label()}</label>
-          <span id="su-app-count" class="count" class:on={counted} class:full aria-live="polite">
-            {appLen} / {MAX_APP_NAME}
-          </span>
-        </div>
-        <div class="ctl" class:bad={!!appErr}>
-          <span class="icon"><Icon name="ti-device-mobile" /></span>
-          <input
-            id="su-app"
-            {@attach targets.reg('app')}
-            type="text"
-            name="app"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder={m.setup_app_placeholder()}
-            value={flow.app}
-            readonly={flow.loading}
-            oninput={(e) => {
-              const el = e.currentTarget;
-              flow.edit('app', el.value);
-              if (el.value !== flow.app) el.value = flow.app;
-            }}
-            aria-required="true"
-            aria-invalid={appErr ? 'true' : 'false'}
-            aria-describedby={appDescribed || undefined}
-          />
-        </div>
-        {#if appErr}<FieldMessage id="su-app-err" role="alert" text={appErr} />{/if}
-      </div>
+      <!-- The app's name comes first: the sixth digit confirms by itself -->
+      <TextField
+        id="su-app"
+        {@attach targets.reg('app')}
+        label={m.setup_app_label()}
+        icon="ti-device-mobile"
+        name="app"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder={m.setup_app_placeholder()}
+        value={flow.app}
+        readonly={flow.loading}
+        oninput={(value: string, el: HTMLInputElement) => {
+          flow.edit('app', value);
+          if (el.value !== flow.app) el.value = flow.app;
+        }}
+        aria-required="true"
+        error={appErr}
+        count={{ length: nameLength(flow.app), from: APP_NAME_WARN, max: MAX_APP_NAME }}
+      />
 
       <div class="fld">
         <CodeField
@@ -216,92 +201,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .label-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 0 4px;
-  }
-
-  label {
-    font-size: 13.5px;
-    font-weight: 700;
-  }
-
-  .count {
-    display: none;
-    font-size: 12.5px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    color: var(--mfg);
-    transition: color 220ms;
-  }
-
-  .count.on {
-    display: inline;
-  }
-
-  .count.full {
-    font-weight: 800;
-    color: var(--errfg);
-  }
-
-  .ctl {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-
-  .icon {
-    position: absolute;
-    left: 19px;
-    display: grid;
-    font-size: 19px;
-    color: var(--fbd);
-    pointer-events: none;
-    transition: color 220ms;
-  }
-
-  .ctl:focus-within .icon {
-    color: var(--deep);
-  }
-
-  .ctl.bad .icon {
-    color: var(--errfg);
-  }
-
-  input {
-    width: 100%;
-    height: var(--f-ctl);
-    border-radius: 18px;
-    border: 1.5px solid var(--fbd);
-    outline: none;
-    padding: 0 18px 0 50px;
-    font: inherit;
-    font-size: 15.5px;
-    color: var(--fg);
-    background: var(--fbg);
-    box-shadow: var(--sh1);
-    transition:
-      border-color 220ms,
-      box-shadow 220ms,
-      background-color 300ms;
-  }
-
-  /* Red border on an error; the focus style wins while the field has the focus */
-  .bad input {
-    border-color: var(--err);
-  }
-
-  input:focus {
-    border-color: var(--deep);
-    background-color: var(--surface);
-    box-shadow:
-      0 0 0 5px var(--accsoft),
-      var(--sh1);
   }
 
   .later-row {

@@ -751,8 +751,6 @@
   "net_title": "Keine Verbindung",
   "password_hide": "Passwort verbergen",
   "password_kbd_hint": "{keys} zeigt oder verbirgt das Passwort",
-  "password_kbd_keys": "Alt+Shift+P",
-  "password_kbd_keys_mac": "Wahltaste+Shift+P",
   "password_rule_case": "Groß- und Kleinbuchstaben",
   "password_rule_case_error": "Das neue Passwort braucht Groß- und Kleinbuchstaben.",
   "password_rule_len": "Mindestens 10 Zeichen",

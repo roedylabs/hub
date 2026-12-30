@@ -43,6 +43,7 @@ export { default as SettingsSelectionBar } from './components/settings/SettingsS
 export { default as SettingsSidebar } from './components/settings/SettingsSidebar.svelte';
 export { default as SettingsSwitch } from './components/settings/SettingsSwitch.svelte';
 export { default as FieldMessage } from './components/setup/FieldMessage.svelte';
+export { default as TextField } from './components/setup/TextField.svelte';
 export { default as Sheet } from './components/Sheet.svelte';
 export { sheetClose } from './sheet-close.ts';
 export { default as ShortcutsDialog } from './components/ShortcutsDialog.svelte';

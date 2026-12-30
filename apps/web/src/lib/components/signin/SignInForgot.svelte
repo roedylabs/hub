@@ -14,7 +14,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
-  import { FieldMessage, Icon } from '@roedy/ui';
+  import { FieldMessage, TextField } from '@roedy/ui';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
   import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -56,29 +56,22 @@
   reg={targets.reg}
 >
   {#snippet fields()}
-    <div class="fld">
-      <label for="si-fg">{m.login_fg_label()}</label>
-      <div class="ctl" class:bad={!!err}>
-        <span class="icon"><Icon name="ti-mail" /></span>
-        <input
-          id="si-fg"
-          {@attach targets.reg('fg')}
-          type="email"
-          name="email"
-          autocomplete="email"
-          inputmode="email"
-          autocapitalize="none"
-          spellcheck="false"
-          maxlength={254}
-          placeholder={m.login_email_placeholder()}
-          value={flow.ident}
-          oninput={(e) => flow.editEmail(e.currentTarget.value)}
-          aria-invalid={err ? 'true' : 'false'}
-          aria-describedby={described}
-        />
-      </div>
-      {#if err}<FieldMessage id="si-fg-err" role="alert" text={err} />{/if}
-    </div>
+    <TextField
+      id="si-fg"
+      {@attach targets.reg('fg')}
+      label={m.login_fg_label()}
+      icon="ti-mail"
+      type="email"
+      name="email"
+      autocomplete="email"
+      inputmode="email"
+      maxlength={254}
+      placeholder={m.login_email_placeholder()}
+      value={flow.ident}
+      oninput={(value: string) => flow.editEmail(value)}
+      error={err}
+      describedby={described}
+    />
     {#if note}
       <FieldMessage
         id="si-form-msg"
@@ -90,72 +83,3 @@
     {/if}
   {/snippet}
 </SignInShell>
-
-<style>
-  .fld {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  label {
-    padding: 0 4px;
-    font-size: 13.5px;
-    font-weight: 700;
-  }
-
-  .ctl {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-
-  .icon {
-    position: absolute;
-    left: 19px;
-    display: grid;
-    font-size: 19px;
-    color: var(--fbd);
-    pointer-events: none;
-    transition: color 220ms;
-  }
-
-  .ctl:focus-within .icon {
-    color: var(--deep);
-  }
-
-  .ctl.bad .icon {
-    color: var(--errfg);
-  }
-
-  input {
-    width: 100%;
-    height: var(--f-ctl);
-    border-radius: 18px;
-    border: 1.5px solid var(--fbd);
-    outline: none;
-    padding: 0 18px 0 50px;
-    font: inherit;
-    font-size: 15.5px;
-    color: var(--fg);
-    background: var(--fbg);
-    box-shadow: var(--sh1);
-    transition:
-      border-color 220ms,
-      box-shadow 220ms,
-      background-color 300ms;
-  }
-
-  /* Red border on an error; the focus style wins while the field has the focus */
-  .bad input {
-    border-color: var(--err);
-  }
-
-  input:focus {
-    border-color: var(--deep);
-    background-color: var(--surface);
-    box-shadow:
-      0 0 0 5px var(--accsoft),
-      var(--sh1);
-  }
-</style>

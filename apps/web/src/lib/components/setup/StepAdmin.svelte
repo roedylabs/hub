@@ -11,7 +11,7 @@
 <script lang="ts">
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import PreviewCard from '#lib/components/auth/PreviewCard.svelte';
-  import { FieldMessage, Icon } from '@roedy/ui';
+  import { TextField } from '@roedy/ui';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import NameField from '#lib/components/setup/NameField.svelte';
@@ -93,30 +93,20 @@
 
     <div class="flds">
       <NameField {flow} {targets} />
-      <div class="fld">
-        <label for="su-email" class="label">{m.setup_email_label()}</label>
-        <div class="ctl" class:bad={!!emailErr}>
-          <span class="icon"><Icon name="ti-mail" /></span>
-          <input
-            id="su-email"
-            {@attach targets.reg('email')}
-            type="email"
-            inputmode="email"
-            name="email"
-            autocomplete="username"
-            autocapitalize="none"
-            spellcheck="false"
-            placeholder={m.setup_email_placeholder()}
-            value={flow.email}
-            oninput={(e) => flow.edit('email', e.currentTarget.value)}
-            aria-invalid={emailErr ? 'true' : 'false'}
-            aria-describedby={emailErr ? 'su-email-err' : undefined}
-          />
-        </div>
-        {#if emailErr}
-          <FieldMessage id="su-email-err" role="alert" text={emailErr} />
-        {/if}
-      </div>
+      <TextField
+        id="su-email"
+        {@attach targets.reg('email')}
+        label={m.setup_email_label()}
+        icon="ti-mail"
+        type="email"
+        inputmode="email"
+        name="email"
+        autocomplete="username"
+        placeholder={m.setup_email_placeholder()}
+        value={flow.email}
+        oninput={(value: string) => flow.edit('email', value)}
+        error={emailErr}
+      />
     </div>
   {/snippet}
 </AuthShell>
@@ -128,72 +118,5 @@
     display: flex;
     flex-direction: column;
     gap: var(--f-gap-f);
-  }
-
-  .fld {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  label {
-    padding: 0 4px;
-    font-size: 13.5px;
-    font-weight: 700;
-  }
-
-  .ctl {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-
-  .icon {
-    position: absolute;
-    left: 19px;
-    display: grid;
-    font-size: 19px;
-    color: var(--fbd);
-    pointer-events: none;
-    transition: color 220ms;
-  }
-
-  .ctl:focus-within .icon {
-    color: var(--deep);
-  }
-
-  .ctl.bad .icon {
-    color: var(--errfg);
-  }
-
-  input {
-    width: 100%;
-    height: var(--f-ctl);
-    border-radius: 18px;
-    border: 1.5px solid var(--fbd);
-    outline: none;
-    padding: 0 18px 0 50px;
-    font: inherit;
-    font-size: 15.5px;
-    color: var(--fg);
-    background: var(--fbg);
-    box-shadow: var(--sh1);
-    transition:
-      border-color 220ms,
-      box-shadow 220ms,
-      background-color 300ms;
-  }
-
-  /* Red border on an error; the focus style wins while the field has the focus */
-  .bad input {
-    border-color: var(--err);
-  }
-
-  input:focus {
-    border-color: var(--deep);
-    background-color: var(--surface);
-    box-shadow:
-      0 0 0 5px var(--accsoft),
-      var(--sh1);
   }
 </style>
