@@ -85,6 +85,7 @@
   --pop: #322b25;
   --bd: rgba(255,240,220,0.07);
   --bdhi: rgba(255,240,220,0.14);
+  --bdcheck: rgba(255,240,220,0.4);
   --fg: #f4ece2;
   --mfg: #b3a597;
   --dim: #807366;
@@ -114,6 +115,7 @@
   --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 0 var(--pop);
   --grab: color-mix(in oklab, var(--fg) 26%, transparent);
   --accsoft: color-mix(in oklab, var(--acc) var(--accsoft-dark, 22%), var(--surface));
+  --softmfg: color-mix(in oklab, var(--fg) 76%, var(--accsoft));
   --deep: color-mix(in oklab, var(--acc) var(--deep-dark, 80%), #ffffff);
   --toastacc: color-mix(in oklab, var(--acc) var(--toastacc-dark, 45%), #2b1405);
   --ring: var(--acc);
@@ -128,6 +130,7 @@
   --pop: #fffdfa;
   --bd: rgba(70,45,20,0.09);
   --bdhi: rgba(70,45,20,0.17);
+  --bdcheck: rgba(70,45,20,0.56);
   --fg: #2b221c;
   --mfg: #74665a;
   --dim: #918375;
@@ -139,7 +142,7 @@
   --danger: #b3412e;
   --warn: #9a5d0a;
   --star: #a77000;
-  --okfg: #3a7a41;
+  --okfg: #36733d;
   --online: #5fbf73;
   --err: #d9677e;
   --errfg: #a3344a;
@@ -157,6 +160,7 @@
   --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 0 var(--pop);
   --grab: color-mix(in oklab, var(--fg) 26%, transparent);
   --accsoft: color-mix(in oklab, var(--acc) var(--accsoft-light, 26%), var(--surface));
+  --softmfg: color-mix(in oklab, var(--fg) 76%, var(--accsoft));
   --deep: color-mix(in oklab, var(--acc) var(--deep-light, 52%), #2b1405);
   --toastacc: var(--acc);
   --ring: var(--deep);
@@ -172,6 +176,7 @@
     --pop: #fffdfa;
     --bd: rgba(70,45,20,0.09);
     --bdhi: rgba(70,45,20,0.17);
+    --bdcheck: rgba(70,45,20,0.56);
     --fg: #2b221c;
     --mfg: #74665a;
     --dim: #918375;
@@ -183,7 +188,7 @@
     --danger: #b3412e;
     --warn: #9a5d0a;
     --star: #a77000;
-    --okfg: #3a7a41;
+    --okfg: #36733d;
     --online: #5fbf73;
     --err: #d9677e;
     --errfg: #a3344a;
@@ -201,6 +206,7 @@
     --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 0 var(--pop);
     --grab: color-mix(in oklab, var(--fg) 26%, transparent);
     --accsoft: color-mix(in oklab, var(--acc) var(--accsoft-light, 26%), var(--surface));
+    --softmfg: color-mix(in oklab, var(--fg) 76%, var(--accsoft));
     --deep: color-mix(in oklab, var(--acc) var(--deep-light, 52%), #2b1405);
     --toastacc: var(--acc);
     --ring: var(--deep);

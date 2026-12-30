@@ -53,14 +53,14 @@ const declarations = (vars: CssVars, indent = '  ') =>
 const rule = (selector: string, body: string) => `${selector} {\n${body}\n}`;
 
 /**
- * The tones derived from the accent, each share read from a variable that an app may set for its colour
+ * The tones derived from the accent, each share of it read from a variable that an app may set for its colour
  * (`accentVars()`): the 52 % of the light `--deep` as `var(--deep-light, 52%)`.
  */
 const accentTones = (mode: ModeName): CssVars =>
   Object.fromEntries(
     Object.entries(derivedAccentVars(mode)).map(([name, value]) => [
       name,
-      value.replace(/\d+%/, (share) => `var(${name}-${mode}, ${share})`),
+      value.replace(/(?<=var\(--acc\) )\d+%/, (share) => `var(${name}-${mode}, ${share})`),
     ]),
   );
 
