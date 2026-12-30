@@ -211,7 +211,7 @@ describe('readCargoAbout', () => {
   });
 
   it('gives mimalloc the license that comes with its C sources, and ring the notices in its sources', () => {
-    // The two do not have the same version.
+    // Found by its name: the two need not have the same version.
     const list = about({ mimalloc: {}, 'libmimalloc-sys@3.0.0': {}, ring: {} }, [
       { text: 'Copyright (c) <year> <copyright holders>', of: ['mimalloc'] },
       { text: 'MIT, by M', file: 'libmimalloc-sys@3.0.0/mimalloc/LICENSE', of: ['libmimalloc-sys@3.0.0'] },
