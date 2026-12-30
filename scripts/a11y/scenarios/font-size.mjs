@@ -358,6 +358,16 @@ export default (helpers) => {
       },
       place: inSight((page) => page.locator('[role="alertdialog"]').locator('button, input')),
     };
+    /** One without a word, asked with the keyboard: Cancel has the focus, and shows with its ring. */
+    const asked = {
+      base: pick('maintenance confirm'),
+      prepare: async (page) => {
+        await there(m.mt_bk_now)(page);
+        await page.getByRole('switch', { name: m.mt_switch, exact: true }).press('Space');
+        await page.locator('[role="alertdialog"] button:focus-visible').waitFor();
+      },
+      place: inSight((page) => page.locator('[role="alertdialog"] button:focus-visible')),
+    };
     const offline = {
       base: pick('account no connection german'),
       place: inSight((page) => page.getByRole('alertdialog').getByRole('button')),
@@ -469,6 +479,9 @@ export default (helpers) => {
       'frame account menu with a long name': longest('frame account menu (German)', { app: true }),
       'a question on a phone on its side': { ...question, window: turned },
       'a question over the keyboard': { ...question, window: typing },
+      // So low that its buttons scroll as well.
+      'a question in the lowest window': { ...asked, window: { width: 740, height: 200 } },
+      'a question in the lowest window of a phone': { ...asked, window: { width: 390, height: 240 } },
       'no connection on a phone on its side': { ...offline, window: turned },
       'no connection over the keyboard': { ...offline, window: typing },
       // The bar comes with the first letter, where the field is that it is typed into: at the window's bottom edge.

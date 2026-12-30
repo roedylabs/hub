@@ -1,5 +1,6 @@
 // The two questions of the apps in a window too low for them (`DialogRoom`): everything scrolls but the buttons, and the
-// field of a word to type shows above them.
+// field of a word to type shows above them. In the lowest windows the buttons scroll as well, and the one that has the
+// focus ring shows.
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,23 +39,23 @@ afterEach(() => {
 const none = () => {};
 const [title, text, ok] = ['Delete account?', 'This is final.', 'Delete account'];
 
-/** Each with a word to type; `row` holds its buttons. */
+/** Each with a word to type, or none (`''`); `row` holds its buttons. */
 const questions = [
   {
     name: 'SettingsDialog',
     row: '.btns',
-    show: (isMobile: boolean) =>
+    show: (isMobile: boolean, word: string) =>
       render(SettingsDialog, {
-        ...{ icon: 'ti-trash', title, text, ok, word: { word: 'DELETE', label: 'Type DELETE to continue.' } },
+        ...{ icon: 'ti-trash', title, text, ok, word: word ? { word, label: `Type ${word} to continue.` } : null },
         ...{ onconfirm: none, oncancel: none, isMobile },
       }),
   },
   {
     name: 'ConfirmDialog',
     row: '.buttons',
-    show: (isMobile: boolean) =>
+    show: (isMobile: boolean, word: string) =>
       render(ConfirmDialog, {
-        ...{ isMobile, cf: confirmValues({ title, text, ok, danger: true, word: 'DELETE' }, false), confirmIn: '' },
+        ...{ isMobile, cf: confirmValues({ title, text, ok, danger: true, word }, false), confirmIn: '' },
         ...{ onConfirmIn: none, confirmKey: none, confirmOk: none, confirmCancel: none, onConfirmOverlay: none },
       }),
   },
@@ -62,8 +63,8 @@ const questions = [
 
 describe.each(questions)('$name in a window too low for it', ({ row, show }) => {
   /** The question, whose parts get their sizes here: jsdom lays nothing out. */
-  function open(isMobile = false) {
-    const { container, unmount } = show(isMobile);
+  function open(isMobile = false, word = 'DELETE') {
+    const { container, unmount } = show(isMobile, word);
     const part = (selector: string) => container.querySelector<HTMLElement>(selector)!;
     const [room, all, foot, buttons, field] = [
       part('.scroll'),
@@ -79,8 +80,9 @@ describe.each(questions)('$name in a window too low for it', ({ row, show }) => 
     // Under a grab handle of 32 px: 460 px of text, the field at 400 to 450 px, and the buttons with the space under them.
     sizes(room, { offsetTop: 32, clientHeight: 600 });
     sizes(all, { offsetHeight: 540 });
-    sizes(field, { offsetTop: 400, offsetHeight: 50 });
+    if (word) sizes(field, { offsetTop: 400, offsetHeight: 50 });
     sizes(buttons, { offsetHeight: 74 });
+    for (const button of buttons.querySelectorAll('button')) sizes(button, { offsetTop: 498, offsetHeight: 48 });
     buttons.style.position = 'sticky';
     /** The window lets the question have this much of its height. */
     const leave = async (clientHeight: number) => {
@@ -155,6 +157,35 @@ describe.each(questions)('$name in a window too low for it', ({ row, show }) => 
     room.scrollTop = 0;
     await leave(100);
     expect(room.scrollTop).toBe(342);
+  });
+
+  it.each([true, false])('starts with its button in sight where that scrolls too (phone: %s)', async (isMobile) => {
+    const { room, buttons, leave } = open(isMobile, '');
+    await leave(300);
+    await vi.waitFor(() => expect(buttons).toContainElement(document.activeElement as HTMLElement));
+    // At the lower edge it shows by itself.
+    expect(room.scrollTop).toBe(0);
+    buttons.style.position = 'static';
+    await leave(100);
+    // Its lower edge and 24 px more, at 538 px of what scrolls.
+    expect(room.scrollTop).toBe(438);
+  });
+
+  it('brings a button into sight with its focus ring only: nothing moves under the finger that presses it', async () => {
+    const { room, buttons, field, leave } = open();
+    const button = buttons.querySelector('button')!;
+    buttons.style.position = 'static';
+    await leave(100);
+    field.focus();
+    expect(room.scrollTop).toBe(342);
+    button.focus();
+    expect(room.scrollTop).toBe(438);
+    field.focus();
+    // jsdom shows the ring after a press as well.
+    const ring = vi.spyOn(buttons, 'querySelector').mockReturnValue(null);
+    button.focus();
+    expect(room.scrollTop).toBe(344);
+    expect(ring).toHaveBeenCalledWith(':focus-visible');
   });
 
   it.each([true, false])('keeps a toast clear of the field and the buttons, in this order (phone: %s)', (isMobile) => {

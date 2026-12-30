@@ -178,6 +178,9 @@ While it is `tight`, `.scroll` scrolls (`overflow-y: auto`) and the buttons are
 `position: sticky; bottom: 0` on the dialog's ground. Neither may change how
 high everything in it is, or it would fit again because of that. A field that
 has the focus stays in sight above the buttons, also while the keyboard opens.
+In windows so low that the buttons would leave no room above them, let them
+scroll as well (`position: static`): the one with the focus ring then stays in
+sight instead.
 
 ## Texts
 
