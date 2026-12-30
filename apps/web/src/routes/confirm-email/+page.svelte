@@ -7,11 +7,12 @@
   again when it ends); if the check failed, "Try again" (failing again shakes
   the card). A valid link: the new address (and, for the signed-in owner, the
   current one struck through), "Confirm email address" (Enter too) and what
-  to do if it wasn't you; a failed confirmation says so under the button.
-  Then "Email address confirmed" (or "Already confirmed") with a link to the
-  home page; "Address already in use" and "Link invalid or expired" lead to
-  the profile and back to sign-in. Without an answer "No connection" shows
-  over the page. Flow in `#lib/email-confirm.svelte.ts`.
+  to do if it wasn't you; a failed confirmation says so under the button, one
+  that meets the lock leads back to the lock's sentence. Then "Email address
+  confirmed" (or "Already confirmed") with a link to the home page; "Address
+  already in use" and "Link invalid or expired" lead to the profile and back
+  to sign-in. Without an answer "No connection" shows over the page. Flow in
+  `#lib/email-confirm.svelte.ts`.
 
   The frame stays while its content changes, so it comes in only once and the
   tile changes its colour in place; the page itself moves the focus then.
@@ -21,13 +22,14 @@
   import type { Attachment } from 'svelte/attachments';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { api, Icon, type IconName, NetworkError, Reconnect, ui, waitText } from '@roedy/ui';
+  import { Icon, type IconName, Reconnect, ui, waitText } from '@roedy/ui';
   import { isMobileWidth } from '#lib/auth-layout.ts';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { EmailConfirmFlow } from '#lib/email-confirm.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { probe } from '#lib/probe.ts';
   import { shake } from '#lib/shake.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -47,15 +49,6 @@
   // ---- No connection ----
 
   let netBox: HTMLDivElement | undefined = $state();
-  /** An attempt of "No connection": any answer of `public/config` counts, a server error too. */
-  async function probe(signal: AbortSignal): Promise<boolean> {
-    try {
-      await api('GET', 'public/config', undefined, { signal });
-      return true;
-    } catch (error) {
-      return !(error instanceof NetworkError);
-    }
-  }
   const net = new Reconnect({
     probe,
     stayed: () => shake(netBox, undefined),

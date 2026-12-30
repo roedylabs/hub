@@ -86,11 +86,6 @@ export type LangChoice = Lang | 'system';
 export type EmailDigest = 'instant' | 'daily' | 'weekly';
 export const EMAIL_DIGESTS: readonly EmailDigest[] = ['instant', 'daily', 'weekly'];
 
-/** A time of day as the server takes it, `HH:MM` (24 hours). */
-export function isClock(value: unknown): value is string {
-  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
-}
-
 export interface Settings {
   /** `null`: no choice yet, the system's color scheme applies. */
   mode: ModeName | null;
@@ -112,7 +107,7 @@ export interface Settings {
   undo_delay: UndoDelay;
   shortcuts: boolean;
   developer: boolean;
-  /** Notifications by email (Settings › Notifications). */
+  /** Notifications by email (Account › Notifications). */
   email_digest: EmailDigest;
   /** No email and push (but security) from `quiet_from` to `quiet_to` in the account's time zone. */
   quiet_hours: boolean;

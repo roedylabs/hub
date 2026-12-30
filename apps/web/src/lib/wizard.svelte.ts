@@ -512,9 +512,14 @@ export abstract class WizardFlow {
 
   /** The key's request failed (on step 4): `rejected`, except that "No connection" stays away while the hub is there. */
   protected async keyFailed(error: unknown): Promise<void> {
-    const retry = () => this.hooks.refocus?.('retry');
+    const retry = () => this.refocusRetry();
     if (error instanceof NetworkError && this.keyState === 'failed') retry();
     else await this.rejected(error, retry);
+  }
+
+  /** "Try again" is there (no key, or its lock has ended): it gets the focus, the app's name first while it is empty. */
+  private refocusRetry(): void {
+    this.hooks.refocus?.(normalizeName(this.app) ? 'retry' : 'app');
   }
 
   /**
@@ -719,7 +724,7 @@ export abstract class WizardFlow {
     if (kind === 'code') {
       if (this.step === 4 && !this.otpOff) this.hooks.refocus?.('otp');
     } else if (kind === 'key') {
-      if (this.step === 4) this.hooks.refocus?.('retry');
+      if (this.step === 4) this.refocusRetry();
     }
   }
 

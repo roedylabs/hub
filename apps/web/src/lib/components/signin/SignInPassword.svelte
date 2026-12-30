@@ -19,26 +19,27 @@
   split from the address.
 -->
 <script lang="ts">
-  import { resolve } from '$app/paths';
   import SignInPasskey from '#lib/components/signin/SignInPasskey.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { capsLockAt } from '#lib/components/auth/caps.svelte.ts';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import PasswordField from '#lib/components/auth/PasswordField.svelte';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import { emailParts, Icon } from '@roedy/ui';
-  import type { LoginFlow } from '#lib/login.svelte.ts';
+  import { emailParts, Icon, plainClick } from '@roedy/ui';
+  import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
 
   let {
     flow,
+    values,
     targets,
     reauth = false,
     oncancel,
     hidden = false,
   }: {
     flow: LoginFlow;
+    values: LoginPageValues;
     targets: SignInTargets;
     reauth?: boolean;
     /** The fresh sign-in's "Cancel": back to where it was asked for (`next`). */
@@ -63,11 +64,6 @@
    */
   function cancel() {
     if (!flow.busy) oncancel?.();
-  }
-
-  function toForgot(event: MouseEvent) {
-    event.preventDefault();
-    flow.openForgot();
   }
 
   /** The check box follows the flow; while signing in it stays as sent. */
@@ -146,15 +142,17 @@
         </span>
         <span class="stay-label">{m.login_remember()}</span>
       </label>
+      <!-- eslint-disable svelte/no-navigation-without-resolve -- the page passes a resolve() result -->
       <a
         class="forgot"
-        href={resolve('/login/forgot')}
-        onclick={toForgot}
+        href={values.hrefs.forgot}
+        onclick={plainClick(() => flow.openForgot())}
         aria-disabled={flow.busy ? 'true' : undefined}
         inert={flow.busy}
       >
         {m.login_forgot_link()}
       </a>
+      <!-- eslint-enable svelte/no-navigation-without-resolve -->
     </div>
     {#if note}
       <MessageBox id="si-form-msg" top="-4px" role="alert" text={note} sr={locked ? m.login_locked_sr() : undefined} />

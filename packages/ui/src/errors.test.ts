@@ -6,7 +6,6 @@ import {
   envRows,
   envText,
   errorCodeOf,
-  errorDetails,
   failText,
   gatewayErrorIn,
   gatewayErrorOf,
@@ -106,8 +105,8 @@ describe('environment for bug reports', () => {
     region: 'Germany',
   };
 
-  it('names environment and view on the error page (`errorDetails`)', () => {
-    expect(errorDetails('500', env).split('\n')).toEqual([
+  it('names environment and view under the title', () => {
+    expect(envText('Error 500', env).split('\n')).toEqual([
       'Error 500',
       'Version: 0.1.0 · Build abc1234',
       'Layout: Desktop',

@@ -14,22 +14,15 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { api, AppIcon, Icon, LoadCard, NetworkError, plainClick, Reconnect, ui } from '@roedy/ui';
+  import { AppIcon, Icon, LoadCard, plainClick, Reconnect, ui } from '@roedy/ui';
   import { LOGOS } from '#lib/brand.ts';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { HomePage, homeValues } from '#lib/home.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { probe } from '#lib/probe.ts';
   import { sectionEntry } from '#lib/settings-nav.ts';
 
-  /** An attempt of "No connection": any answer counts, an error too. The apps themselves load after it, once. */
-  async function probe(signal: AbortSignal): Promise<boolean> {
-    try {
-      await api('GET', 'public/config', undefined, { signal });
-      return true;
-    } catch (error) {
-      return !(error instanceof NetworkError);
-    }
-  }
+  // The apps themselves load after an attempt with an answer, once.
   const net = new Reconnect({ probe, answered: () => void p.load() });
   const p = new HomePage({ offline: () => net.show() });
   const appsHref = resolve('/hub/admin/apps');

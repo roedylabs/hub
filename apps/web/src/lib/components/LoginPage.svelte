@@ -33,12 +33,13 @@
   import { SignInTargets } from '#lib/components/signin/targets.ts';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { api, NetworkError, Reconnect, ui } from '@roedy/ui';
+  import { Reconnect, ui } from '@roedy/ui';
   import { isMobileWidth } from '#lib/auth-layout.ts';
   import { LoginFlow, type Field, type LoginPageValues, type LoginRoute } from '#lib/login.svelte.ts';
   import { leaveTo } from '#lib/navigate.ts';
   import { isReauth, nextOf } from '#lib/next.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { probe } from '#lib/probe.ts';
   import { shake } from '#lib/shake.ts';
   import { forgetAccount, loadSession, signOut } from '#lib/state/account.ts';
   import { session } from '#lib/state/session.svelte.ts';
@@ -113,15 +114,6 @@
     offline: () => net.show(),
   });
 
-  /** An attempt of "No connection": any answer of the public configuration counts, a server error too. */
-  async function probe(signal: AbortSignal): Promise<boolean> {
-    try {
-      await api('GET', 'public/config', undefined, { signal });
-      return true;
-    } catch (error) {
-      return !(error instanceof NetworkError);
-    }
-  }
   const net = new Reconnect({ probe, stayed: () => shake(netBox, undefined), answered: () => flow.online() });
 
   /** A fresh sign-in for a sensitive action (docs/app-contract.md › Fresh sign-in): signed in, the password again. */
@@ -170,6 +162,7 @@
 {:else if flow.view === 'login'}
   <SignInPassword
     {flow}
+    {values}
     {targets}
     reauth={reauth && session.authed}
     oncancel={() => leaveTo(nextOf(page.url))}

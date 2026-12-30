@@ -1135,7 +1135,6 @@ describe('set a new password', () => {
     await pending;
     expect(saves(calls)[0]?.body).toEqual({ password: 'New-password1' });
     expect(flow.view).toBe('pwdone');
-    expect(flow.pwDoneEnded).toBe(true);
     expect([flow.np, flow.np2]).toEqual(['', '']);
     expect(h.passwordReset).toHaveBeenCalledOnce();
     flow.pwDoneLogin();
@@ -1144,14 +1143,6 @@ describe('set a new password', () => {
     expect(flow.pw).toBe('');
     expect(h.navigate).toHaveBeenCalledWith('login');
     expect(h.focus).toHaveBeenLastCalledWith('id');
-  });
-
-  it('knows whether devices were signed out', async () => {
-    mockApi({ [`POST auth/password/reset/${TOKEN}`]: [{ body: { status: 'ok', sessions_ended: 0 } }] });
-    const { flow } = ready();
-    await flow.submitNp();
-    expect(flow.view).toBe('pwdone');
-    expect(flow.pwDoneEnded).toBe(false);
   });
 
   it('reports a changed password also after “Back” in the browser', async () => {

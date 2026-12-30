@@ -25,6 +25,8 @@ export default defineConfig({
       serviceWorker: { register: false },
     }),
   ],
+  // Small files stay files: the CSP refuses `data:` addresses (crates/server/src/web/security_headers.rs).
+  build: { assetsInlineLimit: 0 },
   server: {
     proxy: {
       '/api': backend,

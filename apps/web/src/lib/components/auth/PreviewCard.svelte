@@ -3,14 +3,11 @@
   account, the invitation): a tilted avatar tile (initials or an icon), a
   first and a second line (faded while they show a placeholder), a chip on
   the right (desktop) or under the second line (mobile) and an optional
-  lower row; a screen may put its own content at the right (`aside`) and in
-  the lower row (`bottom`). Decoration only: the fields say the same to
-  screen readers.
+  lower row. Decoration only: the fields say the same to screen readers.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/PreviewCard.svelte`).
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
   import { Icon, type IconName } from '@roedy/ui';
 
   interface Line {
@@ -20,24 +17,20 @@
   }
 
   interface Props {
-    /** Initials, or the icon while there are none (faded as a placeholder; `full`: the tile's own icon, not faded). */
-    avatar: { initials?: string; icon: IconName; full?: boolean };
+    /** Initials, or the icon while there are none (faded as a placeholder). */
+    avatar: { initials?: string; icon: IconName };
     first: Line;
     second: Line;
     chip?: { icon: IconName; label: string } | undefined;
     /** Row under a hairline. */
     lower?: { icon: IconName; text: string }[] | undefined;
-    /** Right of the lines on every width, instead of the chip. */
-    aside?: Snippet | undefined;
-    /** Own content of the row under the hairline, instead of `lower`. */
-    bottom?: Snippet | undefined;
     /** Size of the avatar in px (from the level); the card gets slimmer below 50. */
     size: number;
     /** Mobile: the chip under the second line. */
     narrow?: boolean | undefined;
   }
 
-  let { avatar, first, second, chip, lower, aside, bottom, size, narrow = false }: Props = $props();
+  let { avatar, first, second, chip, lower, size, narrow = false }: Props = $props();
 </script>
 
 {#snippet chipEl(c: { icon: IconName; label: string }, cls: string)}
@@ -54,7 +47,7 @@
 >
   <div class="acct-main" style:padding={size >= 50 ? '16px 18px' : '12px 14px'}>
     <span class="avatar">
-      {#if avatar.initials}<span>{avatar.initials}</span>{:else}<span class="avatar-icon" class:full={avatar.full}>
+      {#if avatar.initials}<span>{avatar.initials}</span>{:else}<span class="avatar-icon">
           <Icon name={avatar.icon} />
         </span>{/if}
     </span>
@@ -63,11 +56,9 @@
       <span class="who-email" class:empty={second.empty}>{second.text}</span>
       {#if chip && narrow}{@render chipEl(chip, 'in')}{/if}
     </div>
-    {#if aside}{@render aside()}{:else if chip && !narrow}{@render chipEl(chip, 'top')}{/if}
+    {#if chip && !narrow}{@render chipEl(chip, 'top')}{/if}
   </div>
-  {#if bottom}
-    <div class="bottom">{@render bottom()}</div>
-  {:else if lower?.length}
+  {#if lower?.length}
     <div class="rights">
       {#each lower as item, i (i)}
         <span><Icon name={item.icon} /><span>{item.text}</span></span>
@@ -115,10 +106,6 @@
     display: grid;
     font-size: var(--av-icon);
     opacity: 0.85;
-  }
-
-  .avatar-icon.full {
-    opacity: 1;
   }
 
   .who {
@@ -203,12 +190,6 @@
     font-size: 13px;
     font-weight: 700;
     color: var(--mfg);
-  }
-
-  .bottom {
-    display: flex;
-    padding: 10px 18px 12px;
-    border-top: 1px solid var(--bd);
   }
 
   .rights > span {

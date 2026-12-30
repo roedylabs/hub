@@ -331,29 +331,36 @@ describe('Step 4: the key', () => {
     expect(flow.otpOff).toBe(true);
   });
 
-  it('locks the key’s requests after too many (429) and asks again once the lock has run out', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const ctx = await opened({
-      [totp]: [{ status: 429, body: { error: 'rate_limited', retry_after: 90 } }, { body: ENROLL }],
-    });
-    const { flow, h } = ctx;
-    flow.accept();
-    flow.submitName();
-    flow.edit('pw', 'Safe-enough1');
-    flow.edit('pw2', 'Safe-enough1');
-    flow.submitPw();
-    await vi.waitFor(() => expect(flow.keyStatus).toBe('locked'));
-    expect(flow.keyLeft).toBe(90);
-    expect(h.fail).toHaveBeenCalled();
-    flow.retryKey();
-    expect(ctx.calls.filter((c) => c.path.endsWith('/totp'))).toHaveLength(1);
+  it.each([
+    { app: 'iPhone', focus: 'retry' },
+    { app: '', focus: 'app' },
+  ])(
+    'locks the key’s requests after too many (429), asks again after the lock (name "$app")',
+    async ({ app, focus }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const ctx = await opened({
+        [totp]: [{ status: 429, body: { error: 'rate_limited', retry_after: 90 } }, { body: ENROLL }],
+      });
+      const { flow, h } = ctx;
+      flow.accept();
+      flow.submitName();
+      flow.edit('pw', 'Safe-enough1');
+      flow.edit('pw2', 'Safe-enough1');
+      flow.submitPw();
+      await vi.waitFor(() => expect(flow.keyStatus).toBe('locked'));
+      expect(flow.keyLeft).toBe(90);
+      expect(h.fail).toHaveBeenCalled();
+      flow.retryKey();
+      expect(ctx.calls.filter((c) => c.path.endsWith('/totp'))).toHaveLength(1);
+      flow.edit('app', app);
 
-    await vi.advanceTimersByTimeAsync(91_000);
-    expect(flow.keyStatus).toBe('failed');
-    expect(h.refocus).toHaveBeenLastCalledWith('retry');
-    flow.retryKey();
-    await vi.waitFor(() => expect(flow.keyStatus).toBe('ready'));
-  });
+      await vi.advanceTimersByTimeAsync(91_000);
+      expect(flow.keyStatus).toBe('failed');
+      expect(h.refocus).toHaveBeenLastCalledWith(focus);
+      flow.retryKey();
+      await vi.waitFor(() => expect(flow.keyStatus).toBe('ready'));
+    },
+  );
 
   it('shows "No connection" for the key also when its deadline ends while the hub is asked, and asks again by itself', async () => {
     let silent = () => {};

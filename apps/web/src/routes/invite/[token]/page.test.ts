@@ -4,6 +4,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
+import { m } from '#lib/paraglide/messages.js';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs, RESET0 } from '#lib/state/prefs.svelte.ts';
@@ -338,22 +339,24 @@ describe('Set up later: where the organization does not require the app', () => 
   });
 
   it('speaks German', async () => {
+    const german = { locale: 'de' } as const;
+    const [accept, next] = [m.invite_accept({}, german), m.setup_next({}, german)];
     prefs.set({ lang: 'de' });
     const { view } = renderPage(inviteRoutes('tok', OPTIONAL));
     await vi.waitFor(() =>
-      expect(view.getByRole('button', { name: 'Einladung annehmen' })).toHaveAttribute('aria-disabled', 'false'),
+      expect(view.getByRole('button', { name: accept })).toHaveAttribute('aria-disabled', 'false'),
     );
-    await click('Einladung annehmen');
-    await vi.waitFor(() => expect(heading()).toHaveTextContent('Konto anlegen'));
-    await click('Weiter');
-    await vi.waitFor(() => expect(heading()).toHaveTextContent('Passwort festlegen'));
-    await fireEvent.input(view.getByLabelText(/^Passwort$/), { target: { value: 'Safe-enough1' } });
-    await fireEvent.input(view.getByLabelText('Passwort wiederholen'), { target: { value: 'Safe-enough1' } });
-    await click('Weiter');
-    await fireEvent.click(await view.findByRole('button', { name: 'Später einrichten' }));
-    await vi.waitFor(() => expect(heading()).toHaveTextContent('Alles bereit?'));
-    expect(view.getByText('Nicht eingerichtet')).toBeInTheDocument();
-    expect(view.getByText('Später unter Konto › Sicherheit')).toBeInTheDocument();
+    await click(accept);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent(m.invite_account_title({}, german)));
+    await click(next);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent(m.setup_pw_title({}, german)));
+    await fireEvent.input(view.getByLabelText(m.setup_pw_label({}, german)), { target: { value: 'Safe-enough1' } });
+    await fireEvent.input(view.getByLabelText(m.setup_pw2_label({}, german)), { target: { value: 'Safe-enough1' } });
+    await click(next);
+    await fireEvent.click(await view.findByRole('button', { name: m.invite_mfa_later({}, german) }));
+    await vi.waitFor(() => expect(heading()).toHaveTextContent(m.setup_review_title({}, german)));
+    expect(view.getByText(m.invite_review_app_later({}, german))).toBeInTheDocument();
+    expect(view.getByText(m.invite_review_app_later_sub({}, german))).toBeInTheDocument();
   });
 });
 

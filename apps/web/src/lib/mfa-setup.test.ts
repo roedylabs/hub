@@ -3,7 +3,8 @@
 // codes box) are tested with the setup (`#lib/setup.test.ts`); the screens in `#lib/components/LoginPage.test.ts`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setupFrame } from '#lib/components/setup/frame.ts';
-import { MfaSetupFlow, SESSION_PREFIX, type MfaSetupHooks } from '#lib/mfa-setup.svelte.ts';
+import { MfaSetupFlow, mfaSetupHeads, SESSION_PREFIX, type MfaSetupHooks } from '#lib/mfa-setup.svelte.ts';
+import { setupHeads } from '#lib/setup-heads.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
@@ -58,6 +59,16 @@ async function atCodes(
   await vi.waitFor(() => expect(ctx.flow.step).toBe(5));
   return ctx;
 }
+
+describe('mfaSetupHeads', () => {
+  it('keeps the same room for the headings as the setup: the common size, with soft hyphens', () => {
+    const setup = setupHeads('Roedy Hub');
+    // Its steps 4 and 5, in English and in German.
+    const [mfa, codes, mfaDe, codesDe] = [3, 4, 9, 10].map((i) => setup[i]!.title);
+    expect(mfaSetupHeads().map((h) => h.title)).toEqual([mfa, codes, mfaDe, codesDe]);
+    expect([mfa, mfaDe].map((title) => title?.includes('\u00ad'))).toEqual([true, true]);
+  });
+});
 
 describe('MfaSetupFlow', () => {
   it('counts the app as step 2 of three and the codes as step 3, after the password', async () => {

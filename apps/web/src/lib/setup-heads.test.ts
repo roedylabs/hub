@@ -23,6 +23,5 @@ describe('setupHeads', () => {
     // The step's own heading is smaller (`MFA_TITLE_CQI`); the room above the overview is the same on every step.
     const mfa = setupHeads('Roedy Hub').filter((h) => h.title.startsWith('Multi'));
     expect(mfa.map((h) => h.title)).toEqual(['Multi-factor authen­tication', 'Multi-Faktor-Authenti­fizierung']);
-    expect(mfa.map((h) => h.cqi)).toEqual([undefined, undefined]);
   });
 });

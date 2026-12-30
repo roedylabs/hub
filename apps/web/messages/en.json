@@ -197,7 +197,6 @@
   "error_logout": "Couldn’t sign out. Check your connection and try again.",
   "error_name_invalid": "The name contains invalid characters.",
   "error_name_long": "The name is too long.",
-  "error_offline": "No connection. Please try again.",
   "error_pref": "Change not saved. Please try again.",
   "error_retry": "Try again",
   "home_apps": "Apps",
