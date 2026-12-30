@@ -7,7 +7,7 @@
  * `ANN_TONES`): accent, soft, dark and warning, each with its text, the
  * fainter text of the description and the link's background.
  */
-import { DEFAULT_ACCENT, FONT_SANS, KEYFRAMES, MOBILE_BP, PALETTE } from '@roedy/tokens';
+import { DEFAULT_ACCENT, FONT_SANS, KEYFRAMES, MOBILE_BP, PALETTE, SOFTMFG_SHARE } from '@roedy/tokens';
 import { modeVars, ringCss } from './styles.ts';
 
 const USED = ['--surface', '--fg', '--ink', '--inkfg', '--danger', '--shade'] as const;
@@ -20,7 +20,13 @@ const USED = ['--surface', '--fg', '--ink', '--inkfg', '--danger', '--shade'] as
  */
 export const TONES = {
   accent: ['var(--_acc)', 'var(--_accink)', 'color-mix(in oklab, var(--_accink) 78%, var(--_acc))', '14%', '22%'],
-  soft: ['var(--_accsoft)', 'var(--_fg)', 'color-mix(in oklab, var(--_fg) 76%, var(--_accsoft))', '14%', '22%'],
+  soft: [
+    'var(--_accsoft)',
+    'var(--_fg)',
+    `color-mix(in oklab, var(--_fg) ${SOFTMFG_SHARE}%, var(--_accsoft))`,
+    '14%',
+    '22%',
+  ],
   dark: ['var(--_ink)', 'var(--_inkfg)', 'color-mix(in oklab, var(--_inkfg) 72%, var(--_ink))', '14%', '22%'],
   warning: [
     'var(--_danger)',

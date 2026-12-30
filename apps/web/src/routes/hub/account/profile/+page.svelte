@@ -1212,6 +1212,11 @@
     text-wrap: pretty;
   }
 
+  /* On the tone of the accent; the good news stands on sage. */
+  .verdict:not(.ok) .vx {
+    color: var(--softmfg);
+  }
+
   .facts {
     margin: 0;
     padding: 0;

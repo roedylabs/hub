@@ -143,9 +143,8 @@ describe('Notifications page accessibility', () => {
 });
 
 // The descriptions and the names of the channels over the check boxes (the bell's too while it is off): `--mfg` on the
-// card of the desktop, the phone's box and the page itself, "Off" and "Administrators" on a sunken pill. axe leaves the
-// rows in the desktop's cards undecided and skips the names, which it is not to read out. "Paused" and "New" stand on
-// the accent (`accentPairs` of `@roedy/ui`).
+// card of the desktop, the phone's box and the page itself, "Off" and "Administrators" on a sunken pill. "Paused" and
+// "New" stand on the accent (`accentPairs` of `@roedy/ui`).
 describe('The notifications page’s pale text', () => {
   it.each(['light', 'dark'] as const)('stays legible (%s)', (mode) => {
     const text = hex(MODES[mode]['--mfg']);

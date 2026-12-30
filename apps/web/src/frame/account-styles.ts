@@ -5,8 +5,8 @@
  * not load); below 640 px it is the frame's sheet, everything in it larger for the finger. The message below is the
  * hub's error toast (`Toast` there).
  */
-import { avatarColors, KEYFRAMES, MOBILE_BP, PALETTE } from '@roedy/tokens';
-import { AT_BUTTON, BOTTOM_INSET, frameCss, layerCss, owned, SR } from './styles.ts';
+import { KEYFRAMES, MOBILE_BP, PALETTE } from '@roedy/tokens';
+import { AT_BUTTON, BOTTOM_INSET, frameCss, layerCss, SR } from './styles.ts';
 
 const USED = [
   '--cnv',
@@ -28,19 +28,13 @@ const palette = Object.entries(PALETTE)
   .map(([name, [fill, ink]]) => `--_${name}:var(--${name},${fill});--_${name}-ink:var(--${name}-ink,${ink});`)
   .join('');
 
-/** The soft tones of the avatar in the header, made of the person's colour, `--_av`, which the element sets. */
-const softTones = (dark: boolean): string => {
-  const { soft, softFg } = avatarColors('av', dark);
-  return `--_avsoft:${owned(soft)};--_avsoftfg:${owned(softFg)};`;
-};
-
+/** The person's colours (`avatarColors()`), which the element sets: `--_av`, `--_av-ink` and the soft pair in the header. */
 export const ACCOUNT_CSS = `
 ${frameCss(USED)}
-.root{${palette}${softTones(false)}}
-.root.dark{${softTones(true)}}
+.root{${palette}}
 ${SR}
 
-.me{position:relative;width:46px;height:46px;border-radius:9999px;display:grid;place-items:center;background:var(--_avsoft);color:var(--_avsoftfg);font-size:14px;font-weight:800;transition:box-shadow var(--_dur),transform var(--_dur)}
+.me{position:relative;width:46px;height:46px;border-radius:9999px;display:grid;place-items:center;background:var(--_av-soft);color:var(--_av-softfg);font-size:14px;font-weight:800;transition:box-shadow var(--_dur),transform var(--_dur)}
 .me[aria-expanded="true"]{box-shadow:0 0 0 4px var(--_cnv),0 0 0 6px var(--_acc)}
 @media (hover:hover){.me:hover{transform:scale(1.05)}}
 .me .face{width:100%;height:100%;border-radius:inherit;display:grid;place-items:center}

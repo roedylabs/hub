@@ -990,7 +990,7 @@
     place-items: center;
     background: var(--surface);
     color: var(--accink);
-    box-shadow: inset 0 0 0 1.5px var(--bdhi);
+    box-shadow: inset 0 0 0 1.5px var(--bdcheck);
     font-size: 15px;
     transition:
       background-color 200ms,
@@ -1046,7 +1046,7 @@
   }
 
   .av.locked {
-    opacity: 0.75;
+    opacity: 0.85;
   }
 
   .av img,
@@ -1369,6 +1369,11 @@
 
   .mst.locked {
     color: var(--mfg);
+  }
+
+  /* What is paler in a row, on the tone of a ticked one; the pill of the status has a ground of its own. */
+  .row.sel :is(.sub, .last:not(.ok, .err, .deep), .mline, .mst.locked) {
+    color: var(--softmfg);
   }
 
   @media (hover: hover) {

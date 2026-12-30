@@ -57,7 +57,8 @@ export function modeVars(mode: ModeName, used: readonly Token[]): string {
   // Tokens made of others (a sheet's shadow from `--fg` and `--pop`) refer to their private names.
   const vars: [string, string][] = used.map((name) => [name, owned(MODES[mode][name])]);
   for (const [name, value] of Object.entries(derivedAccentVars(mode))) {
-    if (name === '--toastacc') continue;
+    // Nothing in the frame stands in these; the notice bar mixes the text of its own tone.
+    if (name === '--toastacc' || name === '--softmfg') continue;
     // The mixes refer to the private accent and surface.
     vars.push([name, owned(value)]);
   }
