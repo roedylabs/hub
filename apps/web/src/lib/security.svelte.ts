@@ -1,6 +1,5 @@
 /**
- * Settings › Security (canvas "Settings › Account", artboard "Security")
- * against the API: change password (`PUT auth/password`),
+ * Account › Security against the API: change password (`PUT auth/password`),
  * add and remove authenticator apps (`auth/totp/devices`), new recovery codes
  * (`POST auth/recovery-codes`), signed-in devices (`auth/sessions`), the
  * passkeys (`auth/passkeys`, flows in `#lib/passkeys.svelte.ts`) and the

@@ -107,7 +107,7 @@ export interface Settings {
   undo_delay: UndoDelay;
   shortcuts: boolean;
   developer: boolean;
-  /** Notifications by email (Settings › Notifications). */
+  /** Notifications by email (Account › Notifications). */
   email_digest: EmailDigest;
   /** No email and push (but security) from `quiet_from` to `quiet_to` in the account's time zone. */
   quiet_hours: boolean;
