@@ -83,6 +83,21 @@ describe('account menu', () => {
     expect(logout).toHaveBeenCalled();
   });
 
+  it('shows a long name and address whole, and lets an address go on in the next line', async () => {
+    const address = 'maximiliane.example-testmann_1@mail.example.com';
+    const { container, rerender } = render(AccountMenu, values({ userEmail: address }));
+    const breaks = (part: string) =>
+      container
+        .querySelector(part)!
+        .innerHTML.replaceAll(/<!--.*?-->/g, '')
+        .replaceAll('<wbr aria-hidden="true">', '|');
+    const parts = 'maximiliane.|example-|testmann_|1@|mail.|example.|com';
+    expect([breaks('.name'), breaks('.email')]).toEqual(['Doe, Jane', parts]);
+    // Without a name of its own the account goes by its address.
+    await rerender(values({ userName: address, userEmail: address }));
+    expect([breaks('.name'), breaks('.email')]).toEqual([parts, parts]);
+  });
+
   it('offers the administration to administrators, after “Manage account”', async () => {
     const openAdmin = vi.fn();
     const { getAllByRole, getByRole } = render(AccountMenu, values({ adminHref: '/hub/admin/users', openAdmin }));

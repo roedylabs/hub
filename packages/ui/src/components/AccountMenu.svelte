@@ -16,6 +16,7 @@
   import type { AccountMenuValues } from '../shell.ts';
   import { tooltip } from '../actions/tooltip.ts';
   import Icon from './Icon.svelte';
+  import { emailParts } from '../email.ts';
   import { texts } from '../i18n.ts';
   import { plainClick } from '../links.ts';
 
@@ -60,13 +61,20 @@
   }: Props = $props();
 </script>
 
+<!-- An address goes on in the next line after "@", ".", "-" or "_"; without a name it is the name as well. -->
+{#snippet whole(text: string)}
+  {#each text.includes('@') ? emailParts(text) : [text] as part, i (i)}{#if i}<wbr
+        aria-hidden="true"
+      />{/if}{part}{/each}
+{/snippet}
+
 {#snippet content()}
   <div class="card">
     <span class="avatar" aria-hidden="true" style:background={avatarBg} style:color={avatarFg}>
       {#if avatarPhoto}<img src={avatarPhoto} alt="" />{:else}{initials}{/if}
     </span>
-    <div class="name">{userName}</div>
-    <div class="email">{userEmail}</div>
+    <div class="name">{@render whole(userName)}</div>
+    <div class="email">{@render whole(userEmail)}</div>
     <a class="manage" href={accountHref} onclick={plainClick(openAccountSettings)}>{t.manage()}</a>
   </div>
   <div class="rows">
@@ -188,9 +196,8 @@
   .name,
   .email {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
   .name {

@@ -66,7 +66,7 @@ ${layerCss('.toast')}
 .card{border-radius:22px;background:var(--_accsoft);padding:22px 18px 18px;display:flex;flex-direction:column;align-items:center;text-align:center}
 .card .face{overflow:hidden;width:72px;height:72px;border-radius:24px;background:var(--_av);color:var(--_av-ink);display:grid;place-items:center;font-size:24px;font-weight:800;box-shadow:inset 0 -3px 0 rgba(0,0,0,.08),var(--_sh1);transform:rotate(-6deg)}
 .card .face img{border-radius:0}
-.name,.email{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.name,.email{max-width:100%;overflow-wrap:anywhere;white-space:normal;text-wrap:balance}
 .name{margin-top:14px;font-family:var(--_serif);font-size:20px;line-height:1.25}
 .email{margin-top:2px;font-size:14px;color:var(--_deep)}
 .manage{margin-top:14px;height:40px;display:inline-flex;align-items:center;padding:0 18px;border-radius:9999px;background:var(--_surface);font-size:14px;font-weight:800;box-shadow:var(--_sh1);transition:transform var(--_dur)}
