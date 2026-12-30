@@ -4,7 +4,8 @@ import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 // The header with each of its menus open, in Start, in Account and in Administration, on the desktop and the narrow
 // desktop, in English and in German: the apps menu (Start, Account and Admin with their logos, the open one tilted; a
-// line; the apps, one of them offline), the account menu, the bell with notifications of apps and of the hub itself.
+// line; the apps, one of them offline), the account menu, the bell with notifications of apps and of the hub itself. The
+// account menu also in a window too low for it, below both rows of the notice bar: it scrolls down to "Sign out".
 // On the phone the account sheet of the hub's header, whose bell is a link there (`inbox.mjs`); Account and
 // Administration have neither bell nor avatar there. Then the hub's frame in an app's page, which brings no tokens of
 // its own: the app switcher with apps, without, signed out and not loaded, the bell with notifications, without, while
@@ -256,6 +257,10 @@ export default ({ mock, SESSION }) => {
     },
   };
   // Maintenance mode warns, with the way to its page for administrators.
+  const both = {
+    maintenance: { message: null, until: '2099-01-01T12:00:00Z', manage: '/hub/admin/maintenance' },
+    banner: banner('accent'),
+  };
   const maintenance = languages.map(([lang, suffix]) => ({
     id: `notice bar maintenance${suffix}`,
     path: '/hub/start',
@@ -263,14 +268,7 @@ export default ({ mock, SESSION }) => {
     views: ['desktop', 'narrow', 'mobile'],
     opts: mock({
       signedIn: true,
-      routes: answers(lang, {
-        'GET notices': {
-          body: {
-            maintenance: { message: null, until: '2099-01-01T12:00:00Z', manage: '/hub/admin/maintenance' },
-            banner: banner('accent'),
-          },
-        },
-      }),
+      routes: answers(lang, { 'GET notices': { body: both } }),
     }),
     prepare: async (page) => {
       const texts = lang === 'de' ? de : en;
@@ -279,5 +277,29 @@ export default ({ mock, SESSION }) => {
       await row.getByRole('link', { name: texts.notice_manage }).waitFor();
     },
   }));
-  return [...open, ...frame, ...bar, pointed, ...maintenance];
+  const low = {
+    id: 'header account menu in a low window',
+    path: '/hub/start',
+    accent: 'honey',
+    views: ['desktop'],
+    opts: mock({ signedIn: true, routes: answers('en', { 'GET notices': { body: both } }) }),
+    prepare: async (page) => {
+      await page.setViewportSize({ width: 1024, height: 480 });
+      await page.locator('roedy-notice-bar').getByRole('link', { name: 'Learn more' }).waitFor();
+      await menus['account menu'](page);
+      const problems = await page.locator('button.logout').evaluate((last) => {
+        const inside = ({ top, bottom }) => top >= 0 && bottom <= innerHeight;
+        const problems = inside(last.closest('[role="group"]').getBoundingClientRect()) ? [] : ['it leaves the window'];
+        last.focus();
+        const at = last.getBoundingClientRect();
+        if (!inside(at) || !last.contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)))
+          problems.push('"Sign out" is out of reach');
+        if (document.scrollingElement.scrollTop > 0) problems.push('the page scrolled');
+        return problems;
+      });
+      if (problems.length) throw new Error(`header.mjs: the account menu in a low window: ${problems.join('; ')}`);
+    },
+  };
+
+  return [...open, low, ...frame, ...bar, pointed, ...maintenance];
 };

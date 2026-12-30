@@ -10,6 +10,8 @@ afterEach(() => {
   hideTooltip();
   ui.reset();
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function values(patch: Partial<AccountMenuValues> = {}): AccountMenuValues {
@@ -120,6 +122,42 @@ describe('account menu', () => {
     expect(links).toEqual(['Manage account', 'Administration']);
     await fireEvent.click(getByRole('link', { name: 'Administration' }));
     expect(openAdmin).toHaveBeenCalled();
+  });
+
+  it('measures how far down it hangs: again in another window, and once notices push it out of the window', () => {
+    // What the avatar and the menu lie in, which ends where the menu begins: jsdom has no layout.
+    const anchor = document.createElement('div');
+    let bottom = 58;
+    vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 46, bottom));
+    vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockReturnValue(anchor);
+    const watching = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        measure: () => void;
+        constructor(measure: () => void) {
+          this.measure = measure;
+        }
+        observe = (el: Element) => void watching.set(el, this.measure);
+        disconnect = () => watching.clear();
+      },
+    );
+    const { getByRole, unmount } = render(AccountMenu, values());
+    const pop = getByRole('group', { name: 'Doe, Jane' });
+    const from = () => pop.style.getPropertyValue('--from');
+    expect(from()).toBe('58px');
+    bottom = 94;
+    dispatchEvent(new Event('resize'));
+    expect(from()).toBe('94px');
+    bottom = 130;
+    watching.get(pop)!();
+    expect(from()).toBe('130px');
+
+    unmount();
+    bottom = 58;
+    dispatchEvent(new Event('resize'));
+    expect(from()).toBe('130px');
+    expect(watching.size).toBe(0);
   });
 
   it('leaves the administration out for users', () => {

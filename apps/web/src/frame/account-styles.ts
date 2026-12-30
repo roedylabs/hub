@@ -59,7 +59,7 @@ ${SR}
 @keyframes snToast{${KEYFRAMES.snToast}}
 
 ${layerCss('.toast')}
-.pop{padding:10px;width:340px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);overflow:auto;overscroll-behavior:contain;border-radius:30px}
+.pop{padding:10px;width:340px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);overflow:auto;overscroll-behavior:contain;scrollbar-width:none;border-radius:30px}
 .pop.sheet{max-width:none}
 .body{display:contents}
 
