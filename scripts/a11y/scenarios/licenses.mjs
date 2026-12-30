@@ -82,10 +82,13 @@ export default ({ mock }) => {
   const noText = (page) => page.getByText('This package has no license text of its own.').waitFor();
   const card = (title) => (page) => page.getByRole('dialog').getByText(title).waitFor();
 
-  /** A phone with its keyboard open, and one held sideways, down to the least its keyboard leaves. */
+  /**
+   * Windows too low for the dialog: the phone's with its keyboard open, down to a small phone held sideways; the desktop's,
+   * which a larger phone has when it is held sideways, down to the least its keyboard leaves.
+   */
   const low = ({ width }) =>
     width < 640
-      ? [500, 430].map((height) => ({ width, height }))
+      ? [500, 430, 150].map((height) => ({ width, height }))
       : [390, 200, 110].map((height) => ({ width: 844, height }));
   /** The window at `size`, and the page as it is then. */
   const resize = async (page, size) => {
