@@ -88,6 +88,7 @@ export class DataExport {
     this.reading = true;
     this.#due = false;
     const changes = this.#changes;
+    const { returns } = network;
     try {
       // With a deadline: a read that stalls must not keep the card loading without "Try again".
       const { export: copy } = await api<Answer>('GET', EXPORT, undefined, {
@@ -106,7 +107,9 @@ export class DataExport {
       if (done) ui.toasts.show(m.prof_export_done(), 'ti-circle-check');
     } catch (error) {
       if (this.#disposed) return;
-      this.failed = this.copy === undefined;
+      // The connection came back while it hung: once more, before it shows as failed.
+      if (isOffline(error) && !network.offline && network.returns !== returns) this.#due = true;
+      else this.failed = this.copy === undefined;
       this.#sessionEnded(error);
     } finally {
       this.reading = false;

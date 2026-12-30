@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ERRS, ui } from '@roedy/ui';
+import { ERRS, network, ui } from '@roedy/ui';
 import type { BackupsView, MaintenanceMode, StorageView } from '#lib/admin-maintenance.svelte.ts';
 import { cardTime, toLocalInput } from '#lib/datetime-input.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -453,5 +453,23 @@ describe('Maintenance page', () => {
     expect(view.queryByRole('switch', { name: 'Back up automatically' })).toBeNull();
     await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
     await vi.waitFor(() => expect(auto()).toHaveAttribute('aria-checked', 'false'));
+  });
+
+  it('asks for a schedule that is unknown by itself, once the connection is back', async () => {
+    const lost = () => Promise.reject(new TypeError('offline'));
+    const view = renderPage(OFF, {
+      'PUT admin/backups/schedule': [lost],
+      'GET admin/backups': [{ body: BACKUPS }, lost, { body: { ...BACKUPS, auto: false, next_at: null } }],
+    });
+    await loaded();
+    const auto = () => view.getByRole('switch', { name: 'Back up automatically' });
+    await fireEvent.click(auto());
+    await view.findByRole('button', { name: 'Try again' });
+    await vi.waitFor(() => expect(network.offline).toBe(true));
+    network.record(location.origin, true);
+    await vi.waitFor(() => expect(auto()).toHaveAttribute('aria-checked', 'false'));
+    // Only the schedule: the rest of the page is there.
+    expect(view.calls.filter((c) => c.path === 'admin/backups')).toHaveLength(3);
+    expect(view.calls.filter((c) => c.path === 'admin/storage')).toHaveLength(1);
   });
 });

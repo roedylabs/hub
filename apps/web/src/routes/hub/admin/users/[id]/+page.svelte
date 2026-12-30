@@ -23,6 +23,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import {
+    network,
     SettingsButton,
     SettingsCard,
     SettingsCodeSlots,
@@ -60,6 +61,7 @@
     const clock = setInterval(() => (now = Date.now()), 30_000);
     return () => clearInterval(clock);
   });
+  onMount(() => network.onReturn(() => p?.reload()));
 
   const v = $derived<PersonPage>(p ? personValues(p, id, now) : { state: 'loading' });
   const u = $derived(v.state === 'ready' ? v.person : null);

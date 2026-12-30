@@ -187,11 +187,8 @@ describe('home page', () => {
     const view = renderSignedIn(Page, {
       role: 'user',
       api: {
-        'GET apps': [
-          () => Promise.reject(new TypeError('offline')),
-          { body: { apps: [MAIL] } },
-          { body: { apps: [MAIL] } },
-        ],
+        'GET apps': [() => Promise.reject(new TypeError('offline')), { body: { apps: [MAIL] } }],
+        'GET public/config': [{ body: { setup_required: false } }],
       },
     });
     const dialog = await view.findByRole('alertdialog', { name: 'No connection' });
@@ -201,19 +198,17 @@ describe('home page', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
     expect(await view.findByRole('link', { name: 'Mail' })).toBeInTheDocument();
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    // Once: the attempt asked for something else.
+    expect(view.calls.filter((call) => call.path === 'apps')).toHaveLength(2);
   });
 
   test('tries at once when the browser is back online, also while an attempt still hangs', async () => {
     const view = renderSignedIn(Page, {
       role: 'user',
       api: {
-        'GET apps': [
-          { body: { apps: [MAIL] } },
-          // The attempt begun without the connection hangs, the next one is answered.
-          () => new Promise(() => {}),
-          { body: { apps: [MAIL] } },
-          { body: { apps: [MAIL, NOTES] } },
-        ],
+        'GET apps': [{ body: { apps: [MAIL] } }, { body: { apps: [MAIL, NOTES] } }],
+        // The attempt begun without the connection hangs, the next one is answered.
+        'GET public/config': [() => new Promise(() => {}), { body: { setup_required: false } }],
       },
     });
     await view.findByRole('link', { name: 'Mail' });
@@ -223,6 +218,7 @@ describe('home page', () => {
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
     expect(await view.findByRole('link', { name: 'Notes' })).toBeInTheDocument();
+    expect(view.calls.filter((call) => call.path === 'apps')).toHaveLength(2);
   });
 
   test('covers the header, the tabs and an open sheet on the phone with "No connection"', async () => {

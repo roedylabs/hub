@@ -12,7 +12,7 @@
  * installed-app header and maintenance mode.
  */
 import { accountFor, sendingPage } from './account.ts';
-import { fetchFor, network, recordUnanswered } from './state/network.svelte.ts';
+import { fetchFor, goesOutAgain, noTries, recordUnanswered } from './state/network.svelte.ts';
 
 export const API_BASE = '/api/v1';
 
@@ -104,7 +104,10 @@ export async function api<T>(method: Method, path: string, body?: unknown, optio
   return data as T;
 }
 
-/** Sends a request in the name of `account` and reads the whole answer; without one `NetworkError`. */
+/**
+ * Sends a request in the name of `account` and reads the whole answer; without one `NetworkError`. One whose body breaks
+ * off is none either: a `GET` goes out again then as `appFetch` does it without any headers.
+ */
 async function answerTo<T>(
   account: ReturnType<typeof accountFor>,
   url: string,
@@ -113,16 +116,20 @@ async function answerTo<T>(
 ): Promise<{ res: Response; body: T }> {
   const sender = sendingPage();
   const named = account instanceof Promise ? await account : account;
-  const { epoch } = network;
-  let res: Response | undefined;
-  try {
-    res = await fetchFor(named, sender, url, init);
-    return { res, body: await read(res) };
-  } catch (error) {
-    // The body broke off after the headers (connection lost, `signal` expired): no answer either – also for the
-    // connection, which `fetchFor` had already recorded as answered.
-    if (res) await recordUnanswered(url, init, error, epoch);
-    throw new NetworkError(error);
+  const tries = noTries();
+  for (;;) {
+    let res: Response | undefined;
+    try {
+      res = await fetchFor(named, sender, url, init, tries);
+      return { res, body: await read(res) };
+    } catch (error) {
+      // Without headers `fetchFor` has seen to everything.
+      if (!res) throw new NetworkError(error);
+      // The body broke off after them (connection lost, `signal` expired): also for the connection no answer, although
+      // `fetchFor` had already recorded one.
+      const there = await recordUnanswered(url, init, error, tries.epoch);
+      if (!goesOutAgain(url, init, error, tries, there)) throw new NetworkError(error);
+    }
   }
 }
 

@@ -11,7 +11,10 @@
  * the settings that end it after reloading.
  *
  * Next to it, `no-connection.svelte.ts` (`Reconnect`) is the "No connection"
- * message with its retries for pages without the app's shell.
+ * message with its retries. It may have an answer after an outage that nothing
+ * here knew of, as the browser had reported it: it says so then
+ * (`reconnected`), and whoever waits for the return (`onReturn`) hears of it
+ * all the same, once.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/state/network.svelte.ts`)
  * without the JMAP client's error type: which further errors count as "no
@@ -100,6 +103,9 @@ export class Network {
    */
   unanswered: (error: unknown) => boolean = isUnanswered;
 
+  /** Counts the returns reported so far (`onReturn`). */
+  returns = 0;
+
   /** Listeners of `onReturn`. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- listeners, not displayed
   readonly #listeners = new Set<() => void>();
@@ -158,6 +164,17 @@ export class Network {
     if (was !== this.offline && !this.simulated && (!was || known))
       devLog.add(was ? 'info' : 'warning', was ? t.back_online() : t.connection_lost());
     this.#announce(was);
+  }
+
+  /**
+   * "No connection" (`Reconnect`) has an answer of the page's origin and has closed. Everyone who waits for the return
+   * hears of it, unless they have since the message opened (`since`: `returns` at that time): with a request that had
+   * shown the outage, the answer has told them already.
+   */
+  reconnected(since: number): void {
+    // An attempt need not have asked with `appFetch`.
+    this.record(originOf('/'), true);
+    if (this.returns === since && !this.offline) this.#return();
   }
 
   /** Start and end of the simulation forget the outcomes like a browser event: they are from before. */
@@ -242,7 +259,12 @@ export class Network {
 
   /** All sources count: if the simulation ends without a network, the connection is not back. */
   #announce(was: boolean): void {
-    if (was && !this.offline) for (const listener of this.#listeners) listener();
+    if (was && !this.offline) this.#return();
+  }
+
+  #return(): void {
+    this.returns++;
+    for (const listener of this.#listeners) listener();
   }
 }
 
@@ -293,6 +315,12 @@ function isTimeout(reason: unknown): boolean {
  * stream keeps running in the simulation, but the app fetches its changes
  * with requests that fail here again.
  *
+ * If the connection changes or comes back while a `GET` or `HEAD` is on its
+ * way and that fails only then, it goes out anew: the failure is from before.
+ * So who loads something again on `network.onReturn` need not remember what is
+ * on its way just then – unless it has a deadline, which ends it for good, or
+ * its body breaks off after `appFetch` has returned (`api()` sees to that).
+ *
  * A request to the page's own origin names the account the page shows
  * (`connectAccount`), and waits while it is still being asked whose the page
  * is, unless it names one itself: if someone else is signed in by now, the hub
@@ -307,26 +335,65 @@ export const appFetch: typeof fetch = async (input, init) => {
   return fetchFor(account instanceof Promise ? await account : account, sender, input, init);
 };
 
-/** `appFetch` in the name of `account`, or of none, whoever the page shows. `sender`: the page it is for. */
+/**
+ * `appFetch` in the name of `account`, or of none, whoever the page shows. `sender`: the page it is for; `tries`: those of
+ * the request so far, for whoever reads the answer as well.
+ */
 export function fetchFor(
   account: string | undefined,
   sender: PageAccount | null,
   input: RequestInfo | URL,
   init?: RequestInit,
+  tries = noTries(),
 ): Promise<Response> {
-  if (account === undefined) return answerFor(input, init);
-  return answerFor(input, inNameOf(account, input, init)).then((response) => noticeRefusal(account, response, sender));
+  if (account === undefined) return answerFor(input, init, tries);
+  return answerFor(input, inNameOf(account, input, init), tries).then((response) =>
+    noticeRefusal(account, response, sender),
+  );
 }
 
-async function answerFor(input: RequestInfo | URL, init: RequestInit | undefined): Promise<Response> {
-  const { epoch } = network;
-  try {
-    return await network.send(input, init);
-  } catch (error) {
-    const there = await recordUnanswered(input, init, error, epoch);
-    if (!there || !reads(input, init)) throw error;
-    return network.send(input, init);
+async function answerFor(input: RequestInfo | URL, init: RequestInit | undefined, tries: Tries): Promise<Response> {
+  for (;;) {
+    tries.epoch = network.epoch;
+    tries.returns = network.returns;
+    try {
+      return await network.send(input, init);
+    } catch (error) {
+      const there = !tries.again && (await recordUnanswered(input, init, error, tries.epoch));
+      if (!goesOutAgain(input, init, error, tries, there)) throw error;
+    }
   }
+}
+
+/** The tries of one request: two, whether an answer does not come at all or breaks off. */
+interface Tries {
+  /** `network.epoch` and `network.returns` when it last went out. */
+  epoch: number;
+  returns: number;
+  /** That was the second one: the hub was there after the first. */
+  again: boolean;
+}
+
+export const noTries = (): Tries => ({ epoch: 0, returns: 0, again: false });
+
+/**
+ * Whether a request without an answer goes out again, which `tries` then knows: with two new ones if the connection has
+ * changed or come back since. The failure is from before, and whoever waits for the return has heard of it. (While the
+ * connection is lost again, the next return is still to come.) Else once, if the hub is `there`. Never one that may have
+ * arrived, nor one that nobody waits for any more.
+ */
+export function goesOutAgain(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  error: unknown,
+  tries: Tries,
+  there: boolean,
+): boolean {
+  if (!reads(input, init) || signalOf(input, init)?.aborted || !network.unanswered(error)) return false;
+  const anew = !network.offline && (network.epoch !== tries.epoch || network.returns !== tries.returns);
+  if (!anew && (tries.again || !there)) return false;
+  tries.again = !anew;
+  return true;
 }
 
 /**

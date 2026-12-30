@@ -21,10 +21,10 @@
   import { m } from '#lib/paraglide/messages.js';
   import { sectionEntry } from '#lib/settings-nav.ts';
 
-  /** An attempt of "No connection": any answer of the apps counts, an error too. */
+  /** An attempt of "No connection": any answer counts, an error too. The apps themselves load after it, once. */
   async function probe(signal: AbortSignal): Promise<boolean> {
     try {
-      await api('GET', 'apps', undefined, { signal });
+      await api('GET', 'public/config', undefined, { signal });
       return true;
     } catch (error) {
       return !(error instanceof NetworkError);

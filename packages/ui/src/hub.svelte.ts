@@ -78,7 +78,8 @@ export interface ConnectHubOptions {
 
 /**
  * So long the hub may take to say who is signed in. Requests wait for that at the start, though a service worker may have
- * answers to them, and after a refusal nothing else is asked meanwhile.
+ * answers to them, and after a refusal nothing else is asked meanwhile. Nobody waits longer (`waitFor`): `api` alone
+ * would take `ASK_MS` more, as it finds out first whether the hub is there at all.
  */
 const ANSWER_MS = 10_000;
 
@@ -90,16 +91,20 @@ function userOf(body: unknown): SignedInUser | null {
   return { id: user.id, name: text(user.name), email: text(user.email) };
 }
 
-/** Who is signed in now, `null` for nobody; without an answer that says so it fails. */
-async function signedIn(): Promise<SignedInUser | null> {
-  try {
-    const user = userOf(await api('GET', 'session', undefined, { signal: AbortSignal.timeout(ANSWER_MS) }));
-    if (user) return user;
-  } catch (error) {
-    if (isApiError(error, 401)) return null;
-    throw error;
-  }
-  throw new Error('No session in the answer');
+/** Who is signed in now, `null` for nobody; `undefined` without an answer in time that says so. */
+async function signedIn(): Promise<SignedInUser | null | undefined> {
+  const signal = AbortSignal.timeout(ANSWER_MS);
+  let now: SignedInUser | null | undefined;
+  const answered = api('GET', 'session', undefined, { signal }).then(
+    (body) => {
+      now = userOf(body) ?? undefined;
+    },
+    (error: unknown) => {
+      if (isApiError(error, 401)) now = null;
+    },
+  );
+  await waitFor(answered, signal);
+  return now;
 }
 
 /**
@@ -180,7 +185,7 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
     asking = true;
     try {
       // Without an answer the next refusal asks again.
-      const now = await signedIn().catch(() => undefined);
+      const now = await signedIn();
       // Signed in again meanwhile: the page goes on.
       if (!live || now === undefined || now?.id === named) return;
       if (options.accountChanged) await options.accountChanged(now);
@@ -208,7 +213,6 @@ export function connectHub(options: ConnectHubOptions = {}): () => void {
   };
   const ask = () => {
     const signal = AbortSignal.timeout(ANSWER_MS);
-    // `api` alone would take longer than that, as it finds out first whether the hub is there at all.
     return waitFor(load(api('GET', 'session', undefined, { signal })), signal);
   };
   /** The question whose the page is, while it is on its way. */

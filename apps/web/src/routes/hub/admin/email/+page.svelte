@@ -30,6 +30,7 @@
     type SettingsAction,
     type SettingsCardSlot,
   } from '@roedy/ui';
+  import { retryOnReturn } from '#lib/load.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { SystemMailPage, systemMailValues, type MailSection, type MailStatusKey } from '#lib/system-mail.svelte.ts';
 
@@ -82,8 +83,10 @@
     void p.load();
     const clock = setInterval(() => (now = Date.now()), 30_000);
     ui.pageAction = () => action;
+    const stopReturn = retryOnReturn(p);
     return () => {
       clearInterval(clock);
+      stopReturn();
       ui.pageAction = null;
       p.dispose();
     };

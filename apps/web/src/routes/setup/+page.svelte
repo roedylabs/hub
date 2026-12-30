@@ -95,33 +95,52 @@
     el.focus(mobile ? undefined : { preventScroll: true });
   }
 
-  /** An attempt of "No connection": the setup status; any answer counts, a server error too. */
-  /** Signal that aborts after `ms` (on the page's timers, unlike `AbortSignal.timeout`). */
-  function deadline(ms: number): AbortSignal {
+  /** Aborts after `ms` (on the page's timers, unlike `AbortSignal.timeout`): no answer in time. */
+  function deadline(ms: number): AbortController {
     const ctrl = new AbortController();
     setTimeout(() => ctrl.abort(new DOMException('No answer', 'TimeoutError')), ms);
-    return ctrl.signal;
+    return ctrl;
   }
 
+  /** The session load that runs (`loaded`). */
+  let loading: { done: Promise<boolean>; ctrl: AbortController } | null = null;
   /**
    * Session load of an attempt or of the sign-in, `true` if the server answered. One at a time: a later caller waits
    * for the running one instead of starting a second one that could finish first. Its own deadline: a request that
-   * hangs counts as no answer. A start from the local copy (`fromCopy`) is no answer of the server either.
+   * hangs counts as no answer. An attempt that ends early (`signal`), as another takes its place, takes it along: the
+   * other loads anew, and a sign-in that has waited goes on with that one's answer.
    */
-  let loading: Promise<boolean> | null = null;
-  const loaded = () =>
-    (loading ??= session
-      .load(deadline(NET_PROBE_MS))
-      .then(() => session.status !== 'error' || session.failure !== 'offline')
-      .finally(() => (loading = null)));
+  function loaded(signal?: AbortSignal): Promise<boolean> {
+    if (!loading) {
+      const ctrl = deadline(NET_PROBE_MS);
+      const load = {
+        ctrl,
+        done: session
+          .load(ctrl.signal)
+          .then(() => !ctrl.signal.aborted && (session.status !== 'error' || session.failure !== 'offline'))
+          .finally(() => end(load)),
+      };
+      loading = load;
+    }
+    const running = loading;
+    signal?.addEventListener('abort', () => {
+      end(running);
+      running.ctrl.abort(signal.reason);
+    });
+    return running.done;
+  }
+  function end(load: typeof loading) {
+    if (loading === load) loading = null;
+  }
 
+  /** An attempt of "No connection": the setup status; any answer counts, a server error too. */
   async function probe(signal: AbortSignal): Promise<boolean> {
     // The status could not be loaded before the first step: load the session again (a server error then shows the error page).
-    if (session.status === 'error') return loaded();
+    if (session.status === 'error') return loaded(signal);
     try {
       const config = await api<PublicConfig>('GET', 'public/config', undefined, { signal });
       // Set up elsewhere in the meantime: the layout redirects to the sign-in.
-      return config.setup_required ? true : await loaded();
+      return config.setup_required ? true : await loaded(signal);
     } catch (error) {
       return !(error instanceof NetworkError);
     }
@@ -156,7 +175,7 @@
     }
     try {
       // Settings are optional here: a deadline, so that a request without an answer does not hold "Setting up …".
-      await prefs.load(deadline(NET_PROBE_MS));
+      await prefs.load(deadline(NET_PROBE_MS).signal);
     } catch {
       // The look chosen in the wizard stays applied.
     }
@@ -220,7 +239,7 @@
   });
 </script>
 
-<svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
+<svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 
 {#if flow.step === 1}
   <StepToken {flow} {targets} hidden={net.open} />

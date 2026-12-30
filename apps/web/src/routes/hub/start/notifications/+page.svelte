@@ -135,18 +135,18 @@
       return !(error instanceof NetworkError);
     }
   }
-  const net = new Reconnect({ probe, answered: () => void inbox.refresh() });
-  /** The list got no answer the last time. */
-  let unheard = false;
+  /** When "No connection" came: a list from after that is new enough. */
+  let lost = 0;
+  const net = new Reconnect({ probe, answered: () => void inbox.recover(lost) });
+  $effect(() => {
+    if (net.open) lost = Date.now();
+  });
   // The list without an answer: there is no connection only if the hub gives none at all. Until that is known, what
-  // showed before stays, also the card while its "Try again" runs. Once the list is answered, the hub is there:
-  // `network` has to be told, the bell fetches the list without it.
+  // showed before stays, also the card while its "Try again" runs.
   $effect(() => {
     const unanswered = failure?.status === null;
     let over = false;
     void untrack(async () => {
-      if (unheard && !unanswered) network.record(location.origin, true);
-      unheard = unanswered;
       const there = !unanswered || (await network.failed('/api/v1/notifications'));
       if (over) return;
       alone = unanswered && there;

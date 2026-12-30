@@ -80,6 +80,7 @@ function later() {
   return { reply, release: (r: { status?: number; body?: unknown }) => release(r) };
 }
 
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const thrice = <T>(body: T) => [{ body }, { body }, { body }];
 
 function routes(extra: Routes = {}, mfa = MFA, sessions = SESSIONS): Routes {
@@ -138,6 +139,37 @@ describe('Loading', () => {
     p.retry();
     expect(p.status).toBe('loading');
     await vi.waitFor(() => expect(p.status).toBe('ready'));
+  });
+
+  it('loads what failed once the connection is back, the activity alone if it was only that', async () => {
+    const failed = { status: 500, body: {} };
+    const log = { body: { days: 90, more: false, entries: [entry(1, 'in')] } };
+    const { p, calls } = await loaded({
+      'GET auth/totp/devices': [failed, { body: MFA }],
+      'GET auth/log': [failed, log],
+    });
+    expect(p.status).toBe('failed');
+    p.reload();
+    await vi.waitFor(() => expect(p.status).toBe('ready'));
+    await vi.waitFor(() => expect(count(calls, 'auth/log')).toBe(1));
+    await tick();
+    expect([p.activity, count(calls, 'auth/totp/devices')]).toEqual([null, 2]);
+    p.reload();
+    await vi.waitFor(() => expect(p.activity).toHaveLength(1));
+    // Everything there: nothing is asked for again.
+    p.reload();
+    await tick();
+    expect([count(calls, 'auth/totp/devices'), count(calls, 'auth/log')]).toEqual([2, 2]);
+  });
+
+  it('keeps the activity it has when a later read of it fails', async () => {
+    const log = { body: { days: 90, more: false, entries: [entry(1, 'in')] } };
+    const { p, calls } = await loaded({ 'GET auth/log': [log, { status: 500, body: {} }] });
+    await vi.waitFor(() => expect(p.activity).toHaveLength(1));
+    await p.load();
+    await vi.waitFor(() => expect(count(calls, 'auth/log')).toBe(2));
+    await tick();
+    expect(p.activity).toHaveLength(1);
   });
 
   it('reports a failed reload with an error toast and keeps the list', async () => {

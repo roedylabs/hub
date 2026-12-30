@@ -16,6 +16,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    network,
     SettingsButton,
     SettingsCard,
     SettingsDialog,
@@ -88,6 +89,11 @@
   onMount(() => {
     void log.load();
     void devices.load();
+    // The connection is back: what could not be loaded.
+    return network.onReturn(() => {
+      if (log.status === 'failed') log.retry();
+      if (devices.failed) void devices.load();
+    });
   });
 
   const set = (patch: Partial<LogFilter>) => (filter = { ...filter, ...patch });
