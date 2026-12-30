@@ -51,7 +51,7 @@
 
 <div class="plain {tone} {cls}" {id} {role} aria-hidden={hidden ? 'true' : undefined} style:margin-top={top}>
   <span class="plain-icon" aria-hidden="true"><Icon name={plainIcon} stroke={2.6} /></span>
-  <span class="plain-text" class:strong aria-hidden={sr ? 'true' : undefined}>{text}</span>
+  <span class={['plain-text', { strong }]} aria-hidden={sr ? 'true' : undefined}>{text}</span>
   {#if sr}<span class="sr-only">{sr}</span>{/if}
 </div>
 
