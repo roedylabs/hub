@@ -53,25 +53,25 @@
     "access": "public",
     "exports": {
       ".": {
-        "types": "./dist/index.d.ts",
-        "svelte": "./dist/index.js",
-        "default": "./dist/index.js"
+        "types": "./dist/types/index.d.ts",
+        "svelte": "./dist/src/index.js",
+        "default": "./dist/src/index.js"
       },
       "./testing": {
-        "types": "./dist/testing/index.d.ts",
-        "default": "./dist/testing/index.js"
+        "types": "./dist/types/testing/index.d.ts",
+        "default": "./dist/src/testing/index.js"
       },
       "./email": {
-        "types": "./dist/email.d.ts",
-        "default": "./dist/email.js"
+        "types": "./dist/types/email.d.ts",
+        "default": "./dist/src/email.js"
       },
       "./swipe": {
-        "types": "./dist/swipe.d.ts",
-        "default": "./dist/swipe.js"
+        "types": "./dist/types/swipe.d.ts",
+        "default": "./dist/src/swipe.js"
       },
       "./zoom": {
-        "types": "./dist/zoom.d.ts",
-        "default": "./dist/zoom.js"
+        "types": "./dist/types/zoom.d.ts",
+        "default": "./dist/src/zoom.js"
       },
       "./base.css": "./base.css"
     }
@@ -79,7 +79,7 @@
   "scripts": {
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
-    "package": "svelte-package -i src -o dist --tsconfig tsconfig.package.json",
+    "package": "svelte-package -i src -o dist",
     "prepack": "pnpm run package && cp ../../LICENSE LICENSE",
     "postpack": "rm -f LICENSE"
   },

@@ -79,7 +79,8 @@ pack)
     file=$(tarball "$dir" "$name")
     [[ -f $file ]] || die "pnpm pack wrote no $file"
     [[ $(tarball_field "$file" version) == "$version" ]] || die "$file does not have version $version"
-    # What the package ships: no tests, no sources, and the licence.
+    # What the package ships: no tests, no sources (dist/src is what
+    # svelte-package built), and the licence.
     files=$(tar -tzf "$file")
     ! grep -Eq '\.test\.|^package/src/' <<<"$files" || die "$file contains tests or sources"
     grep -qx package/LICENSE <<<"$files" || die "$file has no LICENSE"
