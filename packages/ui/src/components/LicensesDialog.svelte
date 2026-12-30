@@ -7,11 +7,11 @@
   the content; `tall`, so that the sheet does not shrink with the matches).
   The head and the search stay above the list; in a window too low for that (a
   phone held sideways, its keyboard) everything scrolls, and the search field
-  stays in sight when the keyboard opens (`keepSearch`). A new search or
-  section starts at its first package. What failed without a connection loads
-  by itself once that is back. Escape closes (layout), × in the sheet lets it
-  glide down first (`sheetClose()`); the focus trap of the dialog or sheet
-  handles returning to the row on close.
+  is in sight when the keyboard opens (`keepSearch`) and while one types. A new
+  search or section starts at its first package. What failed without a
+  connection loads by itself once that is back. Escape closes (layout), × in
+  the sheet lets it glide down first (`sheetClose()`); the focus trap of the
+  dialog or sheet handles returning to the row on close.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/LicensesDialog.svelte`)
   with its own texts.
@@ -54,6 +54,9 @@
   /** The sheet around it closes gliding down; without one `lic.close` at once. */
   const glide = sheetClose();
 
+  /** Brings all of the search field into sight, with its ring; as one types, the browser brings only the caret. */
+  const showSearch = () => search?.scrollIntoView?.({ block: 'nearest' });
+
   /**
    * On what scrolls around the search field: when the keyboard takes room from it, the field it is for stays in sight.
    * Once that room is back, or a package gets another height, nothing moves: the list may be scrolled far from there.
@@ -65,7 +68,7 @@
     const observer = new ResizeObserver(() => {
       const less = room.clientHeight < height;
       height = room.clientHeight;
-      if (less && search?.matches(':focus')) search.scrollIntoView({ block: 'nearest' });
+      if (less && search?.matches(':focus')) showSearch();
     });
     observer.observe(room);
     return () => observer.disconnect();
@@ -137,6 +140,7 @@
       oninput={(e) => {
         lic.onQ(e.currentTarget.value);
         toStart();
+        showSearch();
       }}
       placeholder={lic.ph}
       aria-label={lic.ph}

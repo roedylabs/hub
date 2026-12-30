@@ -418,6 +418,15 @@ describe.each([false, true])('LicensesDialog in a window too low for its list (p
     view.unmount();
     expect(watching.has(room)).toBe(false);
   });
+
+  it('brings all of the search field back into sight when one scrolls away from it and types on', async () => {
+    const { ctx, view } = open({}, mobile);
+    const field = view.getByRole('textbox');
+    const scroll = (field.scrollIntoView = vi.fn());
+    await fireEvent.input(field, { target: { value: 'net' } });
+    expect(ctx.setQ).toHaveBeenCalledExactlyOnceWith('net');
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+  });
 });
 
 describe('LicensesDialog mobile', () => {

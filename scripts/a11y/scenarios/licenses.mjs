@@ -2,10 +2,10 @@
 // those of the web app, a package opened with two texts, a search and one without a match, a list without the server's
 // packages, while it loads, and failed: with an error of the hub's and without a connection; "Check now" that says what
 // it found over the dialog. On the desktop, the narrow desktop and the phone, the list also in German and at the least
-// width; the row itself under the page's failed first load. In windows too low for the head and the search over the list
-// (a phone on its side, with its keyboard) everything scrolls: the search field stays in sight when the keyboard opens, the
-// list where it is when that closes, and the last package can be reached. A toast lies over the dialog and clear of the
-// field, there too.
+// width; the row itself under the page's failed first load. In windows too low for the head and the search above the
+// list (a phone on its side, with its keyboard) everything scrolls: the search field is in sight when the keyboard
+// opens and while one types, the list stays where it is when the keyboard closes, and the last package can be reached.
+// A toast lies over the dialog and clear of the field, there too.
 export default ({ mock }) => {
   const MIT = (n) =>
     `MIT License\n\nCopyright (c) 2020-2026 The authors of package ${n}\n\n` +
@@ -57,7 +57,7 @@ export default ({ mock }) => {
   const never = () => new Promise(() => {});
 
   const row = (page) => page.getByRole('link', { name: /^(Licenses of all packages|Lizenzen aller Pakete)$/ });
-  /** The page with the dialog open; `answer` is what the list's address says: a list, a status, or `null` for silence. */
+  /** The page with the dialog open; `answer` is what the list's address says: a list, a status, `null` for silence. */
   const over = (id, answer, prepare, { views = ['desktop', 'narrow', 'mobile'], routes = {} } = {}) => ({
     id: `licenses ${id}`,
     path: '/hub/admin/updates',
@@ -84,8 +84,8 @@ export default ({ mock }) => {
   const card = (title) => (page) => page.getByRole('dialog').getByText(title).waitFor();
 
   /**
-   * Windows too low for the dialog: the phone's with its keyboard open, down to a small phone held sideways; the desktop's,
-   * which a larger phone has when it is held sideways, down to the least its keyboard leaves.
+   * Windows too low for the dialog: the phone's with its keyboard open, down to a small phone held sideways; the
+   * desktop's, which a larger phone has when it is held sideways, down to the least its keyboard leaves.
    */
   const low = ({ width }) =>
     width < 640
@@ -97,12 +97,11 @@ export default ({ mock }) => {
     await page.waitForFunction((height) => innerHeight === height, size.height);
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   };
-  /** The field lies in the window and in the dialog, and nothing covers its middle. */
+  /** All of the field lies in the window and in the dialog, and nothing covers it. */
   const inSight = (page) =>
     field(page).evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      return r.top >= 0 && r.bottom <= innerHeight && el === top;
+      const { left, width, top, bottom } = el.getBoundingClientRect();
+      return [top + 2, bottom - 2].every((y) => document.elementFromPoint(left + width / 2, y) === el);
     });
 
   return [
@@ -171,6 +170,8 @@ export default ({ mock }) => {
       async (page) => {
         await listed(page);
         const size = page.viewportSize();
+        // Far down in the list, which leaves the field above it as long as the window is high enough.
+        await rows(page).nth(80).scrollIntoViewIfNeeded();
         await field(page).focus();
         for (const at of low(size)) {
           await resize(page, at);
@@ -186,6 +187,9 @@ export default ({ mock }) => {
             .evaluate((el) => el.getBoundingClientRect().bottom < 0))
         )
           throw new Error('the list is back at its start in a higher window');
+        await page.keyboard.type('c');
+        if (!(await inSight(page))) throw new Error('the search field is out of sight while typing');
+        await field(page).fill('');
         // The last package is the one without a text.
         await rows(page).last().click({ timeout: 3000 });
         await noText(page);
