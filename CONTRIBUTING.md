@@ -30,7 +30,7 @@ Common tasks are in the [`justfile`](justfile) (`pnpm exec just …` if [just](h
 | Command | What it does |
 |---|---|
 | `just check` | All checks below |
-| `just dist [<targets>]` | Web app and static musl binaries to `dist/` (needs Zig, cargo-zigbuild, cargo-auditable and the rustup targets) |
+| `just dist [<targets>]` | Web app and static musl binaries to `dist/` (needs Zig, cargo-zigbuild, cargo-auditable, cargo-about and the rustup targets) |
 | `just image` / `just smoke` | Image for the local platform from `dist/` and its smoke test with the budgets |
 | `just dist-example`, `just image-example`, `just smoke-compose` | The example app's image and the smoke test of `deploy/compose.yml` (the smoke tests need curl, openssl and, for Compose, jq) |
 | `just e2e` / `just e2e-host` | The [end-to-end suite](#end-to-end-suite) against the Compose test setup or against debug binaries on the host |
@@ -225,6 +225,7 @@ A maintainer sets up, once (no workflow creates any of this):
 - **Accessibility:** every interactive element must be usable with the keyboard and a screen reader, in the light and the dark theme.
 - **Database:** until the first release the schema is one migration, `crates/server/src/db/migrations/0001_init.sql`; change it in place and delete your development database (`ROEDY_DATA_DIR`) afterwards. From the first release on, released migrations are never edited; every change is a new migration. Nothing before the first release needs a migration path or compatibility code.
 - **Dependencies:** keep the hub lightweight (image ≤ 25 MB, idle memory ≤ 40 MB). Justify new dependencies in the PR. Libraries that end up in the browser bundle belong in `dependencies`, build and test tools in `devDependencies`.
+- **Licences of others:** the hub ships the licence text of every package it contains (`/_hub/licenses.json`, written by [`licenses.ts`](apps/web/vite/licenses.ts)); a build with a package that has none fails. The crates join the list in `just web`, a part of `just dist`: cargo-about accepts the licences in [`about.toml`](about.toml), add one only if it is compatible with the AGPL. What no lockfile names goes into [`license-parts.ts`](apps/web/vite/license-parts.ts) by hand, such as the C library; look there again after a new version of Rust or Zig.
 - **Pinning:** GitHub Actions by full commit SHA, Docker images in Dockerfiles by tag and digest; Dependabot keeps them current. `scripts/action-pins.test.mjs` and `scripts/docker-pins.test.mjs` check it in `pnpm test`.
 - **Plans and work notes:** they stay outside the repository; do not add planning documents, and do not cite plan items or their numbers in code, docs, commits or pull requests: say what the code does, not when it was built.
 - **Origin of code:** code from [Roedy Mail](https://github.com/roedylabs/mail) (same project, same licence) may be taken over and adapted; say so in the module comment. Do not copy code from other projects.
