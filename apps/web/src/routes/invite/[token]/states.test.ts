@@ -598,7 +598,6 @@ const STATES: Record<string, () => State> = {
     routes: { [KEY]: [FAILED] },
     alert: ['keyFailed'],
     quiet: ['retry'],
-    focus: 'retry',
   }),
   'authenticator app: key locked': () => ({
     ...noKey,

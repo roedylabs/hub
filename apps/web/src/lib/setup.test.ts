@@ -589,6 +589,19 @@ describe('Step 4: authenticator app', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('puts the app’s name first while it is empty, also when the key fails', async () => {
+    const failed = { status: 500, body: {} };
+    mockApi({ 'POST setup/totp': [failed, failed] });
+    const { flow, h } = at(3);
+    flow.submitPw();
+    expect(h.entered).toHaveBeenLastCalledWith(4, 'app');
+    await vi.waitFor(() => expect(flow.keyStatus).toBe('failed'));
+    expect(h.refocus.mock.calls).toEqual([['app']]);
+    flow.edit('app', 'iPhone');
+    flow.retryKey();
+    await vi.waitFor(() => expect(h.refocus.mock.calls).toEqual([['app'], ['retry']]));
+  });
+
   it('shows the failed key too when only its request gets no answer and the hub is there', async () => {
     const offline = vi.fn();
     const { calls } = mockApi({

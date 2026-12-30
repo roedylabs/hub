@@ -688,6 +688,14 @@ describe('Step 4: authenticator app', () => {
     await vi.waitFor(() => expect(otp()).toHaveFocus());
   });
 
+  it('leaves the focus in the empty app name when the key fails at once', async () => {
+    const view = await atMfa({ 'POST setup/totp': [{ status: 500, body: {} }] }, '');
+    await view.findByRole('alert');
+    await vi.waitFor(() => expect(view.getByLabelText('Name')).toHaveFocus());
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(view.getByLabelText('Name')).toHaveFocus();
+  });
+
   it('asks for all six digits, shows a wrong code and a server error', async () => {
     const view = await atMfa({
       'POST setup/totp/verify': [
