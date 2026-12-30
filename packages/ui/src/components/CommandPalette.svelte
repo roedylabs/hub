@@ -39,7 +39,7 @@
 </script>
 
 <div class="scrim" role="presentation" onmousedown={onPalOverlay}>
-  <div class="dialog" role="dialog" aria-modal="true" use:focustrap {@attach dialogDrag()} aria-label={t.label()}>
+  <div class="dialog" role="dialog" aria-modal="true" {@attach focustrap} {@attach dialogDrag()} aria-label={t.label()}>
     <div class="head">
       <span class="spark"><Icon name="ti-sparkles" /></span>
       <input
@@ -56,7 +56,7 @@
       {#each palRows as r, i (i)}
         <div>
           {#if r.hasHdr}<div class="group">{r.g}</div>{/if}
-          <button class="row" class:sel={r.sel} onclick={r.run} onmousemove={r.hover}>
+          <button class={['row', { sel: r.sel }]} onclick={r.run} onmousemove={r.hover}>
             <span class="tile"><Icon name={r.icon} /></span>
             <span class="label">{r.label}</span>
             {#if r.hasKey}<span class="key">{r.k}</span>{/if}

@@ -70,9 +70,7 @@
 <!-- Next to the panel, hence `data-scrim`: the focus trap keeps it clickable. The focus stays in the panel. -->
 <div
   bind:this={scrim}
-  class="scrim"
-  class:top={level === 2}
-  class:own={level === 3}
+  class={['scrim', { top: level === 2, own: level === 3 }]}
   role="presentation"
   data-scrim
   onmousedown={(event) => {
@@ -82,15 +80,12 @@
 ></div>
 <!-- Behind a level 2 sheet neither operable nor visible to screen readers. -->
 <div
-  class="sheet"
-  class:top={level === 2}
-  class:own={level === 3}
-  class:behind
+  class={['sheet', { top: level === 2, own: level === 3, behind }]}
   inert={behind}
   role="dialog"
   aria-modal="true"
   data-sheet={level}
-  use:focustrap
+  {@attach focustrap}
   {@attach dragSheet(() => ({ animations: ui.motion, scrim: scrim ?? null, close: onclose }))}
   aria-label={label}
   tabindex="-1"

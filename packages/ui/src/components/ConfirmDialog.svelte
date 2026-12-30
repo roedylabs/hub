@@ -95,8 +95,7 @@
   the sheet glides. A press on either keeps the focus in the dialog.
 -->
 <div
-  class="layer"
-  class:mobile={isMobile}
+  class={['layer', { mobile: isMobile }]}
   role="presentation"
   onmousedown={(event) => {
     if (event.target === event.currentTarget) event.preventDefault();
@@ -127,7 +126,7 @@
       event.stopPropagation();
       dismiss();
     }}
-    use:focustrap
+    {@attach focustrap}
     {@attach isMobile
       ? dragSheet(() => (closes() ? { animations: ui.motion, scrim: scrim ?? null, close: canceller() } : null))
       : dialogDrag(() => cf.hasCancel)}
@@ -135,9 +134,9 @@
     aria-describedby="{uid}-d"
   >
     {#if isMobile}<span class="grip" aria-hidden="true"></span>{/if}
-    <div class="scroll" class:tight={low.tight} {@attach low.room}>
+    <div class={['scroll', { tight: low.tight }]} {@attach low.room}>
       <div class="all">
-        <span class="tile" class:danger={cf.danger}><Icon name={cf.icon} /></span>
+        <span class={['tile', { danger: cf.danger }]}><Icon name={cf.icon} /></span>
         <div id="{uid}-t" class="title">{cf.title}</div>
         <div id="{uid}-d" class="text">{cf.text}</div>
         <div class="foot" {@attach toastRow}>
@@ -160,9 +159,7 @@
             {#if cf.hasCancel}<button class="cancel" onclick={dismiss}>{t.cancel()}</button>{/if}
             <button
               data-cf-ok="1"
-              class="ok"
-              class:danger={cf.danger}
-              class:disabled={cf.okDis}
+              class={['ok', { danger: cf.danger, disabled: cf.okDis }]}
               aria-disabled={cf.okDis}
               onclick={confirmOk}
             >

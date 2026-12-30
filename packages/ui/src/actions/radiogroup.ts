@@ -1,10 +1,10 @@
 /**
- * Radio groups with the keyboard (pattern "Radio Group" of the WAI-ARIA
+ * `{@attach radiogroup()}`: radio groups with the keyboard (pattern "Radio Group" of the WAI-ARIA
  * Authoring Practices): one tab stop per group on the chosen option
  * (roving `tabindex`), ←/↑ and →/↓ switch (wrapping at the end), Home and
  * End jump to the first or last option. Disabled options (`disabled`,
- * `aria-disabled="true"`) are skipped; if all are disabled, the group has no tab stop. When the group ends
- * (`destroy`), every option gets back the `tabindex` it had before.
+ * `aria-disabled="true"`) are skipped; if all are disabled, the group has no tab stop. When the group ends,
+ * every option gets back the `tabindex` it had before.
  *
  * Selection happens via `click()` of the option, i.e. the same way as with
  * the mouse. An option that opens a dialog (`data-opens-dialog`)
@@ -20,6 +20,8 @@
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/actions/radiogroup.ts`).
  */
+import { untrack } from 'svelte';
+import type { Attachment } from 'svelte/attachments';
 
 export interface RadioGroupOptions {
   /** Arrow keys also select the option (default); `false`: focus only. */
@@ -32,13 +34,7 @@ function enabled(el: HTMLElement): boolean {
   return !el.matches(':disabled') && el.getAttribute('aria-disabled') !== 'true';
 }
 
-export function radiogroup(
-  node: HTMLElement,
-  options: RadioGroupOptions = {},
-): { update: (options?: RadioGroupOptions) => void; destroy: () => void } {
-  let select = options.select ?? true;
-  let cols = options.cols;
-
+function setUp(node: HTMLElement, options: () => RadioGroupOptions | undefined): () => void {
   // Only the own options, none of a nested group.
   const radios = () =>
     [...node.querySelectorAll<HTMLElement>('[role="radio"]')].filter(
@@ -66,6 +62,7 @@ export function radiogroup(
     const usable = radios().filter(enabled);
     const count = usable.length;
     if (!count) return;
+    const { select = true, cols } = options() ?? {};
     const i = usable.indexOf(from);
     let next: HTMLElement | undefined;
     const gridStep: Record<string, number> = cols
@@ -117,23 +114,25 @@ export function radiogroup(
   node.addEventListener('focusin', onfocusin);
   sync();
 
-  return {
-    update(next: RadioGroupOptions = {}) {
-      select = next.select ?? true;
-      cols = next.cols;
-    },
-    destroy() {
-      observer.disconnect();
-      node.removeEventListener('keydown', onkeydown);
-      node.removeEventListener('focusin', onfocusin);
-      // Without the group nothing moves the tab stop any more: an option left at -1 would be out of reach. By the
-      // attribute, not by `radios()`: the roles may be gone already (a card that stops being a group).
-      for (const el of node.querySelectorAll<HTMLElement>('[tabindex]')) {
-        if (!before.has(el)) continue;
-        const tab = before.get(el) ?? null;
-        if (tab === null) el.removeAttribute('tabindex');
-        else el.setAttribute('tabindex', tab);
-      }
-    },
+  return () => {
+    observer.disconnect();
+    node.removeEventListener('keydown', onkeydown);
+    node.removeEventListener('focusin', onfocusin);
+    // Without the group nothing moves the tab stop any more: an option left at -1 would be out of reach. By the
+    // attribute, not by `radios()`: the roles may be gone already (a card that stops being a group).
+    for (const el of node.querySelectorAll<HTMLElement>('[tabindex]')) {
+      if (!before.has(el)) continue;
+      const tab = before.get(el) ?? null;
+      if (tab === null) el.removeAttribute('tabindex');
+      else el.setAttribute('tabindex', tab);
+    }
   };
+}
+
+/** Options that can change come as a function: the group reads them with each key and is not set up anew. */
+export function radiogroup(
+  options: RadioGroupOptions | (() => RadioGroupOptions | undefined) = {},
+): Attachment<HTMLElement> {
+  const read = typeof options === 'function' ? options : () => options;
+  return (node) => untrack(() => setUp(node, read));
 }

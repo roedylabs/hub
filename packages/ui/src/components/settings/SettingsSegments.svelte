@@ -43,19 +43,15 @@
 </script>
 
 <div
-  class="seg"
-  class:wide
-  class:tight={wide && ui.isTight}
-  class:off={disabled}
+  class={['seg', { wide, tight: wide && ui.isTight, off: disabled }]}
   role="radiogroup"
   aria-labelledby={labelledby}
-  use:radiogroup
+  {@attach radiogroup()}
 >
   {#each options as o (o.value)}
     <button
       type="button"
-      class="opt"
-      class:on={o.value === value}
+      class={['opt', { on: o.value === value }]}
       role="radio"
       aria-checked={o.value === value}
       aria-disabled={disabled ? 'true' : undefined}

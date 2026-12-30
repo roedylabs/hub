@@ -25,7 +25,7 @@
   let { icon, tone = 'var(--mfg)', title, titleId, text, alert = false, actions, isMobile }: Props = $props();
 </script>
 
-<div class="empty" class:mob={isMobile} role={alert ? 'alert' : 'status'}>
+<div class={['empty', { mob: isMobile }]} role={alert ? 'alert' : 'status'}>
   <span class="tile" aria-hidden="true" style:color={tone}><Icon name={icon} /></span>
   <div class="title" id={titleId}>{title}</div>
   <div class="text">{text}</div>

@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
-  import { tooltip } from '../../actions/tooltip.ts';
+  import { tooltip } from '../../actions/tooltip.svelte.ts';
   import type { SettingsAction } from '../../settings-frame.ts';
 
   interface Props {
@@ -42,15 +42,14 @@
     <button
       type="button"
       id={action.id}
-      class="act"
-      class:busy={action.busy}
+      class={['act', { busy: action.busy }]}
       aria-label={actLabel}
       aria-busy={action.busy ? 'true' : undefined}
       aria-disabled={action.busy ? 'true' : undefined}
-      use:tooltip={actLabel}
+      {@attach tooltip(() => actLabel)}
       onclick={act}
     >
-      <span class="ico" class:spin={action.busy}><Icon name={action.busy ? 'ti-loader-2' : action.icon} /></span>
+      <span class={['ico', { spin: action.busy }]}><Icon name={action.busy ? 'ti-loader-2' : action.icon} /></span>
     </button>
   {/if}
 </header>

@@ -50,7 +50,7 @@
   }: Props = $props();
 </script>
 
-<div class="card" class:fail={!!onRetry} role={onRetry ? 'alert' : status ? 'status' : undefined}>
+<div class={['card', { fail: !!onRetry }]} role={onRetry ? 'alert' : status ? 'status' : undefined}>
   <span class="tile"><Icon name={icon} /></span>
   <div class="title">{title}</div>
   <div class="text">{text}</div>
@@ -58,14 +58,13 @@
     <div class="actions">
       <button
         type="button"
-        class="btn retry"
-        class:busy
+        class={['btn retry', { busy }]}
         aria-busy={busy}
         onclick={() => {
           if (!busy) onRetry?.();
         }}
       >
-        <span class="ico" class:spin={busy}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span>{busy
+        <span class={['ico', { spin: busy }]}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span>{busy
           ? t.retrying()
           : t.retry()}
       </button>

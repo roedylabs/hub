@@ -283,14 +283,14 @@
 <svelte:window onpointerdown={onPointer} onpointerover={onPointer} ononline={() => net.online()} />
 
 {#snippet brand(top: boolean)}
-  <div class="brand" class:top>
+  <div class={['brand', { top }]}>
     <span class="logo"><AppIcon {logo} fill /></span>
     <span class="name">{appName}</span>
   </div>
 {/snippet}
 
 {#snippet chip(top: boolean)}
-  <span class="kicker" class:top>{kicker}</span>
+  <span class={['kicker', { top }]}>{kicker}</span>
 {/snippet}
 
 <!-- The main action: in the card, or in the phone's bottom bar (`bar`) -->
@@ -299,8 +299,7 @@
     <!-- "Try now", its icon first; while an attempt runs the icon spins beside "Checking …" and the button rests -->
     <button
       type="button"
-      class="pill now"
-      class:bar
+      class={['pill now', { bar }]}
       data-focus="primary"
       aria-disabled={checking ? 'true' : 'false'}
       aria-busy={checking ? 'true' : 'false'}
@@ -316,8 +315,7 @@
   {:else if page.retry}
     <button
       type="button"
-      class="pill"
-      class:bar
+      class={['pill', { bar }]}
       data-focus="primary"
       aria-disabled={busy ? 'true' : 'false'}
       aria-busy={busy ? 'true' : 'false'}
@@ -330,7 +328,7 @@
       {/if}
     </button>
   {:else}
-    <button type="button" class="pill" class:bar data-focus="primary" onclick={home}>
+    <button type="button" class={['pill', { bar }]} data-focus="primary" onclick={home}>
       <span class="ell">{t.home()}</span><span class="bi"><Icon name="ti-home" /></span>
     </button>
   {/if}
@@ -342,7 +340,7 @@
   the server and the chip spins
 -->
 {#snippet scene()}
-  <div class="scene" class:checking aria-hidden="true">
+  <div class={['scene', { checking }]} aria-hidden="true">
     <span class="line"><span class="dash"></span><span class="dash far"></span></span>
     <span class="end here"><Icon name="ti-device-desktop" /></span>
     <span class="gap"><span class="gap-icon"><Icon name={checking ? 'ti-loader-2' : page.icon} /></span></span>
@@ -357,8 +355,8 @@
       {@render scene()}
     {:else}
       <div class="hero">
-        <span class="float" class:on={page.float}>
-          <span class="tile" class:acc={page.tone === 'acc'} aria-hidden="true"><Icon name={page.icon} /></span>
+        <span class={['float', { on: page.float }]}>
+          <span class={['tile', { acc: page.tone === 'acc' }]} aria-hidden="true"><Icon name={page.icon} /></span>
         </span>
       </div>
     {/if}
@@ -372,7 +370,7 @@
           <span class="si"><Icon name={checking ? 'ti-refresh' : 'ti-clock'} /></span><span>{status}</span>
         </span>
         <span class="track" aria-hidden="true">
-          <span class="track-fill" class:sweep={checking} style:width={barW} style:transition={barTr}></span>
+          <span class={['track-fill', { sweep: checking }]} style:width={barW} style:transition={barTr}></span>
         </span>
       </div>
       <p class="sr-only" role="status">{said}</p>
@@ -389,14 +387,12 @@
 {/snippet}
 
 {#if framed}
-  <div class="error framed" class:mobile data-input={input} bind:this={root}>
+  <div class={['error framed', { mobile }]} data-input={input} bind:this={root}>
     <div class="inner">{@render body()}</div>
   </div>
 {:else}
   <div
-    class="error page"
-    class:mobile
-    class:no-scrollbar={!mobile}
+    class={['error page', { mobile, 'no-scrollbar': !mobile }]}
     data-input={input}
     bind:this={root}
     {@attach !mobile && scrollbar}

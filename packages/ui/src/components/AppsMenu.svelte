@@ -153,8 +153,7 @@
       {#each props.apps as app (app.key)}
         <!-- eslint-disable svelte/no-navigation-without-resolve -- the app's own path, outside the hub's routes -->
         <a
-          class="item"
-          class:offline={app.offline}
+          class={['item', { offline: app.offline }]}
           role={phone ? undefined : 'menuitem'}
           tabindex={phone ? undefined : -1}
           href={app.url}

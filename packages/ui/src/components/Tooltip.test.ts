@@ -2,7 +2,8 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TIP_DELAY, tooltip } from '../actions/tooltip.ts';
+import { attach } from '../actions/attached.test.svelte.ts';
+import { TIP_DELAY, tooltip } from '../actions/tooltip.svelte.ts';
 import { connectHub } from '../hub.svelte.ts';
 import { PREFS_KEY } from '../prefs.ts';
 import { ui } from '../state/ui.svelte.ts';
@@ -38,9 +39,9 @@ describe('Tooltip', () => {
   it('is given the place of its element in the pixels of a zoomed page', async () => {
     vi.useFakeTimers();
     const button = document.body.appendChild(document.createElement('button'));
-    const action = tooltip(button, 'Edit');
+    const detach = attach(button, tooltip('Edit'));
     undo.push(zoomPage(1.1), () => {
-      action?.destroy?.();
+      detach();
       button.remove();
       ui.tip = null;
       vi.useRealTimers();

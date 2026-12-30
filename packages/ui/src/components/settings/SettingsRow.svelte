@@ -182,21 +182,26 @@
 {/snippet}
 
 <div
-  class="row {variant}"
-  class:first
-  class:last
-  class:mob={isMobile}
-  class:stack={stacked}
-  class:gives
-  class:wide={isMobile && stack === 'wide'}
-  class:end={!isMobile && stack === 'always'}
-  class:nav={!!nav || !!radio}
-  class:radio={!!radio}
-  class:card={!!radio?.card}
-  class:on={chosen}
-  class:locked={!!radio?.disabled}
-  class:dim={!!radio?.disabled && !radio.checked}
-  class:off
+  class={[
+    'row',
+    variant,
+    {
+      first,
+      last,
+      mob: isMobile,
+      stack: stacked,
+      gives,
+      wide: isMobile && stack === 'wide',
+      end: !isMobile && stack === 'always',
+      nav: !!nav || !!radio,
+      radio: !!radio,
+      card: !!radio?.card,
+      on: chosen,
+      locked: !!radio?.disabled,
+      dim: !!radio?.disabled && !radio.checked,
+      off,
+    },
+  ]}
   role={off ? 'group' : undefined}
   aria-labelledby={off ? lid : undefined}
   aria-disabled={off ? 'true' : undefined}
@@ -250,9 +255,7 @@
           <div class="lrow">
             <span
               id={lid}
-              class="lbl"
-              class:mono={labelStyle === 'mono'}
-              class:dots={labelStyle === 'dots'}
+              class={['lbl', { mono: labelStyle === 'mono', dots: labelStyle === 'dots' }]}
               style:font-size="{fs}px"
               style:font-weight={fw}
             >
@@ -269,7 +272,7 @@
       {#if val && !isMobile}<span class="val {valStyle}">{@render words(val, valStyle === 'mono')}</span>{/if}
       {#if controls}<div class="ctl">{@render controls()}</div>{/if}
       {#if nav}<span class="go" aria-hidden="true"><Icon name={nav.icon ?? 'ti-chevron-right'} /></span>{/if}
-      {#if radio}<span class="mark" class:on={radio.checked} aria-hidden="true"><Icon name="ti-check" /></span>{/if}
+      {#if radio}<span class={['mark', { on: radio.checked }]} aria-hidden="true"><Icon name="ti-check" /></span>{/if}
     </div>
   {/if}
   {#if editor && editorOpen}

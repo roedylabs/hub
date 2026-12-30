@@ -122,17 +122,12 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="pick" class:wide class:up onkeydown={keydown} {@attach closeOnOutside(() => (open = false))}>
+<div class={['pick', { wide, up }]} onkeydown={keydown} {@attach closeOnOutside(() => (open = false))}>
   <button
     bind:this={button}
     id="{id}-b"
     type="button"
-    class="btn"
-    class:open
-    class:mob={isMobile}
-    class:tight={isMobile && ui.isTight}
-    class:off={disabled}
-    class:muted
+    class={['btn', { open, mob: isMobile, tight: isMobile && ui.isTight, off: disabled, muted }]}
     aria-haspopup="listbox"
     aria-expanded={open}
     aria-labelledby="{labelledby} {id}-v"
@@ -148,8 +143,7 @@
       {#each options as o (o.value)}
         <button
           type="button"
-          class="opt"
-          class:on={o.value === value}
+          class={['opt', { on: o.value === value }]}
           role="option"
           aria-selected={o.value === value}
           onclick={() => {

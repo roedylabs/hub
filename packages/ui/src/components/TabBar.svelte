@@ -29,9 +29,14 @@
   let { label, tabs }: { label: string; tabs: Tab[] } = $props();
 </script>
 
-<nav aria-label={label} class:tight={ui.isTight}>
+<nav aria-label={label} class={{ tight: ui.isTight }}>
   {#each tabs as tab (tab.id)}
-    <button type="button" class:on={tab.current} aria-current={tab.current ? 'page' : undefined} onclick={tab.onClick}>
+    <button
+      type="button"
+      class={{ on: tab.current }}
+      aria-current={tab.current ? 'page' : undefined}
+      onclick={tab.onClick}
+    >
       <span class="tile">
         <Icon name={tab.icon} />
         {#if tab.badge}<span class="n" aria-hidden="true">{tab.badge.count}</span>{/if}

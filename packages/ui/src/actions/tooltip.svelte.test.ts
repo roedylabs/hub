@@ -1,7 +1,9 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/actions/tooltip.test.ts`).
 import { fireEvent } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '../state/ui.svelte.ts';
+import { attach } from './attached.test.svelte.ts';
 import {
   TIP_DELAY,
   TIP_FADE,
@@ -12,7 +14,8 @@ import {
   placeTip,
   tipValues,
   tooltip,
-} from './tooltip.ts';
+  type TooltipParam,
+} from './tooltip.svelte.ts';
 
 const VIEW = { w: 1000, h: 800 };
 const SIZE = { w: 100, h: 30 };
@@ -55,20 +58,26 @@ describe('tipValues', () => {
   });
 });
 
-describe('use:tooltip', () => {
+describe('tooltip', () => {
   let button: HTMLButtonElement;
-  let action: ReturnType<typeof tooltip>;
+  /** The tooltip of `button`, which a component may change. */
+  let text = $state.raw<TooltipParam>();
+  let detach: () => void;
 
   beforeEach(() => {
     vi.useFakeTimers();
     button = document.createElement('button');
     button.setAttribute('aria-label', 'Edit');
     document.body.append(button);
-    action = tooltip(button, 'Edit');
+    text = 'Edit';
+    detach = attach(
+      button,
+      tooltip(() => text),
+    );
   });
 
   afterEach(() => {
-    action?.destroy?.();
+    detach();
     button.remove();
     hideTooltip();
     vi.advanceTimersByTime(TIP_FADE + 500);
@@ -77,6 +86,10 @@ describe('use:tooltip', () => {
   });
 
   const hover = (el: HTMLElement) => fireEvent.pointerEnter(el, { pointerType: 'mouse' });
+  const change = (next: TooltipParam) => {
+    text = next;
+    flushSync();
+  };
 
   it('shows the text after 520 ms and hides it on leave', async () => {
     await hover(button);
@@ -107,7 +120,7 @@ describe('use:tooltip', () => {
     const other = document.createElement('button');
     other.setAttribute('aria-label', 'Notifications, 2 new');
     document.body.append(other);
-    const second = tooltip(other, { text: 'Notifications', side: 'bottom' });
+    const detachOther = attach(other, tooltip({ text: 'Notifications', side: 'bottom' }));
     await hover(other);
     vi.advanceTimersByTime(TIP_DELAY);
     expect(other).toHaveAttribute('aria-describedby', TIP_ID);
@@ -117,7 +130,7 @@ describe('use:tooltip', () => {
     // Shortly afterwards ("warm"): without delay.
     await hover(button);
     expect(ui.tip).toMatchObject({ text: 'Edit', warm: true });
-    second?.destroy?.();
+    detachOther();
     other.remove();
   });
 
@@ -162,7 +175,7 @@ describe('use:tooltip', () => {
     expect(ui.tip).toMatchObject({ phase: 'hide' });
     vi.advanceTimersByTime(TIP_FADE + 1000);
     await fireEvent.pointerLeave(button, { pointerType: 'mouse' });
-    action?.update?.(undefined);
+    change(undefined);
     await hover(button);
     vi.advanceTimersByTime(TIP_DELAY);
     expect(ui.tip).toBeNull();
@@ -174,10 +187,8 @@ describe('use:tooltip', () => {
     const plain = document.createElement('button');
     plain.textContent = 'MM';
     document.body.append(named, plain);
-    const handles = [
-      tooltip(named, { text: 'Max Mustermann', side: 'top' }),
-      tooltip(plain, { text: 'Max Mustermann', side: 'top' }),
-    ];
+    const full = tooltip({ text: 'Max Mustermann', side: 'top' });
+    const both = [attach(named, full), attach(plain, full)];
     await hover(named);
     vi.advanceTimersByTime(TIP_DELAY);
     expect(named).not.toHaveAttribute('aria-describedby');
@@ -186,7 +197,7 @@ describe('use:tooltip', () => {
     vi.advanceTimersByTime(TIP_DELAY);
     expect(plain).toHaveAttribute('aria-describedby', TIP_ID);
     hideTooltip();
-    for (const h of handles) h?.destroy?.();
+    for (const off of both) off();
     named.remove();
     plain.remove();
   });
@@ -214,7 +225,7 @@ describe('use:tooltip', () => {
   });
 
   it('lets the click through after a long press without text', async () => {
-    action?.update?.(undefined);
+    change(undefined);
     await fireEvent.pointerDown(button, { pointerType: 'touch', clientX: 5, clientY: 5 });
     vi.advanceTimersByTime(TIP_LONG_PRESS);
     expect(ui.tip).toBeNull();
@@ -223,5 +234,86 @@ describe('use:tooltip', () => {
     button.addEventListener('click', onClick);
     await fireEvent.click(button);
     expect(onClick).toHaveBeenCalled();
+  });
+
+  describe('a text that changes', () => {
+    /** The tooltip shows, as `Tooltip.svelte` has it once it has measured it. */
+    async function shown() {
+      await hover(button);
+      vi.advanceTimersByTime(TIP_DELAY);
+      ui.tip = { ...ui.tip!, phase: 'show' };
+      flushSync();
+    }
+
+    it('takes the visible tooltip away, but not with the same text in a new object', async () => {
+      await shown();
+      change({ text: 'Edit' });
+      expect(ui.tip).toMatchObject({ text: 'Edit', phase: 'show' });
+      change('Edited');
+      expect(ui.tip).toMatchObject({ text: 'Edit', phase: 'hide' });
+      await fireEvent.pointerLeave(button, { pointerType: 'mouse' });
+      await hover(button);
+      expect(ui.tip).toMatchObject({ text: 'Edited', warm: true });
+    });
+
+    it('takes one away that is about to show', async () => {
+      await hover(button);
+      change('Edited');
+      vi.advanceTimersByTime(TIP_DELAY);
+      expect(ui.tip).toBeNull();
+    });
+
+    it('leaves the element alone otherwise: after a click still nothing until leave', async () => {
+      const removed = vi.spyOn(button, 'removeEventListener');
+      await shown();
+      await fireEvent.pointerDown(button, { pointerType: 'mouse' });
+      change('Copied');
+      vi.advanceTimersByTime(TIP_FADE);
+      await hover(button);
+      vi.advanceTimersByTime(TIP_DELAY);
+      expect(ui.tip).toBeNull();
+      await fireEvent.pointerLeave(button, { pointerType: 'mouse' });
+      await hover(button);
+      vi.advanceTimersByTime(TIP_DELAY);
+      expect(ui.tip).toMatchObject({ text: 'Copied' });
+      expect(removed).not.toHaveBeenCalled();
+    });
+
+    it('is read again only when it has changed, not with every tooltip that comes and goes', async () => {
+      detach();
+      const read = vi.fn(() => text);
+      detach = attach(button, tooltip(read));
+      expect(read).toHaveBeenCalledTimes(1);
+      await shown();
+      change('Edited');
+      expect(read).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(TIP_FADE);
+      flushSync();
+      expect(ui.tip).toBeNull();
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('knows its text before any effect moves the focus to the element', () => {
+    detach();
+    detach = $effect.root(() => {
+      $effect(() => tooltip(() => text)(button));
+      // A dialog that focuses it as it opens.
+      $effect(() => button.focus());
+    });
+    flushSync();
+    expect(ui.tip).toMatchObject({ text: 'Edit' });
+  });
+
+  it('goes with its element', async () => {
+    await hover(button);
+    vi.advanceTimersByTime(TIP_DELAY);
+    ui.tip = { ...ui.tip!, phase: 'show' };
+    detach();
+    expect(ui.tip).toMatchObject({ phase: 'hide' });
+    vi.advanceTimersByTime(TIP_FADE);
+    await hover(button);
+    vi.advanceTimersByTime(TIP_DELAY);
+    expect(ui.tip).toBeNull();
   });
 });

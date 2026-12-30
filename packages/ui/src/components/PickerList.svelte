@@ -9,7 +9,7 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/PickerList.svelte`).
 -->
 <script lang="ts">
-  import { tooltip } from '../actions/tooltip.ts';
+  import { tooltip } from '../actions/tooltip.svelte.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
   import { sheetClose } from '../sheet-close.ts';
@@ -53,7 +53,12 @@
 
 <div class="head">
   <span class="title">{pick.title}</span>
-  <button class="close" onclick={() => (glide ?? closeSheet)()} use:tooltip={t.close()} aria-label={t.close()}>
+  <button
+    class="close"
+    onclick={() => (glide ?? closeSheet)()}
+    {@attach tooltip(() => t.close())}
+    aria-label={t.close()}
+  >
     <Icon name="ti-x" />
   </button>
 </div>
@@ -63,8 +68,7 @@
       role="option"
       aria-selected={o.on}
       tabindex={i === stop ? 0 : -1}
-      class="opt"
-      class:on={o.on}
+      class={['opt', { on: o.on }]}
       onclick={o.onClick}
       onkeydown={(event) => onkeydown(event, i)}
     >
