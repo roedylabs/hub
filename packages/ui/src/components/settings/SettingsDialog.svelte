@@ -331,10 +331,15 @@
     border-radius: 0;
   }
 
-  /* So low that the word's field would not show above them (a phone held sideways, with its keyboard): they scroll too. */
+  /*
+   * So low that the word's field would not show above them (a phone held sideways, with its keyboard): they scroll too,
+   * and without a ground of their own, which would lie square over the dialog's round corners.
+   */
   @media (max-height: 219px) {
     .tight .btns {
       position: static;
+      background: none;
+      box-shadow: none;
     }
   }
 
@@ -342,6 +347,8 @@
   @media (max-height: 299px) {
     .mob .tight .btns {
       position: static;
+      background: none;
+      box-shadow: none;
     }
   }
 
