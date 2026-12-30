@@ -19,7 +19,7 @@ export const FIXED_PARTS: FixedPart[] = [
   // from LLVM's (compiler-builtins), and tables from the Unicode Character Database.
   {
     name: 'Rust standard library',
-    license: '(MIT OR Apache-2.0) AND Apache-2.0 WITH LLVM-exception AND Unicode-3.0',
+    license: '(MIT OR Apache-2.0) AND MIT AND Apache-2.0 WITH LLVM-exception AND Unicode-3.0',
     url: 'https://github.com/rust-lang/rust',
     texts: ['rust-compiler-builtins.txt', 'rust-unicode.txt'],
   },
