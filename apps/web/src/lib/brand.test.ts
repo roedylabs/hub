@@ -1,5 +1,5 @@
-import { ACCSOFT_SHARE, DEFAULT_ACCENT, MODES, PALETTE } from '@roedy/tokens';
-import { accentProblems, contrast, hex, mixOklab, NOTICE_SHARES, NOTICE_SOFT_SHARES } from '@roedy/ui/testing';
+import { DEFAULT_ACCENT, PALETTE } from '@roedy/tokens';
+import { accentProblems, contrast, hex, NOTICE_SHARES, NOTICE_SOFT_SHARES } from '@roedy/ui/testing';
 import { describe, expect, it } from 'vitest';
 import { COLORS, LOGOS, type LogoKey } from '#lib/brand.ts';
 import { TONES } from '../frame/notice-styles.ts';
@@ -58,16 +58,6 @@ describe('the hub\u2019s colours', () => {
   it('are in no other tone of the notice bar: the check would have to look at it too', () => {
     const drawn = Object.entries(TONES).filter(([, values]) => values.some((value) => value.includes('--_acc')));
     expect(drawn.map(([tone]) => tone)).toEqual(['accent', 'soft']);
-  });
-
-  it('leave --mfg readable on --accsoft, but for Start\u2019s in the dark: there stands --deep or --fg', () => {
-    for (const key of KEYS)
-      for (const mode of ['light', 'dark'] as const) {
-        const soft = mixOklab(hex(COLORS[key].base), hex(MODES[mode]['--surface']), ACCSOFT_SHARE[mode] / 100);
-        const ratio = contrast(hex(MODES[mode]['--mfg']), soft);
-        if (key === 'start' && mode === 'dark') expect(ratio).toBeLessThan(4.5);
-        else expect(ratio, `${key} ${mode}`).toBeGreaterThanOrEqual(4.5);
-      }
   });
 
   it('are for Roedy Hub the colour of a page that sets none: the frame looks the same in both', () => {

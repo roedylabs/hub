@@ -351,7 +351,7 @@
     border-radius: 9999px;
     display: grid;
     place-items: center;
-    box-shadow: inset 0 0 0 2px var(--bdhi);
+    box-shadow: inset 0 0 0 2px var(--bdcheck);
     color: var(--accink);
     font-size: 13px;
     transition: background-color 220ms;

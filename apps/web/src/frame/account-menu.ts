@@ -30,6 +30,7 @@
  * when the menu opens or closes, `change` (bubbles, `detail.prefs`: the shared settings) once the hub has stored a
  * choice, `signout` (bubbles, cancelable) before the menu signs out. Parts: `button`, `menu`, `toast` (the message).
  */
+import { avatarColors } from '@roedy/tokens';
 import { emailParts } from '@roedy/ui/email';
 import { AccountState, type Account, type Choice } from './account.ts';
 import { ACCOUNT_CSS } from './account-styles.ts';
@@ -37,6 +38,7 @@ import { adoptStyles, plainClick, signInPath } from './base.ts';
 import { icon, type IconName } from './icons.ts';
 import { Layer } from './layer.ts';
 import { ACCOUNT_MESSAGES, localeOf, type Locale } from './messages.ts';
+import { owned } from './styles.ts';
 
 export const TAG = 'roedy-account-menu';
 
@@ -296,8 +298,9 @@ export class RoedyAccountMenu extends HTMLElement {
   /** The menu of an account. */
   #fill(account: Account) {
     const t = ACCOUNT_MESSAGES[this.#locale()];
-    this.#root.style.setProperty('--_av', `var(--_${account.color})`);
-    this.#root.style.setProperty('--_av-ink', `var(--_${account.color}-ink)`);
+    const { bg, fg, soft, softFg } = avatarColors(account.color, this.#root.classList.contains('dark'));
+    const colors = { '--_av': bg, '--_av-ink': fg, '--_av-soft': soft, '--_av-softfg': softFg };
+    for (const [name, value] of Object.entries(colors)) this.#root.style.setProperty(name, owned(value));
     for (const face of [this.#face, this.#picture]) this.#paint(face, account);
     this.#name.replaceChildren(...whole(account.name));
     this.#email.replaceChildren(...whole(account.email));

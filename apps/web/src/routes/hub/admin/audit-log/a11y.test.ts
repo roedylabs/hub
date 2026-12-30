@@ -156,7 +156,7 @@ describe('Administration › Audit log has no axe violations', () => {
 });
 
 // Time and place, the area, the count under a day and the credit: `--mfg` on the card of the desktop and on the phone's
-// box, the credit there on the page itself. axe leaves the rows in the desktop's cards undecided.
+// box, the credit there on the page itself.
 describe('The audit log’s pale text', () => {
   it.each(['light', 'dark'] as const)('stays legible (%s)', (mode) => {
     const text = hex(MODES[mode]['--mfg']);

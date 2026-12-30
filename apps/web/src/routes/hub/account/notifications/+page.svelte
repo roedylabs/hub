@@ -1009,7 +1009,7 @@
     place-items: center;
     background: transparent;
     color: var(--accink);
-    box-shadow: inset 0 0 0 2px var(--bdhi);
+    box-shadow: inset 0 0 0 2px var(--bdcheck);
     font-size: 16px;
     transition:
       background-color 200ms,
@@ -1037,7 +1037,7 @@
   }
 
   .chk.dis.on .box {
-    opacity: 0.62;
+    opacity: 0.66;
   }
 
   /* The phone's bell only for its sheet: the button hidden from everyone. It keeps its place, where the panel lies once

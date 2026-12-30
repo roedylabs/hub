@@ -5,6 +5,13 @@
 // 360 × 780, the narrowest one 320 × 640), each in the light and the dark theme.
 // The API is answered with made-up data (`mock` below); nothing reaches a server.
 //
+// axe judges only what is on the screen, and not every contrast there. So every
+// state is rolled through afterwards, with the same checks at each stop, and what
+// axe leaves open or out is measured in pictures or decided (`whole-page.mjs`):
+// without findings, the texts of a page have 4.5:1, large ones 3:1. Its head names
+// the few that are left out. Not checked is what the pointer changes.
+// `scenarios/planted.mjs` tries the audit on planted faults.
+//
 // Usage (starts the Vite dev server for the run):
 //   scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> [--only <part-of-id>[,…]] [--no-shots]
 // Prerequisite: scripts/dev/browser.sh install (Playwright and axe-core).
@@ -15,10 +22,13 @@
 //
 // Taken over from Roedy Mail (scripts/a11y/audit.mjs) and trimmed to the axe
 // run over the hub's pages before and around the sign-in.
-import axe from 'axe-core';
+
+// Minified, as its source goes into the page of every state: the full one is more than twice as long.
+import axe from 'axe-core/axe.min.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { judge, rollThrough } from './whole-page.mjs';
 
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5173';
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
@@ -435,11 +445,10 @@ const SCENARIOS = [
       await toPassword(page);
       await fill(page, '#si-pw', PASSWORD);
       // The held request after the sign-in: registered before "Sign in", so the capture shows "Signing in …" there.
-      const held = page.waitForRequest(
-        (req) => req.method() === 'GET' && new URL(req.url()).pathname.endsWith('/api/v1/session'),
-      );
-      await submit(page);
-      await held;
+      await Promise.all([
+        page.waitForRequest((req) => req.method() === 'GET' && new URL(req.url()).pathname.endsWith('/api/v1/session')),
+        submit(page),
+      ]);
       await page.locator('button.primary[aria-busy="true"]').filter({ visible: true }).waitFor();
     },
   },
@@ -544,8 +553,8 @@ function errorPages() {
     ...extra,
   });
   /**
-   * "Try again" spins until the page has loaded again: the reload gets 204, so the browser stays on the page. The
-   * router has dropped the address's trailing slash by then (`/mail/` → `/mail`).
+   * "Try again" spins until the page has loaded again: the reload, half a second later, gets 204, so the browser stays
+   * on the page. The router has dropped the address's trailing slash by then (`/mail/` → `/mail`).
    */
   const retrying = (label, at) => async (page) => {
     const bare = (path) => path.replace(/(.)\/$/, '$1');
@@ -553,8 +562,12 @@ function errorPages() {
       (url) => bare(url.pathname) === bare(at),
       (req) => req.fulfill({ status: 204 }),
     );
-    await button(page, label);
-    await page.locator('button.pill[aria-busy="true"]').filter({ visible: true }).waitFor();
+    await Promise.all([
+      // Asked for its title during the reload, Playwright names none.
+      page.waitForResponse((res) => res.status() === 204),
+      button(page, label),
+      page.locator('button.pill[aria-busy="true"]').filter({ visible: true }).waitFor(),
+    ]);
   };
   const states = [
     { id: 'not found', path: '/does-not-exist/', opts: mock() },
@@ -729,15 +742,7 @@ async function route(page, opts) {
 
 async function runAxe(page) {
   if (!(await page.evaluate(() => !!window.axe))) await page.addScriptTag({ content: axe.source });
-  return page.evaluate(async (tags) => {
-    const r = await window.axe.run(document, { runOnly: { type: 'tag', values: tags } });
-    return r.violations.map((v) => ({
-      id: v.id,
-      impact: v.impact,
-      help: v.help,
-      nodes: v.nodes.map((n) => ({ target: n.target.join(' '), summary: n.failureSummary })),
-    }));
-  }, AXE_TAGS);
+  return judge(page, AXE_TAGS);
 }
 
 /**
@@ -814,6 +819,23 @@ async function focusOn(page) {
   return { text, faint };
 }
 
+/**
+ * Takes a fault planted to try the audit itself (`finds` of a scenario: rule, id and contrast) out of the findings; the
+ * contrast has to be measured to within 0.1. False if it is not among them.
+ */
+function takeOut(violations, [rule, id, ratio]) {
+  for (const v of violations.filter((v) => v.id === rule)) {
+    const at = v.nodes.findIndex(({ target }) => new RegExp(`#${id}(?: \\(|$)`).test(target));
+    if (at < 0) continue;
+    const found = Number(/\(([\d.]+):1\)$/.exec(v.nodes[at].target)?.[1]);
+    if (ratio && !(Math.abs(found - ratio) <= 0.1)) continue;
+    v.nodes.splice(at, 1);
+    if (!v.nodes.length) violations.splice(violations.indexOf(v), 1);
+    return true;
+  }
+  return false;
+}
+
 /** The colours of the hub's areas (`COLORS` in `apps/web/src/lib/brand.ts`), as `--acc` computes in both themes. */
 const ACCENT_BASE = { apricot: '#f5a06e', honey: '#f2c46b', orchid: '#da98d9', lavender: '#b0a2f2' };
 
@@ -887,6 +909,10 @@ async function check(browser, scenario, view, theme) {
       if (text !== scenario.focus) problems.push(`the focus on "${text ?? 'nothing'}", not on "${scenario.focus}"`);
       else if (faint.length) problems.push(`"${text}" has the focus without a visible ring (${faint.join(', ')})`);
     }
+    // Last, as it moves the page: the same checks over whatever was not in view yet.
+    violations.push(...(await rollThrough(page, () => runAxe(page))));
+    for (const fault of scenario.finds ?? [])
+      if (!takeOut(violations, fault)) problems.push(`the planted fault is not found: ${fault.join(' ')}`);
     return { id: scenario.id, view, theme, title, violations, problems, errors };
   } catch (error) {
     return {
@@ -907,7 +933,8 @@ if (!chosen.length) {
   console.error(`--only ${only.join(',')} matches no scenario; known: ${SCENARIOS.map((s) => s.id).join(', ')}`);
   process.exit(2);
 }
-const browser = await chromium.launch();
+// A state's page is gone after two seconds: the code V8 would optimize for it in the background never pays off.
+const browser = await chromium.launch({ args: ['--js-flags=--no-maglev --no-opt'] });
 const runs = chosen.flatMap((s) => viewsOf(s).flatMap((view) => THEMES.map((theme) => [s, view, theme])));
 const results = [];
 const queue = [...runs];

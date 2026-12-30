@@ -3,7 +3,7 @@
  * and dark and under the pointer. An app keeps its colour in its own code (`Accent` of `@roedy/tokens`) and checks it
  * in its tests: `expect(accentProblems(COLOR)).toEqual([])`.
  */
-import { accentText, ACCSOFT_SHARE, MODES, RING, type Accent } from '@roedy/tokens';
+import { accentText, ACCSOFT_SHARE, MODES, RING, SOFTMFG_SHARE, type Accent } from '@roedy/tokens';
 import { MIN_CONTRAST, TOAST_HOVER } from '../color.ts';
 import { contrast, hex, mixOklab, over, type Rgb } from './contrast.ts';
 
@@ -17,8 +17,8 @@ const MIN_MARK = 3.1;
  */
 export const NOTICE_SHARES = { text: 78, link: 14, over: 22 } as const;
 
-/** The same in its tone `soft`, in percent of `--fg` over `--accsoft`. */
-export const NOTICE_SOFT_SHARES = { text: 76, link: 14, over: 22 } as const;
+/** The same in its tone `soft`, in percent of `--fg` over `--accsoft`: its text is `--softmfg`. */
+export const NOTICE_SOFT_SHARES = { text: SOFTMFG_SHARE, link: 14, over: 22 } as const;
 
 /** A colour on another, and the contrast it has and needs there. */
 export interface AccentPair {
@@ -85,8 +85,11 @@ export function accentPairs(accent: Accent): AccentPair[] {
     add(mode, '--deep', deep, '--accsoft', soft);
     for (const on of ['--surface', '--surface2', '--pop'] as const)
       add(mode, '--deep', deep, on, hovered(token(on), mode), true);
-    // Other text on the accent-tinted surface.
+    // Other text on the accent-tinted surface: what describes the chosen option or row there is paler, --softmfg.
     for (const text of ['--fg', '--danger'] as const) add(mode, text, token(text), '--accsoft', soft);
+    const pale = mixOklab(token('--fg'), soft, SOFTMFG_SHARE / 100);
+    add(mode, '--softmfg', pale, '--accsoft', soft);
+    add(mode, '--softmfg', pale, '--accsoft', hovered(soft, mode), true);
     notice(mode, NOTICE_SOFT_SHARES, token('--fg'), '--accsoft', soft);
     // "Undo" on the toast's pill, and a flag's star in a selected row.
     const ink = hex(MODES[mode]['--ink']);

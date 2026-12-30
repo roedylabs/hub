@@ -319,6 +319,8 @@ describe('<roedy-account-menu>', () => {
     const { style } = one(element, '.root');
     expect(style.getPropertyValue('--_av')).toBe('var(--_lavender)');
     expect(style.getPropertyValue('--_av-ink')).toBe('var(--_lavender-ink)');
+    expect(style.getPropertyValue('--_av-soft')).toBe('color-mix(in oklab, var(--_lavender) 26%, var(--_surface))');
+    expect(style.getPropertyValue('--_av-softfg')).toBe('color-mix(in oklab, var(--_lavender) 52%, #2b1405)');
 
     first!.dispatchEvent(new Event('error'));
     expect(photos()).toEqual([]);
@@ -328,6 +330,9 @@ describe('<roedy-account-menu>', () => {
     await element.refresh();
     expect(photos()).toHaveLength(2);
     expect(style.getPropertyValue('--_av')).toBe('var(--_apricot)');
+    element.setAttribute('theme', 'dark');
+    expect(style.getPropertyValue('--_av-soft')).toBe('color-mix(in oklab, var(--_apricot) 22%, var(--_surface))');
+    expect(style.getPropertyValue('--_av-softfg')).toBe('color-mix(in oklab, var(--_apricot) 80%, white)');
   });
 
   it('takes of the session only what it knows, and no address outside of the hub', () => {
@@ -1636,7 +1641,12 @@ describe('<roedy-account-menu>', () => {
     // What a rule uses is set: a private name that is not would leave the rule without a word.
     const names = (pattern: RegExp) => new Set([...ACCOUNT_CSS.matchAll(pattern)].map(([, name]) => name!));
     const set = names(/(--_[\w-]+):/g);
-    // The element sets the person's colour.
-    expect([...names(/var\((--_[\w-]+)/g)].filter((name) => !set.has(name)).sort()).toEqual(['--_av', '--_av-ink']);
+    // The element sets the person's colour, and what is mixed from it.
+    expect([...names(/var\((--_[\w-]+)/g)].filter((name) => !set.has(name)).sort()).toEqual([
+      '--_av',
+      '--_av-ink',
+      '--_av-soft',
+      '--_av-softfg',
+    ]);
   });
 });

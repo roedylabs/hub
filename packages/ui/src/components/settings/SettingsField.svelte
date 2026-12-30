@@ -248,7 +248,11 @@
     color: var(--mfg);
   }
 
+  /* A target at least 24 px high at every font size: 4 px larger than its text, around which the ring stays. */
   .link {
+    margin: -4px;
+    padding: 4px;
+    outline-offset: -2px;
     font-size: 13.5px;
     font-weight: 800;
     color: var(--deep);

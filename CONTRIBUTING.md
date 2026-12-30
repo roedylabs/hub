@@ -64,8 +64,8 @@ HSTS, the setup with the authenticator app (codes from the shown key), sign-in w
 example app from Administration › Apps, its tile on the home page opening it through the gateway with the identity,
 SSE and WebSocket in the browser, a user without access getting the 403 page, every page state on desktop and mobile
 in light and dark, and sign-out closing the app's streams with `Clear-Site-Data`. axe checks every page state with
-the rule set of the Chromium audit (`scripts/a11y/`). CI runs it in the job "End-to-end" against the images the job
-"Image" built.
+the rule set of the [accessibility audit](#accessibility-audit), but only what is in view without scrolling. CI runs it
+in the job "End-to-end" against the images the job "Image" built.
 
 [`scripts/e2e.sh`](scripts/e2e.sh) starts everything, passes it to the suite and stops it again; never run
 `playwright test` directly. Once, install the browser:
@@ -91,6 +91,31 @@ hub's and the example's log (`compose.log` or `host.log`); CI uploads it as the 
 with `pnpm --filter @roedy/hub-e2e exec playwright show-trace <trace.zip>`; add `--headed` or `--debug` to watch a
 run locally (these need the full browser once: `pnpm --filter @roedy/hub-e2e exec playwright install chromium`). The tests build on each other against one fresh hub: with `-g`, also select the ones a test needs (as in
 the example above for the sign-out).
+
+### Accessibility audit
+
+[`scripts/a11y/audit.mjs`](scripts/a11y/audit.mjs) opens every state of the web app's pages in Chromium, with made-up
+data in place of the server, in light and dark and at the window sizes that its scenario names, by default a desktop
+and a phone. axe-core checks it, and the audit the title, the headings and the ring of the focus. axe judges only what
+is on the screen, and not every contrast there: the audit rolls through whatever hides a part of itself and measures
+what axe leaves open or out in pictures of the page ([`whole-page.mjs`](scripts/a11y/whole-page.mjs)). Without
+findings, the texts of a page have a contrast of at least 4.5:1, large ones of 3:1. Faults planted in some pages show
+that the audit still finds them.
+
+It says nothing about
+
+- controls that are out of use, with their descriptions, as WCAG leaves them out;
+- what an open menu, a dialog or a toast covers: the state without it shows that;
+- text that nobody can bring into view, text in a transparent colour and text from a style sheet (`content`);
+- what the pointer changes. The tests of `packages/ui/src/testing` check the tones that the tokens have for it. Colours
+  of a component's own in `:hover` or `:active` need a check of their own.
+
+CI does not run it. Run it when a change shows on a page, at least with `--only`:
+
+```sh
+scripts/dev/browser.sh install   # once: Playwright, Chromium and axe-core, outside the repository
+scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> --no-shots --only users,profile
+```
 
 ## Releases
 

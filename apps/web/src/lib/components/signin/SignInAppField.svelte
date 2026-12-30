@@ -425,6 +425,10 @@
     font-weight: 800;
   }
 
+  .opt.on .osub {
+    color: var(--softmfg);
+  }
+
   .check {
     width: 17px;
     height: 17px;

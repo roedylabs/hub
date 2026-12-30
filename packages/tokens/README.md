@@ -104,14 +104,22 @@ every app and in light and dark; `tokens.css` sets each as `--<name>` with
 picked: the fill and its ink, and the soft pair of the header's round avatar.
 Until one is picked it is `AVATAR_DEFAULT` (apricot), in every app alike.
 
+Paler text is `--mfg`, with 4.5:1 on every surface. Under the pointer (`--hov`)
+that holds on `--surface`, `--surface2` and `--pop`; on `--cnv` and `--sunken`
+it needs some `--fg` there. On `--accsoft` it is `--softmfg` (below).
+
+`--bd` and `--bdhi` draw lines, cards, fields and switches, paler than 3:1. What
+is there to be chosen shows by its border alone: an empty box or circle takes
+`--bdcheck`, 3:1 on every surface.
+
 ## An app's colour
 
 Every app has one colour, the same for everyone, and sets it itself; this
 package holds none, not even the hub's. It is two values: the fill, `--acc`,
 and what stands on it, `--accink`. The style sheet derives the rest per mode:
-`--accsoft` (the tinted surface), `--deep` (accent text on a surface),
-`--toastacc` (on the `--ink` pill) and `--ring` (the focus ring). Until an app
-sets one, `--acc` is Apricot.
+`--accsoft` (the tinted surface), `--softmfg` (paler text on it), `--deep`
+(accent text on a surface), `--toastacc` (on the `--ink` pill) and `--ring` (the
+focus ring). Until an app sets one, `--acc` is Apricot.
 
 An app sets it on `:root`, where the style sheet derives the rest. The rule wins
 before and after `tokens.css`, but not from a cascade layer (`@layer`):
@@ -137,7 +145,8 @@ A very light colour may need other shares: `--deep-light` (52 %),
 `--accsoft-dark` (22 %), or `shares` in the script
 (`{ light: { '--deep': 48 } }`). `accentProblems()` of
 `@roedy/ui/testing` names the texts that miss 4.5:1 and where the focus ring
-misses 3:1. Text on `--accsoft` is `--deep` or `--fg`.
+misses 3:1. Text on `--accsoft` is `--deep` or `--fg`, and where it describes
+what is chosen there the paler `--softmfg`, never `--mfg`.
 
 ## The design canvas' snapshot
 

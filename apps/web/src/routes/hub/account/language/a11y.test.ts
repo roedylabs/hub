@@ -72,8 +72,7 @@ describe('Language & region page accessibility', () => {
 
 // The descriptions, the second line of a language, the names of the tiles, the foot note and the value of the locked
 // time zone (flat, so on the card itself): `--mfg` on the card of the desktop, the phone's box, the page itself and
-// the sunken tile of a language not chosen. axe leaves the rows in the desktop's cards undecided and skips what is
-// disabled.
+// the sunken tile of a language not chosen. The audit leaves out what is disabled.
 describe('The language page’s pale text', () => {
   it.each(['light', 'dark'] as const)('stays legible (%s)', (mode) => {
     const text = hex(MODES[mode]['--mfg']);

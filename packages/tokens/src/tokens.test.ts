@@ -145,6 +145,12 @@ describe('derived accent colours', () => {
     expect(accentVars({ ...LIGHT, shares })).toEqual(accentVars({ base: LIGHT.base, ink: LIGHT.ink }));
   });
 
+  it('mixes the paler text on --accsoft from --fg and that surface, whatever shares an app has', () => {
+    for (const mode of ['light', 'dark'] as const)
+      for (const shares of [undefined, LIGHT.shares])
+        expect(derivedAccentVars(mode, shares)['--softmfg']).toBe('color-mix(in oklab, var(--fg) 76%, var(--accsoft))');
+  });
+
   it('tints --accsoft with 26 % accent in light and 22 % in dark', () => {
     expect(derivedAccentVars('light')['--accsoft']).toBe('color-mix(in oklab, var(--acc) 26%, var(--surface))');
     expect(derivedAccentVars('dark')['--accsoft']).toBe('color-mix(in oklab, var(--acc) 22%, var(--surface))');
@@ -405,8 +411,8 @@ describe('success text', () => {
     expect(MODES.dark['--err']).toBe('#e08a9c');
   });
 
-  it('defines --okfg per mode: a dark green in light, sage in dark (4.5:1 on the surfaces)', () => {
-    expect(MODES.light['--okfg']).toBe('#3a7a41');
+  it('defines --okfg per mode: a dark green in light, sage in dark (4.5:1 on the surfaces, under the pointer, too)', () => {
+    expect(MODES.light['--okfg']).toBe('#36733d');
     expect(MODES.dark['--okfg']).toBe(PALETTE.sage[0]);
   });
 });

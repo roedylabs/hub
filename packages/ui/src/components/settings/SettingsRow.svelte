@@ -599,7 +599,7 @@
     place-items: center;
     background: var(--surface);
     color: var(--accink);
-    box-shadow: inset 0 0 0 1.5px var(--bdhi);
+    box-shadow: inset 0 0 0 1.5px var(--bdcheck);
     font-size: 15px;
     transition:
       background-color 200ms,
@@ -671,6 +671,10 @@
 
   .row.card .desc {
     font-size: 13px;
+  }
+
+  .row.card.on :is(.desc, .desc2) {
+    color: var(--softmfg);
   }
 
   .row.card .mark {
