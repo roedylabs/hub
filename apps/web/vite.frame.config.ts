@@ -1,4 +1,19 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * Library mode puts every file the frame imports into its code as a `data:` address, whatever `assetsInlineLimit` says,
+ * and the hub's CSP refuses those (crates/server/src/web/security_headers.rs): the build stops instead.
+ */
+const noDataAddresses: Plugin = {
+  name: 'no-data-addresses',
+  generateBundle(_options, bundle) {
+    for (const file of Object.values(bundle)) {
+      if (file.type === 'chunk' && /["'`(]data:[\w.+-]+\/[\w.+-]+[;,]/.test(file.code)) {
+        this.error(`${file.fileName} holds a file as a data: address: draw it or load it from the hub`);
+      }
+    }
+  },
+};
 
 /**
  * Build of the hub's frame (`src/frame/`, the web components every app
@@ -9,6 +24,7 @@ import { defineConfig } from 'vite';
  * ETag.
  */
 export default defineConfig({
+  plugins: [noDataAddresses],
   publicDir: false,
   build: {
     outDir: 'build/_hub',
