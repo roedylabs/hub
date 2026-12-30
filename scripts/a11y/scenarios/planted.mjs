@@ -5,8 +5,8 @@ import users from './users.mjs';
 // The audit on itself: faults planted in the hub's pages where only rolling and measuring find them (`whole-page.mjs`)
 // – far down a page, under the link that fills a row, in a row that scrolls sideways and in the sheet of the hub's frame.
 // Each place gets a text a little too pale (`light` and `dark`, 4.3:1) and the same with enough contrast (4.6:1), the
-// first one also what axe passes over, placeholders and dashes. A state passes if just the faults are found (`finds`:
-// rule, id and contrast).
+// first one also what axe passes over (placeholders and dashes) or leaves open, and texts that something hides for good.
+// A state passes if just the faults are found (`finds`: rule, id and contrast).
 export default (helpers) => {
   const pick = (list, id) => {
     const found = list.find((s) => s.id === id);
@@ -61,6 +61,7 @@ export default (helpers) => {
   });
 
   return [
+    // The hidden scroll area (`veiled`) stands before the hidden text: it has to be in view when the audit ends.
     planted('far down a page', 'mobile', pick(log(helpers), 'log'), 'main section', {
       more: `<style>#empty::placeholder { color: #7a7a7a } #fine-empty::placeholder { color: #757575 }</style>
         <input id="empty" aria-label="Name" placeholder="Planted text" style="padding: 8px; color: #000000; background: #ffffff">
@@ -68,12 +69,19 @@ export default (helpers) => {
         <p style="margin: 0; background: #ffffff"><span id="signs" style="color: #7a7a7a">––</span>
         <span id="fine-signs" style="color: #757575">––</span></p>
         <button id="named" aria-label="Store" style="padding: 8px">Save now</button>
+        <button id="described" aria-describedby="nowhere" aria-controls="menu" aria-haspopup="menu" aria-expanded="false" style="padding: 8px">Sort</button>
+        <button id="fine-closed" aria-controls="menu" aria-haspopup="menu" aria-expanded="false" style="padding: 8px">Filter</button>
+        <div style="position: relative; height: 40px"><div id="veiled" role="group" aria-label="Names" tabindex="0"
+        style="height: 40px; overflow: auto">Never seen<p style="height: 60px"></p></div>
+        <span style="position: absolute; inset: 0; background: #ffffff"></span></div>
         <p style="position: relative; margin: 0"><span id="covered">Never seen</span>
         <span style="position: absolute; inset: 0; background: #ffffff"></span></p>`,
       finds: [
         ['color-contrast', 'empty', 4.29],
         ['color-contrast', 'signs', 4.29],
         ['label-content-name-mismatch', 'named'],
+        ['aria-valid-attr-value', 'described'],
+        ['covered', 'veiled'],
         ['covered', 'covered'],
       ],
     }),

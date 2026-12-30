@@ -95,14 +95,20 @@ the example above for the sign-out).
 ### Accessibility audit
 
 [`scripts/a11y/audit.mjs`](scripts/a11y/audit.mjs) opens every state of the web app's pages in Chromium, with made-up
-data in place of the server, in light and dark and at every width it is drawn for. axe-core checks it, and the audit the
-title, the headings and the ring of the focus. axe judges only what is on the screen, and not every contrast there: the
-audit rolls through whatever hides a part of itself and measures what axe leaves open or out in pictures of the page
-([`whole-page.mjs`](scripts/a11y/whole-page.mjs)). Without findings, every text of a page has a contrast of at least
-4.5:1, a large one of 3:1. Faults planted in some pages show that the audit still finds them.
+data in place of the server, in light and dark and at the window sizes that its scenario names, by default a desktop
+and a phone. axe-core checks it, and the audit the title, the headings and the ring of the focus. axe judges only what
+is on the screen, and not every contrast there: the audit rolls through whatever hides a part of itself and measures
+what axe leaves open or out in pictures of the page ([`whole-page.mjs`](scripts/a11y/whole-page.mjs)). Without
+findings, the texts of a page have a contrast of at least 4.5:1, large ones of 3:1. Faults planted in some pages show
+that the audit still finds them.
 
-It does not see what the pointer changes. Texts there are checked from the tokens, in the tests of
-`packages/ui/src/testing`.
+It says nothing about
+
+- controls that are out of use, with their descriptions, as WCAG leaves them out;
+- what an open menu, a dialog or a toast covers: the state without it shows that;
+- text that nobody can bring into view, text in a transparent colour and text from a style sheet (`content`);
+- what the pointer changes. The tests of `packages/ui/src/testing` check the tones that the tokens have for it. Colours
+  of a component's own in `:hover` or `:active` need a check of their own.
 
 CI does not run it. Run it when a change shows on a page, at least with `--only`:
 

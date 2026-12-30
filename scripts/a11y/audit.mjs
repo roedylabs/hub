@@ -8,8 +8,9 @@
 // axe judges only what is on the screen, and not every contrast there. So every
 // state is rolled through afterwards, with the same checks at each stop, and what
 // axe leaves open or out is measured in pictures or decided (`whole-page.mjs`):
-// without findings, every text of a page has 4.5:1, a large one 3:1. Not checked is
-// what the pointer changes. `scenarios/planted.mjs` tries the audit on planted faults.
+// without findings, the texts of a page have 4.5:1, large ones 3:1. Its head names
+// the few that are left out. Not checked is what the pointer changes.
+// `scenarios/planted.mjs` tries the audit on planted faults.
 //
 // Usage (starts the Vite dev server for the run):
 //   scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> [--only <part-of-id>[,…]] [--no-shots]
@@ -444,11 +445,10 @@ const SCENARIOS = [
       await toPassword(page);
       await fill(page, '#si-pw', PASSWORD);
       // The held request after the sign-in: registered before "Sign in", so the capture shows "Signing in …" there.
-      const held = page.waitForRequest(
-        (req) => req.method() === 'GET' && new URL(req.url()).pathname.endsWith('/api/v1/session'),
-      );
-      await submit(page);
-      await held;
+      await Promise.all([
+        page.waitForRequest((req) => req.method() === 'GET' && new URL(req.url()).pathname.endsWith('/api/v1/session')),
+        submit(page),
+      ]);
       await page.locator('button.primary[aria-busy="true"]').filter({ visible: true }).waitFor();
     },
   },
@@ -562,11 +562,12 @@ function errorPages() {
       (url) => bare(url.pathname) === bare(at),
       (req) => req.fulfill({ status: 204 }),
     );
-    const reload = page.waitForResponse((res) => res.status() === 204);
-    await button(page, label);
-    await page.locator('button.pill[aria-busy="true"]').filter({ visible: true }).waitFor();
-    // Asked for its title during the reload, Playwright names none.
-    await reload;
+    await Promise.all([
+      // Asked for its title during the reload, Playwright names none.
+      page.waitForResponse((res) => res.status() === 204),
+      button(page, label),
+      page.locator('button.pill[aria-busy="true"]').filter({ visible: true }).waitFor(),
+    ]);
   };
   const states = [
     { id: 'not found', path: '/does-not-exist/', opts: mock() },

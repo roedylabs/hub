@@ -276,10 +276,10 @@ function eyes() {
     }
     return null;
   };
-  /** Whether something in front, the ground of an open dialog, covers all of `area`: what lies in it is out of use. */
+  /** Whether an open dialog or its ground covers all of `area`: what lies in it is out of use. */
   const curtain = (front, area) => {
     const frame = cut(frameOf(area), WINDOW());
-    return front.some((at) => {
+    return front.filter(opened).some((at) => {
       const box = at.getBoundingClientRect();
       const [left, top] = [Math.max(box.left, frame.left), Math.max(box.top, frame.top)];
       return (
@@ -365,8 +365,14 @@ function eyes() {
       };
       return box.width >= 24 && box.height >= 24 && (!el.matches(CONTROL) || [...every()].some(over));
     },
-    // The element `aria-controls` names is there only while it is open.
-    'aria-valid-attr-value': (el) => el.getAttribute('aria-expanded') === 'false',
+    // What `aria-controls` names is there only while it is open. Of several attributes in doubt axe tells one: the texts
+    // that name and describe the control have to be there, too.
+    'aria-valid-attr-value': (el, { all }) =>
+      el.getAttribute('aria-expanded') === 'false' &&
+      all.every(({ data }) => data?.needsReview?.startsWith('aria-controls=')) &&
+      ['aria-labelledby', 'aria-describedby']
+        .flatMap((name) => el.getAttribute(name)?.match(/\S+/g) ?? [])
+        .every((id) => el.getRootNode().getElementById(id)),
     // An open dialog, and the page behind it out of use: there is nothing to skip.
     bypass: () => [...every()].some((el) => el.matches('[aria-modal="true"]')),
   };
@@ -440,7 +446,7 @@ function eyes() {
     });
     for (const bar of bars) bar.style.visibility = '';
     const undecided = result.incomplete.filter(({ id }) => id !== CONTRAST.id);
-    const faults = ({ id, nodes }) => nodes.filter(({ element }) => !FINE[id]?.(element));
+    const faults = ({ id, nodes }) => nodes.filter((node) => !FINE[id]?.(node.element, node));
     const findings = [
       // What rolling brought under a bar is the audit's own doing.
       ...result.violations.map((v) => (stop && v.id === 'target-size' ? { ...v, nodes: faults(v) } : v)),
