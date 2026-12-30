@@ -337,6 +337,32 @@ describe('Reconnect', () => {
       expect(returned).toHaveBeenCalledOnce();
     });
 
+    it('takes no answer from before the browser lost the connection once more, and asks anew instead', async () => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const detach = network.attach(window);
+      onTestFinished(() => {
+        detach();
+        online.mockRestore();
+        network.online = true;
+      });
+      const [first, second] = [Promise.withResolvers<boolean>(), Promise.withResolvers<boolean>()];
+      const answers = [first, second];
+      const probed = vi.fn(() => answers.shift()!.promise);
+      const returned = returns();
+      const net = new Reconnect({ probe: probed });
+      net.show();
+      const attempt = net.attempt(true);
+      window.dispatchEvent(new Event('offline'));
+      first.resolve(true);
+      await vi.waitFor(() => expect(probed).toHaveBeenCalledTimes(2));
+      expect([net.open, net.busy, network.offline]).toEqual([true, true, true]);
+      expect(returned).not.toHaveBeenCalled();
+      second.resolve(true);
+      await attempt;
+      expect([net.open, network.offline]).toEqual([false, false]);
+      expect(returned).toHaveBeenCalledOnce();
+    });
+
     it('attempts anew without a wait when the hub has answered someone else while its own request hung', async () => {
       vi.useFakeTimers();
       network.record(location.origin, false);

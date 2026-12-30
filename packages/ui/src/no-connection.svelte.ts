@@ -100,7 +100,7 @@ export class Reconnect {
   async attempt(manual = false): Promise<void> {
     if (!this.open || this.busy) return;
     const generation = this.generation;
-    const { returns } = network;
+    const { epoch, returns } = network;
     /** Still the opening this attempt belongs to. */
     const current = () => this.open && this.generation === generation;
     this.busy = true;
@@ -129,6 +129,11 @@ export class Reconnect {
       if (this.request === ctrl) this.request = undefined;
     }
     if (!current()) return;
+    // The browser has lost the connection once more since: the answer is from before that, and the hub is asked anew.
+    if (answered && network.offline && network.epoch !== epoch) {
+      this.busy = false;
+      return this.attempt(manual);
+    }
     if (answered) {
       this.close();
       this.hooks.answered?.();
