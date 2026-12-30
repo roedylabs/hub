@@ -36,18 +36,13 @@ export interface FitTargets {
   card: () => HTMLElement | undefined;
   /** Number of levels of the tier at width `w`. */
   levels: (mobile: boolean) => number;
-  /** Two columns possible at all (not on the result screens). */
+  /** Two columns possible at all (not in the sign-in's narrow card). */
   columns: boolean;
   /**
    * Language the texts render in while measuring: `other()` is the language not chosen, `set` switches the texts
    * to it (`null`: back to the chosen one). Without it the fit measures the chosen language only.
    */
   lang?: { other: () => Lang; set: (lang: Lang | null) => void };
-  /**
-   * Runs before each measurement: brings values a step measures from the layout (such as the columns of a grid)
-   * up to date; `true` if one changed, then the step renders once more before the fit measures.
-   */
-  sync?: () => boolean;
   /**
    * An on-screen keyboard may be open (a text field has the focus). On mobile a change of the height alone then
    * keeps the level: the keyboard only covers part of the page for a while, the panel scrolls instead.
@@ -70,9 +65,6 @@ export class AuthFit {
   private ready = false;
   /** Size of the last refit decision: small changes are measured against it, not against the previous one. */
   private checked = { w: 0, h: 0 };
-  /** Held (a screen's inline editor is open): the level stays; a new size or content refits on release. */
-  private held = false;
-  private pending: { w: number; h: number } | null = null;
   /** A relayout waits for the on-screen keyboard to close. */
   private deferred = false;
   private readonly t: FitTargets;
@@ -83,10 +75,6 @@ export class AuthFit {
 
   /** Size of the page changed (observer); more than 4 px per axis counts. */
   resize(w: number, h: number): void {
-    if (this.held) {
-      this.pending = w === this.w && h === this.h && !this.pending ? null : { w, h };
-      return;
-    }
     const same =
       isMobileWidth(w) === this.mobile &&
       w >= WIDE === this.w >= WIDE &&
@@ -118,10 +106,6 @@ export class AuthFit {
     const root = this.t.root();
     w ??= root?.clientWidth || this.w;
     h ??= root?.clientHeight || this.h;
-    if (this.held) {
-      this.pending = { w, h };
-      return;
-    }
     if (this.keyboardOpen(w, h)) {
       // Fitted once the keyboard closes (the next size change).
       this.deferred = true;
@@ -141,19 +125,6 @@ export class AuthFit {
     if (this.fitting) return;
     this.fitting = true;
     void this.run();
-  }
-
-  /**
-   * Holds the current level (`true`) or releases it: while held, size and
-   * content changes only mark the step for a refit, which runs on release.
-   */
-  hold(on: boolean): void {
-    if (on === this.held) return;
-    this.held = on;
-    if (on) return;
-    const next = this.pending;
-    this.pending = null;
-    if (next) this.relayout(next.w, next.h);
   }
 
   /**
@@ -204,7 +175,6 @@ export class AuthFit {
   private async climb(gen: number): Promise<void> {
     for (;;) {
       await tick();
-      if (this.t.sync?.()) await tick();
       if (gen !== this.gen || !this.overflows()) return;
       if (this.level >= this.t.levels(this.mobile) - 1) return;
       this.level += 1;

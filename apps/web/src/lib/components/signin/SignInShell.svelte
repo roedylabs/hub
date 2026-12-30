@@ -53,8 +53,6 @@
     back?: (() => void) | undefined;
     /** Its label when it is not "Back" (the fresh sign-in's "Cancel"). */
     backLabel?: string | undefined;
-    /** Desktop without "Back" beside the primary button (mobile keeps it in the top bar). */
-    deskBack?: boolean | undefined;
     /**
      * The primary button: its icon (default an arrow), `onclick` on a screen without a form; greyed out (`off`) it is
      * not clickable; busy it shows `busyLabel` with a spinner. A result screen may have none, or a link (`href`, from
@@ -103,7 +101,6 @@
     hidden = false,
     back,
     backLabel,
-    deskBack = true,
     primary,
     form: hasForm = true,
     onsubmit,
@@ -253,7 +250,7 @@
         {@render fields?.(look.mobile)}
         {#if !look.mobile}
           <div class="actions">
-            {#if back && deskBack}
+            {#if back}
               <button type="button" class="back" aria-disabled={busy ? 'true' : undefined} onclick={goBack}>
                 <span class="bi"><Icon name="ti-arrow-left" /></span><span class="ell">{backText}</span>
               </button>

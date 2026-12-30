@@ -46,22 +46,7 @@ import {
   type WizardHooks,
 } from '#lib/wizard.svelte.ts';
 
-export {
-  CODE_LOCK_S,
-  errorText,
-  MASKED_PW,
-  nameMessages,
-  STEPS,
-  type Errors,
-  type Field,
-  type FieldError,
-  type Focus,
-  type KeyStatus,
-  type OtpError,
-  type ReviewRow,
-  type Step,
-  type TotpKey,
-} from '#lib/wizard.svelte.ts';
+export { errorText, nameMessages, type Focus } from '#lib/wizard.svelte.ts';
 
 /** Command in the terminal box of the token step. */
 export const LOG_CMD = 'docker logs roedy-hub 2>&1 | grep Setup-Token';
@@ -76,10 +61,6 @@ export const LOG_LINES = {
   token: 'Setup-Token: ',
   sample: 'XXXX-XXXX-XXXX',
 } as const;
-/** Failed attempts until the token lock. */
-export const TOKEN_TRIES = 5;
-/** First step the wizard shows: the setup token. */
-export const FIRST_STEP: Step = 1;
 
 // ---- Session of this browser tab ----
 

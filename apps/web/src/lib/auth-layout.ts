@@ -11,8 +11,8 @@
  * too; once in two columns they stay until 40 px above that threshold.
  *
  * Within a tier the height level sets sizes and what shows. Each screen has
- * its own tables (it adds its own values to the shared ones below); result
- * screens have one column only. Touch targets stay ≥ 44 px at every level.
+ * its own tables (it adds its own values to the shared ones below). Touch
+ * targets stay ≥ 44 px at every level.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/auth-layout.ts`).
  */
@@ -82,22 +82,6 @@ export interface MobLevel {
   short?: boolean;
   /** Space above the fields (default `gapM`). */
   fieldsTop?: string;
-}
-
-/** Desktop height level of a result screen (one column). */
-export interface DoneLevel {
-  h1: string;
-  pad: string;
-  gap: string;
-  gapM: string;
-  main: string;
-  /** Height of the primary button and the space above the actions. */
-  ctl: string;
-  btn: string;
-  stepM: string;
-  pfs: string;
-  pm: string;
-  root: string;
 }
 
 /** Shared desktop levels of the steps: 0–1 roomy, 2 smaller, 3 short intro, 4–5 compact, 6 without intro. */
@@ -229,70 +213,6 @@ export const MOB_LEVELS: readonly MobLevel[] = [
   { h1: '28px', gap: '20px', gapM: '16px', gapF: '16px', cpad: '24px 18px 22px', intro: 'block' },
   { h1: '26px', gap: '16px', gapM: '14px', gapF: '14px', cpad: '20px 16px 18px', intro: 'block', short: true },
   { h1: '24px', gap: '14px', gapM: '12px', gapF: '12px', cpad: '18px 14px 16px', intro: 'none' },
-];
-
-/** Desktop levels of the result screens (sign-in and invitation results). */
-export const DONE_LEVELS: readonly DoneLevel[] = [
-  {
-    h1: '44px',
-    ctl: '56px',
-    btn: '28px',
-    pad: '44px 44px 40px',
-    gap: '28px',
-    gapM: '22px',
-    main: '40px 0',
-    stepM: '-8px 0 20px',
-    pfs: '16.5px',
-    pm: '10px 0 0',
-    root: '16px',
-  },
-  {
-    h1: '40px',
-    ctl: '52px',
-    btn: '24px',
-    pad: '36px 38px 32px',
-    gap: '22px',
-    gapM: '18px',
-    main: '16px 0',
-    stepM: '-8px 0 18px',
-    pfs: '16px',
-    pm: '10px 0 0',
-    root: '16px',
-  },
-  {
-    h1: '36px',
-    ctl: '48px',
-    btn: '20px',
-    pad: '28px 30px 26px',
-    gap: '18px',
-    gapM: '14px',
-    main: '6px 0',
-    stepM: '-8px 0 14px',
-    pfs: '15.5px',
-    pm: '8px 0 0',
-    root: '12px',
-  },
-  {
-    h1: '30px',
-    ctl: '44px',
-    btn: '16px',
-    pad: '20px 24px 18px',
-    gap: '14px',
-    gapM: '12px',
-    main: '0',
-    stepM: '-10px 0 8px',
-    pfs: '15px',
-    pm: '6px 0 0',
-    root: '8px',
-  },
-];
-
-/** Mobile levels of the result screens. */
-export const DONE_MOB_LEVELS: readonly MobLevel[] = [
-  { h1: '32px', gap: '26px', gapM: '20px', cpad: '28px 22px 26px', intro: 'block' },
-  { h1: '30px', gap: '20px', gapM: '16px', cpad: '24px 18px 22px', intro: 'block' },
-  { h1: '28px', gap: '16px', gapM: '14px', cpad: '20px 16px 18px', intro: 'block' },
-  { h1: '26px', gap: '14px', gapM: '12px', cpad: '18px 14px 16px', intro: 'block' },
 ];
 
 export type Tier = 'mob' | 'mid' | 'wide';
@@ -491,43 +411,4 @@ export function codesCols(look: Look, cols3: boolean, row: number, pad: number, 
   if (!look.mobile) return 2;
   const inner = look.w - 2 * sidePad(look.mainPad) - 2 * sidePad(look.cardPad) - 2 * pad;
   return (inner - gap) / 2 >= row ? 2 : 1;
-}
-
-/** Values of a result screen: one column in a card of up to 560 px. */
-export function doneLook(
-  w: number,
-  level: number,
-  desk: readonly DoneLevel[] = DONE_LEVELS,
-  mob: readonly MobLevel[] = DONE_MOB_LEVELS,
-): Look {
-  if (isMobileWidth(w)) return stepLook(w, false, level, [], mob);
-  const L = desk[Math.min(level, desk.length - 1)]!;
-  return {
-    w,
-    tier: 'mid',
-    mobile: false,
-    two: false,
-    full: w >= WIDE,
-    rootPad: L.root,
-    mainPad: L.main,
-    cardMaxW: '560px',
-    cardPad: L.pad,
-    h1: L.h1,
-    gapL: L.gap,
-    gapM: L.gapM,
-    gapF: L.gapM,
-    ctl: L.ctl,
-    stepM: L.stepM,
-    intro: true,
-    introShort: false,
-    pm: L.pm,
-    pfs: L.pfs,
-    cols: 'minmax(0, 1fr)',
-    colGap: '0',
-    fieldsTop: '0',
-    btnTop: L.btn,
-    listTop: '0',
-    listGap: '0',
-    btnLeft: false,
-  };
 }

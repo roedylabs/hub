@@ -50,8 +50,6 @@ import { settingsFrame } from '#lib/settings-frame.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 export type ListStatus = 'loading' | 'ready' | 'failed';
-/** Sections of the page. */
-export type Section = 'password' | '2fa' | 'sessions';
 
 /** Authenticator app from `GET auth/totp/devices`. */
 export interface TotpDevice {

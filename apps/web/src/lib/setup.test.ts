@@ -2,8 +2,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import {
-  CODE_LOCK_S,
-  MASKED_PW,
   SetupFlow,
   choicesOf,
   clearSession,
@@ -13,10 +11,9 @@ import {
   readSession,
   storeChoice,
   writeSession,
-  type Field,
   type Focus,
-  type Step,
 } from '#lib/setup.svelte.ts';
+import { CODE_LOCK_S, MASKED_PW, type Field, type Step } from '#lib/wizard.svelte.ts';
 
 const TOKEN = 'ABCD-EFGH-JKLM';
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
