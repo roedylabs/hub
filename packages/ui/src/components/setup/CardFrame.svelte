@@ -247,7 +247,7 @@
 </script>
 
 {#snippet brand(top: boolean)}
-  <div class="brand" class:top>
+  <div class={['brand', { top }]}>
     <span class="logo"><AppIcon {logo} fill /></span>
     <span class="name">{appName}</span>
   </div>
@@ -255,16 +255,16 @@
 
 {#snippet stepBars(below: boolean)}
   {#if bars}
-    <div class="bars" class:below role="img" aria-label={bars.label}>
+    <div class={['bars', { below }]} role="img" aria-label={bars.label}>
       {#each barList as bar, i (i)}
-        <span class="bar" class:long={bar.long} class:on={bar.on}></span>
+        <span class={['bar', { long: bar.long, on: bar.on }]}></span>
       {/each}
     </div>
   {/if}
 {/snippet}
 
 {#snippet tools(top: boolean)}
-  <div class="tools" class:top>
+  <div class={['tools', { top }]}>
     {#if barsInRow}{@render stepBars(false)}{/if}
     <div class="switches">
       <!-- The visible code is part of the name (WCAG 2.5.3), the switch follows in the other language -->
@@ -288,10 +288,7 @@
 {#snippet cardBox()}
   <div
     bind:this={card}
-    class="card"
-    class:panel={!compact}
-    class:compact
-    class:mid={mobile && center}
+    class={['card', { panel: !compact, compact, mid: mobile && center }]}
     style:min-height={cardMin !== null ? `${cardMin}px` : undefined}
     style:max-width={look.cardMaxW}
     style:padding={look.cardPad}
@@ -319,11 +316,10 @@
   </div>
 {/snippet}
 
-<div class="stage" class:mobile style={errorTones(dark)}>
+<div class={['stage', { mobile }]} style={errorTones(dark)}>
   <div
     bind:this={root}
-    class="root"
-    class:mobile
+    class={['root', { mobile }]}
     data-fitting={fit.fitting ? '' : undefined}
     data-level={fit.level}
     data-input={input}
@@ -336,10 +332,10 @@
     onfocusin={onFocusIn}
     style:padding={look.rootPad}
   >
-    <div class="column" class:compact>
+    <div class={['column', { compact }]}>
       {#if mobile}
         <header class="head">
-          <div class="topbar" class:compact>
+          <div class={['topbar', { compact }]}>
             {#if topBack}
               <button
                 type="button"

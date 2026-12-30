@@ -173,9 +173,7 @@
   {#if back}{@render backBtn(back, 'lift press')}{/if}
   <button
     type="submit"
-    class="primary lift-sh press soft"
-    class:off
-    class:long={!!primary?.long}
+    class={['primary lift-sh press soft', { off, long: !!primary?.long }]}
     aria-disabled={off || busy ? 'true' : 'false'}
     aria-busy={busy ? 'true' : 'false'}
   >
@@ -192,9 +190,7 @@
     bind:this={form}
     onsubmit={submit}
     novalidate
-    class:two={look.two}
-    class:btn-left={look.btnLeft}
-    class:on-panel={look.two}
+    class={{ two: look.two, 'btn-left': look.btnLeft, 'on-panel': look.two }}
     style:grid-template-columns={look.cols}
     style:column-gap={look.colGap}
     style:--f-h1={look.h1}
@@ -216,7 +212,7 @@
         </div>
         {#if look.two}
           {#each heads as h, i (i)}
-            {@const parts = look.introShort ? h.short : h.long}
+            {const parts = $derived(look.introShort ? h.short : h.long)}
             <div class="head-ghost" aria-hidden="true">
               <div class="ghost-h1" data-text={h.title}></div>
               {#if intro && look.intro}
@@ -239,10 +235,10 @@
           style:transform={look.btnLeft ? undefined : `translateY(${parseFloat(look.btnTop) + parseFloat(look.ctl)}px)`}
         >
           {#each overview.items as label, i (i)}
-            {@const n = i + 1}
-            {@const cur = n === overview.current}
-            {@const past = n < overview.current}
-            <li class:cur class:past aria-current={cur ? 'step' : undefined}>
+            {const n = $derived(i + 1)}
+            {const cur = $derived(n === overview.current)}
+            {const past = $derived(n < overview.current)}
+            <li class={{ cur, past }} aria-current={cur ? 'step' : undefined}>
               {#if n < overview.items.length}<span class="rail" aria-hidden="true"></span>{/if}
               <span class="num">
                 {#if past}<Icon name="ti-check" />{:else}<span>{n}</span>{/if}
@@ -270,9 +266,7 @@
   {#if back}{@render backBtn(back, 'press')}{/if}
   <button
     type="button"
-    class="primary press soft"
-    class:off
-    class:long={!!primary?.long}
+    class={['primary press soft', { off, long: !!primary?.long }]}
     aria-disabled={off || busy ? 'true' : 'false'}
     aria-busy={busy ? 'true' : 'false'}
     onclick={() => form?.requestSubmit()}
