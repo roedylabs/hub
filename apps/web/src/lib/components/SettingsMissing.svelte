@@ -50,4 +50,4 @@
   </SettingsCard>
 {/snippet}
 
-<SettingsPage {title} {lead} {cards} {busy} {isMobile} />
+<SettingsPage {title} {lead} {cards} {isMobile} />

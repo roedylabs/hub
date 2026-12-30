@@ -1,11 +1,16 @@
 /**
  * Texts of the frame in English and German, from the web app's message files
- * (`switcher_*`, `notice_*` and `bell_*` keys, and those of the hub's pages that the account menu shares), so that
- * they are translated in one place. Named imports: the build keeps only these keys, not the whole files.
+ * (`switcher_*`, `notice_*`, `bell_*` and `account_menu_*` keys, and those of the hub's pages that the account menu
+ * shares), so that they are translated in one place. Named imports: the build keeps only these keys, not the whole
+ * files.
  */
 import {
   account_dark as enDark,
   account_light as enLight,
+  account_menu_design as enDesign,
+  account_menu_failed as enAccountFailed,
+  account_menu_manage as enManageAccount,
+  account_menu_sign_out as enSignOut,
   bell_all as enBellAll,
   bell_announce as enBellAnnounce,
   bell_announce_many as enBellAnnounceMany,
@@ -64,6 +69,10 @@ import {
 import {
   account_dark as deDark,
   account_light as deLight,
+  account_menu_design as deDesign,
+  account_menu_failed as deAccountFailed,
+  account_menu_manage as deManageAccount,
+  account_menu_sign_out as deSignOut,
   bell_all as deBellAll,
   bell_announce as deBellAnnounce,
   bell_announce_many as deBellAnnounceMany,
@@ -308,7 +317,10 @@ export const MESSAGES: Record<Locale, Messages> = {
   },
 };
 
-/** Texts of the account menu. */
+/**
+ * Texts of the account menu: the same words as in the hub's own, which has them in the package (`AccountMenu` of
+ * `@roedy/ui`, which the frame does not load), and what only the frame says.
+ */
 export interface AccountMessages {
   /** The avatar's name while there is no account to name it after. */
   account: string;
@@ -330,48 +342,44 @@ export interface AccountMessages {
   signOut: string;
 }
 
-/**
- * Written out here: the words that the hub's own menu has in the package (`AccountMenu` of `@roedy/ui`), which the
- * frame does not load, and what only the frame says.
- */
 export const ACCOUNT_MESSAGES: Record<Locale, AccountMessages> = {
   en: {
     account: enOwnAccount,
     admin: enAdministration,
     dark: enDark,
-    design: 'Appearance',
+    design: enDesign,
     english: enEnglish,
-    failed: 'Couldn’t load your account',
+    failed: enAccountFailed,
     german: enGerman,
     language: enLanguage,
     light: enLight,
     loading: enLoadingData,
-    manage: 'Manage account',
+    manage: enManageAccount,
     notSaved: enNotSaved,
     notSignedOut: enNotSignedOut,
     retry: enRetry,
     signedOut: enSignedOut,
     signIn: enSignIn,
-    signOut: 'Sign out',
+    signOut: enSignOut,
   },
   de: {
     account: deOwnAccount,
     admin: deAdministration,
     dark: deDark,
-    design: 'Design',
+    design: deDesign,
     english: deEnglish,
-    failed: 'Ihr Konto konnte nicht geladen werden',
+    failed: deAccountFailed,
     german: deGerman,
     language: deLanguage,
     light: deLight,
     loading: deLoadingData,
-    manage: 'Konto verwalten',
+    manage: deManageAccount,
     notSaved: deNotSaved,
     notSignedOut: deNotSignedOut,
     retry: deRetry,
     signedOut: deSignedOut,
     signIn: deSignIn,
-    signOut: 'Abmelden',
+    signOut: deSignOut,
   },
 };
 

@@ -891,10 +891,11 @@ describe('<roedy-notification-bell>', () => {
     answers[1]!(new Response(JSON.stringify({ unread: 0 }), { status: 200 }));
     await settle();
     expect(bell.unread).toBe(0);
-    // Also when the list is built again (reopened before it is stale).
+    // Also when the list is built again: opened anew it asks once more, as the refresh has failed, and in vain.
     toggle(bell).click();
     toggle(bell).click();
-    expect(fetch).toHaveBeenCalledTimes(4);
+    await settle();
+    expect(fetch).toHaveBeenCalledTimes(5);
     expect(rows(bell).map((r) => r.className + (r.querySelector('.dot') ? '+dot' : ''))).toEqual(['row', 'row']);
   });
 
@@ -958,6 +959,37 @@ describe('<roedy-notification-bell>', () => {
     first.focus();
     toggle(bell).focus();
     expect(bell.open).toBe(false);
+  });
+
+  it('keeps the focus in the panel when another device reads them all: the button that had it is disabled', async () => {
+    const read = LIST.notifications.map((n) => ({ ...n, read: true }));
+    mockHub([
+      { status: 200, body: LIST },
+      { status: 200, body: { ...LIST, notifications: read, unread: 0 } },
+      { status: 200, body: LIST },
+      { status: 200, body: { ...LIST, notifications: read.slice(1), unread: 0 } },
+    ]);
+    const bell = await mount();
+    const markAll = () => shadow(bell).querySelector<HTMLButtonElement>('.mark-all')!;
+    toggle(bell).click();
+    markAll().focus();
+    // The count alone comes first, then the list to it.
+    for (const listener of live.listeners) listener(0);
+    expect(markAll()).toBeDisabled();
+    expect(focused(bell)).toBe(panel(bell));
+    await settle();
+    expect(focused(bell)).toBe(panel(bell));
+    // The same with a list that is drawn anew.
+    await bell.refresh();
+    markAll().focus();
+    await bell.refresh();
+    expect(rows(bell)).toHaveLength(2);
+    expect(markAll()).toBeDisabled();
+    expect(focused(bell)).toBe(panel(bell));
+    // Another control keeps it.
+    shadow(bell).querySelector<HTMLElement>('[data-key="settings"]')!.focus();
+    for (const listener of live.listeners) listener(0);
+    expect(focused(bell)?.dataset.key).toBe('settings');
   });
 
   it('marks the rows as read where they are, without building the list anew', async () => {
@@ -1797,6 +1829,48 @@ describe('<roedy-notification-bell>', () => {
       expect(bell.open).toBe(false);
       expect(focused(bell)).toBe(toggle(bell));
       vi.advanceTimersByTime(20);
+    });
+
+    it('keeps the keyboard: Tab goes round through the head, the rows and the link below', async () => {
+      mockHub([{ status: 200, body: { ...LIST, notifications: LIST.notifications.slice(0, 2) } }]);
+      const bell = await mount();
+      toggle(bell).click();
+      expect(panel(bell)).toHaveAttribute('aria-modal', 'true');
+      const stops = ['mark-all', 'settings', 'open:N3', 'remove:N3', 'open:N2', 'remove:N2', 'all', 'mark-all'];
+      for (const stop of stops) {
+        key(bell, 'Tab');
+        expect(focused(bell)?.dataset.key).toBe(stop);
+      }
+      expect(bell.open).toBe(true);
+    });
+
+    it('closes with the sign-in and the settings, where the page opens them without being loaded', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('reduce'),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      mockHub([{ status: 200, body: LIST }, { status: 401 }]);
+      const bell = await mount();
+      const opener = document.createElement('button');
+      document.body.append(opener);
+      // jsdom cannot navigate.
+      bell.addEventListener('click', (event) => event.preventDefault());
+      const follow = (link: string, init: MouseEventInit = {}) =>
+        shadow(bell)
+          .querySelector(`[data-key="${link}"]`)!
+          .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, ...init }));
+      for (const link of ['settings', 'sign-in']) {
+        bell.show(opener);
+        await settle();
+        // A tab of its own is the browser's.
+        follow(link, { ctrlKey: true });
+        expect(bell.open, link).toBe(true);
+        follow(link);
+        expect(bell.open, link).toBe(false);
+        expect(document.activeElement).toBe(opener);
+        await bell.refresh();
+      }
     });
 
     it('closes at once with reduced motion', async () => {

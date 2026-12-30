@@ -83,4 +83,31 @@ describe('NoConnection', () => {
     view.unmount();
     expect(dialog).toHaveFocus();
   });
+
+  it('scrolls in a window too low for it, with "Try now" in what scrolls so that the arrow keys do too', async () => {
+    let measure = (): void => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(run: () => void) {
+          measure = run;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const { box, button } = await covered();
+      const room = box.querySelector<HTMLElement>('.scroll')!;
+      expect(room).not.toHaveClass('tight');
+      expect(room).toContainElement(button);
+      expect(room).toContainElement(within(box).getByRole('heading'));
+      vi.spyOn(room.firstElementChild as HTMLElement, 'offsetHeight', 'get').mockReturnValue(392);
+      vi.spyOn(room, 'clientHeight', 'get').mockReturnValue(312);
+      measure();
+      await vi.waitFor(() => expect(room).toHaveClass('tight'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

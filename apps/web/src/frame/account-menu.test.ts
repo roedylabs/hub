@@ -274,6 +274,27 @@ describe('<roedy-account-menu>', () => {
     connectSettings({});
   });
 
+  it('shows a long name and address whole, and lets an address go on in the next line as the hub’s menu does', async () => {
+    const email = 'maximiliane.von-der_aue@mail.example.com';
+    const breaks = (el: Element) => el.innerHTML.replaceAll('<!---->', '').replaceAll('<wbr aria-hidden="true">', '|');
+    for (const name of ['Maximiliane Sophie von der Aue', '']) {
+      mockHub({ name, email });
+      const element = await mount();
+      const own = render(AccountMenu, {
+        ...{ isMobile: false, initials: 'MA', userName: name || email, userEmail: email, modeSeg: [], langSeg: [] },
+        ...{ accountHref: '/hub/account', openAccountSettings: () => {}, logout: () => {} },
+      });
+      for (const part of ['.name', '.email']) {
+        const text = one(element, part);
+        expect(breaks(text)).toBe(breaks(own.container.querySelector(part)!));
+        expect(text.textContent).toBe(part === '.name' && name ? name : email);
+      }
+      expect(breaks(one(element, '.email'))).toBe('maximiliane.|von-|der_|aue@|mail.|example.|com');
+      own.unmount();
+      element.remove();
+    }
+  });
+
   it('leaves out the administration for users, and shows the address without a name', async () => {
     mockHub({ role: 'user', name: '' });
     const element = await mount();
@@ -1565,6 +1586,20 @@ describe('<roedy-account-menu>', () => {
       key(element, 'Escape');
       expect(element.open).toBe(false);
       expect(focused(element)).toBe(avatar(element));
+    });
+
+    it('keeps the keyboard: one stop in each group, and the first one behind the last', async () => {
+      mockHub();
+      const element = await mount();
+      avatar(element).click();
+      expect(menu(element)).toHaveAttribute('aria-modal', 'true');
+      const stops = ['Manage account', 'Administration', 'Light', 'EN', 'Sign out', 'Manage account'];
+      const names = stops.map(() => {
+        expect(key(element, 'Tab').defaultPrevented).toBe(true);
+        return focused(element)!.textContent.trim() || focused(element)!.ariaLabel;
+      });
+      expect(names).toEqual(stops);
+      expect(element.open).toBe(true);
     });
 
     it('has no axe violations as a sheet', async () => {

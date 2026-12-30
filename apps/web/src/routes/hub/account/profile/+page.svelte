@@ -982,7 +982,7 @@
   title={m.nav_profile()}
   lead={m.nav_profile_desc()}
   cards={slots}
-  busy={p.status === 'loading' || p.retrying}
+  loading={p.status === 'loading'}
   {isMobile}
 />
 

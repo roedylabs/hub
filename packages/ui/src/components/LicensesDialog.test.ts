@@ -110,7 +110,6 @@ describe('LicensesDialog', () => {
     expect(radios[1]).not.toHaveClass('on');
 
     const list = dialog.querySelector('.scroll')!;
-    expect(list).toHaveAttribute('aria-busy', 'false');
     expect(list).toHaveClass('no-scrollbar');
     expect(rows(list)).toEqual([
       ['@example/font-variable 2.1.0 OFL-1.1', 'false'],
@@ -217,8 +216,9 @@ describe('LicensesDialog', () => {
       expect.stringContaining('sr-only'),
     ]);
     expect(view.getByRole('status')).toHaveTextContent('Loading licenses …');
+    // Nothing around it is busy, so that screen readers say it.
+    expect(view.getByRole('status').closest('[aria-busy]')).toBeNull();
     const list = dialog.querySelector('.scroll')!;
-    expect(list).toHaveAttribute('aria-busy', 'true');
     const skel = [...list.querySelectorAll('.skel')];
     expect(skel.every((s) => s.getAttribute('aria-hidden') === 'true')).toBe(true);
     expect(skel.map((s) => (s.querySelector('.bar') as HTMLElement).style.width)).toEqual([
@@ -235,7 +235,6 @@ describe('LicensesDialog', () => {
     await view.rerender({ lic: values().lic, mobile: false });
     const search = view.getByRole('textbox');
     expect(document.activeElement).toBe(search);
-    expect(list).toHaveAttribute('aria-busy', 'false');
     expect(list.querySelector('.skel')).toBeNull();
 
     // Only once: further changes (search, origin) do not pull focus back.
@@ -258,7 +257,6 @@ describe('LicensesDialog', () => {
     expect(alert.querySelector('.tabler-icon-cloud-off')).not.toBeNull();
     expect(view.queryByRole('textbox')).toBeNull();
     expect(view.queryByRole('radiogroup')).toBeNull();
-    expect(view.getByRole('dialog').querySelector('.scroll')).toHaveAttribute('aria-busy', 'false');
     expect(document.activeElement).toBe(view.getByRole('dialog'));
     await fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(ctx.retry).toHaveBeenCalledOnce();
@@ -304,7 +302,6 @@ describe('LicensesDialog mobile', () => {
     expect(view.getByRole('textbox', { name: 'Search packages or licenses' })).toBeInTheDocument();
     expect(view.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Web app 3', 'Server 2']);
     const list = view.container.querySelector('.m-list')!;
-    expect(list).toHaveAttribute('aria-busy', 'false');
     expect(rows(list)).toHaveLength(3);
 
     const close = view.getByRole('button', { name: 'Close' });
@@ -327,7 +324,7 @@ describe('LicensesDialog mobile', () => {
     const busy = open({ status: 'busy', list: null }, true);
     expect(busy.view.getByRole('status')).toHaveTextContent('Loading licenses …');
     expect(busy.view.container.querySelectorAll('.skel')).toHaveLength(6);
-    expect(busy.view.container.querySelector('.m-list')).toHaveAttribute('aria-busy', 'true');
+    expect(busy.view.getByRole('status').closest('[aria-busy]')).toBeNull();
     expect(busy.view.queryByRole('textbox')).toBeNull();
     // No keyboard on mobile: focus stays on the heading after loading too.
     await busy.view.rerender({ lic: values().lic, mobile: true });

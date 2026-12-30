@@ -218,7 +218,6 @@
   title={session.appName}
   cards={slots}
   crumb={{ label: m.nav_apps(), href: resolve('/hub/admin/apps') }}
-  busy={p.status === 'loading'}
   titleHidden
   {isMobile}
 />

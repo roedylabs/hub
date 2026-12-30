@@ -30,6 +30,10 @@
       "types": "./src/testing/index.ts",
       "default": "./src/testing/index.ts"
     },
+    "./email": {
+      "types": "./src/email.ts",
+      "default": "./src/email.ts"
+    },
     "./swipe": {
       "types": "./src/swipe.ts",
       "default": "./src/swipe.ts"
@@ -56,6 +60,10 @@
       "./testing": {
         "types": "./dist/testing/index.d.ts",
         "default": "./dist/testing/index.js"
+      },
+      "./email": {
+        "types": "./dist/email.d.ts",
+        "default": "./dist/email.js"
       },
       "./swipe": {
         "types": "./dist/swipe.d.ts",

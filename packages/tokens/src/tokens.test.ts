@@ -244,8 +244,8 @@ describe('shadow tokens', () => {
       // default mode, explicit other mode and the system-mode media query
       expect(css.split(`${name}: ${value};`), name).toHaveLength(4);
     }
-    // The sheet's colour carried on below it.
-    expect(SHEET_VARS['--sheet-sh']).toMatch(/, 0 60px 0 60px var\(--pop\)$/);
+    // The sheet's colour carried on below it, and nowhere else: spread, it would fill the corners.
+    expect(SHEET_VARS['--sheet-sh']).toMatch(/, 0 60px 0 0 var\(--pop\)$/);
   });
 
   it('defines the shadows under what sits on --ink the same in both modes', () => {
@@ -388,6 +388,11 @@ describe('success text', () => {
   it('defines the online dot the same in both modes', () => {
     expect(MODES.light['--online']).toBe('#5fbf73');
     expect(MODES.dark['--online']).toBe('#5fbf73');
+  });
+
+  it('defines what darkens a colour the same in both modes', () => {
+    expect(MODES.light['--shade']).toBe('#000000');
+    expect(MODES.dark['--shade']).toBe('#000000');
   });
 
   it('defines the error text per mode, as the guest pages have it', () => {

@@ -1874,8 +1874,8 @@ describe('the account’s settings did not load', () => {
     expect(main.getByRole('heading', { level: 1, name })).toHaveAttribute('id', 'st-h1');
     expect(main.getByText(lead())).toBeInTheDocument();
     expect(main.queryByRole('button', { name: 'A setting' })).toBeNull();
-    // Not busy before "Try again": the message is announced.
-    expect(card.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'false');
+    // Nothing around it is busy, so that screen readers say it.
+    expect(card.closest('[aria-busy="true"]')).toBeNull();
   });
 
   it.each(['/hub/account/profile', '/hub/account/security', '/hub/account/log', '/hub/admin/users', '/hub/start'])(

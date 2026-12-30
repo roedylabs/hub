@@ -429,10 +429,4 @@
   </SettingsCard>
 {/snippet}
 
-<SettingsPage
-  title={m.nav_log()}
-  lead={m.nav_log_desc()}
-  cards={slots}
-  busy={log.status === 'loading' || log.retrying}
-  {isMobile}
-/>
+<SettingsPage title={m.nav_log()} lead={m.nav_log_desc()} cards={slots} loading={log.status === 'loading'} {isMobile} />

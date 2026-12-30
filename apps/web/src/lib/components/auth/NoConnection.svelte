@@ -13,14 +13,15 @@
   and button never change size, so nothing moves between waiting and
   checking. The focus moves to the button and stays there, with Tab and with a
   press beside it; closing puts it back, in a question onto the dialog, which
-  then places it itself.
+  then places it itself. In a window too low for all of it everything scrolls
+  but the button (`DialogRoom`), with the arrow keys too.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/NoConnection.svelte`),
   in the setup's design.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { errorTones, Icon, type Reconnect, ui, waitText } from '@roedy/ui';
+  import { DialogRoom, errorTones, Icon, type Reconnect, ui, waitText } from '@roedy/ui';
   import { m } from '#lib/paraglide/messages.js';
 
   let {
@@ -42,6 +43,7 @@
 
   let layer: HTMLDivElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
+  const low = new DialogRoom();
 
   const busy = $derived(net.busy);
   const status = $derived(busy ? m.net_checking() : m.net_next({ time: waitText(Math.max(1, net.left)) }));
@@ -130,36 +132,42 @@
     aria-labelledby="net-t"
     aria-describedby="net-d"
   >
-    <!-- This device (accent, tilted like the logo) – the broken line – the server (card-coloured, tilted the other way) -->
-    <div class="pic" class:busy aria-hidden="true">
-      <span class="line"><span class="dash"></span><span class="dash far"></span></span>
-      <span class="end here"><Icon name={device} /></span>
-      <span class="gap">
-        <span class="gap-icon"><Icon name={busy ? 'ti-loader-2' : 'ti-plug-connected-x'} /></span>
-      </span>
-      <span class="end there"><Icon name="ti-server" /></span>
+    <div class="scroll" class:tight={low.tight} {@attach low.room}>
+      <div class="all">
+        <!-- This device (accent, tilted like the logo) – the broken line – the server (card-coloured, tilted the other way) -->
+        <div class="pic" class:busy aria-hidden="true">
+          <span class="line"><span class="dash"></span><span class="dash far"></span></span>
+          <span class="end here"><Icon name={device} /></span>
+          <span class="gap">
+            <span class="gap-icon"><Icon name={busy ? 'ti-loader-2' : 'ti-plug-connected-x'} /></span>
+          </span>
+          <span class="end there"><Icon name="ti-server" /></span>
+        </div>
+        <h2 id="net-t">{m.net_title()}</h2>
+        <p id="net-d">{text} <span class="sr-only">{kept}</span></p>
+        <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{kept}</span>
+        <div class="panel">
+          <span class="panel-status"><Icon name={busy ? 'ti-refresh' : 'ti-clock'} /><span>{status}</span></span>
+          <span class="track-bar" aria-hidden="true">
+            <span class="fill" class:sweep={busy} style:width={barW} style:transition={barTr}></span>
+          </span>
+        </div>
+        <div class="foot">
+          <button
+            bind:this={button}
+            type="button"
+            class="retry"
+            aria-disabled={busy ? 'true' : 'false'}
+            aria-busy={busy ? 'true' : 'false'}
+            onclick={() => void net.attempt(true)}
+          >
+            <span class="bi" class:spinning={busy}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span><span>
+              {busy ? m.net_checking() : m.net_retry()}
+            </span>
+          </button>
+        </div>
+      </div>
     </div>
-    <h2 id="net-t">{m.net_title()}</h2>
-    <p id="net-d">{text} <span class="sr-only">{kept}</span></p>
-    <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{kept}</span>
-    <div class="panel">
-      <span class="panel-status"><Icon name={busy ? 'ti-refresh' : 'ti-clock'} /><span>{status}</span></span>
-      <span class="track-bar" aria-hidden="true">
-        <span class="fill" class:sweep={busy} style:width={barW} style:transition={barTr}></span>
-      </span>
-    </div>
-    <button
-      bind:this={button}
-      type="button"
-      class="retry"
-      aria-disabled={busy ? 'true' : 'false'}
-      aria-busy={busy ? 'true' : 'false'}
-      onclick={() => void net.attempt(true)}
-    >
-      <span class="bi" class:spinning={busy}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span><span>
-        {busy ? m.net_checking() : m.net_retry()}
-      </span>
-    </button>
   </div>
 </div>
 
@@ -190,11 +198,10 @@
   .box {
     width: 100%;
     max-width: 400px;
+    max-height: 100%;
     display: flex;
     flex-direction: column;
-    align-items: center;
     text-align: center;
-    padding: 26px 24px 24px;
     border-radius: 32px;
     background: var(--surface);
     color: var(--fg);
@@ -204,6 +211,45 @@
       0 0 0 1px var(--bd),
       var(--sh3);
     animation: suPop 380ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  .scroll {
+    min-height: 0;
+  }
+
+  .all {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 26px 24px 24px;
+  }
+
+  .foot {
+    margin-top: 12px;
+    width: 100%;
+  }
+
+  /* In a low window everything scrolls under the button, which stays. */
+  .scroll.tight {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .tight .all {
+    padding-bottom: 0;
+  }
+
+  /* As high as with the space above and below it otherwise, so that it does not fit again because of this. */
+  .tight .foot {
+    position: sticky;
+    bottom: 0;
+    margin: 0 -24px;
+    width: calc(100% + 48px);
+    padding: 12px 24px 24px;
+    border-radius: 0 0 32px 32px;
+    background: var(--surface);
+    box-shadow: inset 0 1px 0 var(--bd);
   }
 
   .pic {
@@ -419,7 +465,6 @@
 
   .retry {
     position: relative;
-    margin-top: 12px;
     width: 100%;
     height: 52px;
     border-radius: 9999px;

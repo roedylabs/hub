@@ -163,13 +163,13 @@
     >
       {@render head()}
       {#if lic.ready}<div class="tools">{@render tools()}</div>{/if}
-      <div class="scroll no-scrollbar" {@attach scrollbar} aria-busy={lic.busyAttr}>{@render body()}</div>
+      <div class="scroll no-scrollbar" {@attach scrollbar}>{@render body()}</div>
     </div>
   </div>
 {:else}
   {@render head()}
   {#if lic.ready}{@render tools()}{/if}
-  <div class="m-list" aria-busy={lic.busyAttr}>{@render body()}</div>
+  <div class="m-list">{@render body()}</div>
 {/if}
 
 <style>

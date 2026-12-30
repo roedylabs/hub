@@ -121,6 +121,6 @@
   title={m.nav_security()}
   lead={m.nav_admin_security_desc()}
   cards={slots}
-  busy={s.status === 'loading'}
+  loading={s.status === 'loading'}
   {isMobile}
 />

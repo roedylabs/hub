@@ -512,8 +512,8 @@
 <SettingsPage
   {title}
   cards={slots}
+  loading={v.state === 'loading'}
   crumb={{ label: m.nav_users(), href: LIST }}
-  busy={v.state === 'loading'}
   titleHidden
   {isMobile}
 />

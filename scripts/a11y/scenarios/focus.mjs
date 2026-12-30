@@ -11,7 +11,9 @@ import toasts from './toasts.mjs';
 // segment beside others, beside the chosen tile, whose frame comes close, inside a menu and inside the frame's account
 // menu, which cut off what is over their edge, on the toast's dark ground, and around a button that is faded because it
 // does nothing yet. The audit measures the ring on every side (`focus`). A button as it is: the offline page's "Try
-// now"; a line of chips that scrolls: "search scopes by keyboard" (`search.mjs`).
+// now"; a line of chips that scrolls: "search scopes by keyboard" (`search.mjs`). Then once around each sheet of the
+// frame: Tab stays in it, back from its first control to its last and on to the first again. And into the sheet that the
+// frame's account menu turns into when the window becomes narrow, off the avatar, which is behind it then.
 export default (helpers) => {
   const pick = (list, id) => {
     const found = list(helpers).find((s) => s.id === id);
@@ -43,6 +45,45 @@ export default (helpers) => {
     },
     focus,
   });
+  const around = (sheet, first, last) => ({
+    ...pick(header, `frame ${sheet}`),
+    id: `focus around the ${sheet}`,
+    views: ['mobile'],
+    prepare: async (page) => {
+      await pick(header, `frame ${sheet}`).prepare(page);
+      for (const [key, name] of [
+        ['Tab', first],
+        ['Shift+Tab', last],
+        ['Tab', first],
+      ]) {
+        await page.keyboard.press(key);
+        const there = await focused(page);
+        if (there !== name) throw new Error(`focus.mjs: ${key} leads to "${there}", not to "${name}"`);
+      }
+    },
+    focus: first,
+  });
+  const menu = pick(header, 'frame account menu');
+  const turned = {
+    ...menu,
+    id: 'focus into the sheet of a narrower window',
+    views: ['mobile'],
+    prepare: async (page) => {
+      const size = page.viewportSize();
+      const inFrame = page.locator('roedy-account-menu');
+      const has = async (part, what) => {
+        if (!(await part.evaluate((el) => el.getRootNode().activeElement === el)))
+          throw new Error(`focus.mjs: ${what} does not have the focus`);
+      };
+      await page.setViewportSize({ width: 1024, height: size.height });
+      await menu.prepare(page);
+      await has(inFrame.getByRole('button', { name: helpers.SESSION.user.name, exact: true }), 'the avatar');
+      await page.setViewportSize(size);
+      await has(inFrame.locator('[aria-modal="true"]'), 'the sheet over the avatar');
+      await page.keyboard.press('Tab');
+    },
+    focus: en.account_menu_manage,
+  };
   const undo = pick(toasts, 'toast with undo over a question');
   const deleted = async (page) => {
     await page.locator('[aria-label^="Delete the backup of "]').first().dispatchEvent('click');
@@ -83,5 +124,9 @@ export default (helpers) => {
     on('in the frame', pick(header, 'frame account menu'), 'Sign out'),
     on('in a toast', { ...undo, prepare: deleted }, 'Undo'),
     on('on a faded button', { ...restore, prepare: asked }, en.mt_bk_restore_ok),
+    around('bell', en.bell_mark_all, en.bell_all),
+    around('switcher', 'Start', 'Notes'),
+    around('account menu', en.account_menu_manage, en.account_menu_sign_out),
+    turned,
   ];
 };

@@ -1,9 +1,11 @@
 // The plain modules in Node without a bundler: ES modules with their exports – the tokens, and what a page without
-// Svelte (an app's frame) imports: the gestures of `@roedy/ui/swipe` and the pixels of a zoomed page, `@roedy/ui/zoom`.
+// Svelte (an app's frame) imports: the gestures of `@roedy/ui/swipe`, the pixels of a zoomed page, `@roedy/ui/zoom`,
+// and where an address may break, `@roedy/ui/email`.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { DEFAULT_ACCENT, MODES, renderTokensCss } from '@roedy/tokens';
+import { emailParts } from '@roedy/ui/email';
 import { SHEET_CLOSE_MS, sheetCloses } from '@roedy/ui/swipe';
 import { rectOf, zoomOf } from '@roedy/ui/zoom';
 
@@ -25,3 +27,6 @@ const zoomed = { currentCSSZoom: 1.1, getBoundingClientRect: () => ({ top: 110 }
 assert.equal(zoomOf(zoomed), 1.1);
 assert.equal(Math.round(rectOf(zoomed).top), 100);
 console.log('@roedy/ui/zoom loads in Node');
+
+assert.deepEqual(emailParts('alex@example.com'), ['alex@', 'example.', 'com']);
+console.log('@roedy/ui/email loads in Node');
