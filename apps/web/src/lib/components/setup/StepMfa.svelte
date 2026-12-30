@@ -114,7 +114,6 @@
 
     <div class="flds">
       <!-- The app's name comes first: the sixth digit confirms by itself -->
-      <!-- The app's name comes first: the sixth digit confirms by itself -->
       <TextField
         id="su-app"
         {@attach targets.reg('app')}

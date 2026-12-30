@@ -1,6 +1,6 @@
 /**
- * Sizes of the recovery codes card per height level, shared by the setup's step 6 and the invitation's step 4, and
- * how many columns its codes have.
+ * Sizes of the recovery codes card per height level, shared by the setup and the invitation, and how many columns its
+ * codes have.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/components/auth/recovery-levels.ts`, the columns from
  * `apps/web/src/lib/auth-layout.ts`).
@@ -44,7 +44,7 @@ export const CODES_MOB: readonly CodesLevel[] = [
 ];
 
 /**
- * The recovery codes (step 6) have room for three columns: on desktop in the one-column card from 700 px, or in the
+ * The recovery codes have room for three columns: on desktop in the one-column card from 700 px, or in the
  * full two-column card from 1000 px (the step asks for them at its densest level only).
  */
 export function codesRoom(look: SetupLook): boolean {
@@ -59,7 +59,7 @@ function sidePad(pad: string): number {
 }
 
 /**
- * Columns of the recovery codes (step 6): three where the level asks for them and there is room (`codesRoom`),
+ * Columns of the recovery codes: three where the level asks for them and there is room (`codesRoom`),
  * otherwise two; one on a phone narrower than the layouts of the design (such as 320 px) where two columns would cut
  * the codes. `row` is the width (px) one row needs to show its code in full, `pad` and `gap` those of the codes card.
  */
