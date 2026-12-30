@@ -18,13 +18,11 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepReview.svelte`).
 -->
 <script lang="ts">
-  import { emailParts, FieldMessage, Icon, ui } from '@roedy/ui';
+  import { deskLevels, emailParts, FieldMessage, Icon, mobLevels, type SetupLook, ui } from '@roedy/ui';
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import type { Look } from '#lib/auth-layout.ts';
-  import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
   import type { WizardFlow } from '#lib/wizard.svelte.ts';
 
   let { flow, targets, hidden = false }: { flow: WizardFlow; targets: SetupTargets; hidden?: boolean } = $props();
@@ -65,7 +63,7 @@
   onsubmit={() => void flow.finish()}
   reg={targets.reg}
 >
-  {#snippet fields(look: Look, level: number)}
+  {#snippet fields(look: SetupLook, level: number)}
     {@const table = look.mobile ? mob : desk}
     {@const lv = table[Math.min(level, table.length - 1)]!}
     <!-- Below 600 px "Change" is a pencil, so the values keep their width. -->

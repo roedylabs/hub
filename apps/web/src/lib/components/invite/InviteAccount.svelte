@@ -14,9 +14,9 @@
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import PreviewCard from '#lib/components/auth/PreviewCard.svelte';
   import NameField from '#lib/components/setup/NameField.svelte';
-  import { deskLevels, mobLevels, setupFrame } from '#lib/components/setup/frame.ts';
+  import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
-  import type { Look } from '#lib/auth-layout.ts';
+  import { type SetupLook, deskLevels, mobLevels } from '@roedy/ui';
   import type { InviteFlow } from '#lib/invite.svelte.ts';
   import { initials, normalizeName } from '#lib/name.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -70,7 +70,7 @@
   onblocked={() => flow.submitName()}
   reg={targets.reg}
 >
-  {#snippet fields(look: Look, level: number)}
+  {#snippet fields(look: SetupLook, level: number)}
     {@const table = look.mobile ? mob : desk}
     {@const x = table[Math.min(level, table.length - 1)]!}
     <!-- How the new account will look, filled live while typing (the field says the same to screen readers). -->

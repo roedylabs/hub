@@ -16,8 +16,16 @@
  *
  * Design: the "Roedy Hub" design canvas, pages "Setup" and "Invitation".
  */
-import { ApiError, fieldsOf, type IconName, isApiError, network, NetworkError, retryAfter } from '@roedy/ui';
-import type { StepHead } from '#lib/auth-layout.ts';
+import {
+  ApiError,
+  fieldsOf,
+  type IconName,
+  isApiError,
+  network,
+  NetworkError,
+  retryAfter,
+  type SetupHead,
+} from '@roedy/ui';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { appNameError, limitAppName, limitName, nameError, nameProblems, normalizeName } from '#lib/name.ts';
@@ -99,7 +107,7 @@ export interface WizardCopy {
   stepsLabel: () => string;
   steps: () => string[];
   /** Heading and intro of every step in every language (the space kept above the overview). */
-  heads: () => StepHead[];
+  heads: () => SetupHead[];
   /** Document title of a step ("Password · Setup"). */
   docTitle: (step: string) => string;
   pwIntro: () => string;

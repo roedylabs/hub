@@ -6,17 +6,17 @@
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/setup-heads.ts`).
  */
-import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
+import type { SetupHead, SetupIntro } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 
 /** Largest size of the multi-factor step's heading in `cqi` of its column (the other steps: 13.7). */
 export const MFA_TITLE_CQI = 11.2;
 
-export function setupHeads(app: string): StepHead[] {
+export function setupHeads(app: string): SetupHead[] {
   return locales.flatMap((locale) => {
     const o = { locale };
-    const plain = (text: string): IntroParts => [text, '', ''];
+    const plain = (text: string): SetupIntro => [text, '', ''];
     return [
       {
         title: m.setup_token_title({ app }, o),

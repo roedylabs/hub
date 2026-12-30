@@ -17,9 +17,9 @@
   import CodesSaved from '#lib/components/auth/CodesSaved.svelte';
   import RecoveryCodes from '#lib/components/auth/RecoveryCodes.svelte';
   import { CODES_DESK, CODES_MOB } from '#lib/components/auth/recovery-levels.ts';
-  import { deskLevels, mobLevels, setupFrame } from '#lib/components/setup/frame.ts';
+  import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
-  import type { Look } from '#lib/auth-layout.ts';
+  import { type SetupLook, deskLevels, mobLevels } from '@roedy/ui';
   import { m } from '#lib/paraglide/messages.js';
   import type { WizardFlow } from '#lib/wizard.svelte.ts';
 
@@ -45,7 +45,7 @@
   onsubmit={() => flow.submitCodes()}
   reg={targets.reg}
 >
-  {#snippet fields(look: Look, level: number)}
+  {#snippet fields(look: SetupLook, level: number)}
     {@const lv = (look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!}
     <RecoveryCodes
       codes={flow.codes}

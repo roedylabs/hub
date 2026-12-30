@@ -1,5 +1,5 @@
 /**
- * Height fitting of the guest pages (setup, sign-in, invitation): on each
+ * Height fitting of a setup and of the hub's other guest pages: on each
  * new size the card starts at level 0 and steps down through the denser levels of its tier until the
  * page (desktop) or the panel (mobile) no longer scrolls. Each step runs
  * after the DOM update and before the browser paints, so only the final
@@ -26,8 +26,8 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/auth-fit.svelte.ts`).
  */
 import { tick } from 'svelte';
-import type { Lang } from '#lib/locale.ts';
-import { isMobileWidth, twoCol, WIDE } from '#lib/auth-layout.ts';
+import type { Lang } from './settings.svelte.ts';
+import { isSetupMobile, twoCol, WIDE } from './setup-layout.ts';
 
 export interface FitTargets {
   /** The page: scrolls on desktop, its size decides the tier. */
@@ -52,12 +52,12 @@ export interface FitTargets {
   start?: (w: number, h: number, two: boolean) => number;
 }
 
-export class AuthFit {
+export class SetupFit {
   w = $state(1280);
   h = $state(860);
   two = $state(false);
   level = $state(0);
-  mobile = $derived(isMobileWidth(this.w));
+  mobile = $derived(isSetupMobile(this.w));
   /** A fit is running: transitions are off (the shell's `data-fitting`). */
   fitting = $state(false);
   /** Counts relayouts: a running fit starts over when it changes. */
@@ -76,9 +76,9 @@ export class AuthFit {
   /** Size of the page changed (observer); more than 4 px per axis counts. */
   resize(w: number, h: number): void {
     const same =
-      isMobileWidth(w) === this.mobile &&
+      isSetupMobile(w) === this.mobile &&
       w >= WIDE === this.w >= WIDE &&
-      (isMobileWidth(w) || !this.t.columns || twoCol(w, h, this.two) === this.two);
+      (isSetupMobile(w) || !this.t.columns || twoCol(w, h, this.two) === this.two);
     if (this.keyboardOpen(w, h)) {
       // The on-screen keyboard covers the page for a while: the level stays, the panel scrolls.
       this.w = w;
@@ -118,7 +118,7 @@ export class AuthFit {
     this.checked = { w, h };
     this.w = w;
     this.h = h;
-    this.two = !isMobileWidth(w) && this.t.columns && twoCol(w, h, this.two);
+    this.two = !isSetupMobile(w) && this.t.columns && twoCol(w, h, this.two);
     // Without a layout (a hidden page, tests) the size says nothing: from level 0.
     this.level = root?.clientHeight ? (this.t.start?.(w, h, this.two) ?? 0) : 0;
     this.gen += 1;
@@ -189,7 +189,7 @@ export class AuthFit {
     return (
       this.ready &&
       this.mobile &&
-      isMobileWidth(w) &&
+      isSetupMobile(w) &&
       Math.abs(w - this.checked.w) <= 4 &&
       h < this.checked.h - 4 &&
       !!this.t.keyboard?.()

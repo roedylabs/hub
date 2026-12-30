@@ -1,88 +1,112 @@
 <!--
-  Frame shared by `AuthShell` (form screens) and `AuthResult` (result
-  screens) of the guest pages (`#lib/auth-layout.ts`). Desktop (≥ 520 px): an
-  empty background and a centred card whose top row holds the brand (the hub's
-  logo and "Roedy Hub"), the step bars and the light/dark button; mobile: a
-  top bar with the same, the card as a scrolling panel and the screen's bottom
-  bar. The card steps down through denser height levels until it fits
-  (`AuthFit`). There is no swipe back: going back is the "Back" button's job.
+  The card that a setup's steps lie in (`SetupShell`), and on its own the
+  hub's sign-in with its messages (`compact`); sizes and levels in
+  `setup-layout.ts`. Desktop (≥ 520 px): an empty background and a centred
+  card whose top row holds the brand (the app's logo and name), the step bars,
+  the language button (the current language's code) and the light/dark button;
+  mobile: a top bar with the same, the card as a scrolling panel and the
+  screen's bottom bar. The card steps down through denser height levels until
+  it fits (`SetupFit`). There is no swipe back: going back is the "Back"
+  button's job.
 
-  The setup's frame (`panel`, `langToggle`): a language button (DE/EN) next
-  to light/dark; in two columns a tinted panel behind the left column (the
+  The setup's frame: in two columns a tinted panel behind the left column (the
   step overview shows the progress, so the brand row has no step bars); on
   mobile the step bars run across the width under the top bar.
 
-  The sign-in's frame (`compact`): one narrow card with a hairline and, on
-  desktop, a card in the accent's soft tone tilted behind it (the deck,
+  The sign-in's frame (`compact`): one narrow card, never in two columns, and
+  on desktop a card in the accent's soft tone tilted behind it (the deck,
   swinging in once); on mobile the top bar shows "Back" (`topBack`) in place
   of the brand on the later steps.
+
+  The two buttons show what the connected settings say (`connectSettings`)
+  and hand the choice over (`onlang`, `onmode`): keeping it is the app's.
+
+  Fields take their border and fill from here (`--fbd`, `--fbg`): the accent's
+  tint, or what an app sets as `--field-bd` and `--field-bg` around the frame.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthFrame.svelte`).
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { AppIcon, errorTones, Icon, ui } from '@roedy/ui';
-  import { rectOf } from '@roedy/ui/zoom';
-  import { AuthFit } from '#lib/auth-fit.svelte.ts';
-  import { LOGOS } from '#lib/brand.ts';
-  import type { Bars } from '#lib/components/auth/types.ts';
-  import type { Look } from '#lib/auth-layout.ts';
-  import { FOLD_EASE, FOLD_MS } from '#lib/fold.ts';
-  import { m } from '#lib/paraglide/messages.js';
-  import { locales } from '#lib/paraglide/runtime.js';
-  import { fitLang, prefs } from '#lib/state/prefs.svelte.ts';
-  import { session } from '#lib/state/session.svelte.ts';
-  import { guest } from '#lib/state/guest.svelte.ts';
+  import { texts } from '../../i18n.ts';
+  import type { AppLogo } from '../../logo.ts';
+  import { LANGS, measureLang, settings, textLang, type Lang } from '../../settings.svelte.ts';
+  import { SetupFit } from '../../setup-fit.svelte.ts';
+  import type { SetupBars } from '../../setup-frame.ts';
+  import type { SetupLook } from '../../setup-layout.ts';
+  import { ui } from '../../state/ui.svelte.ts';
+  import { errorTones } from '../../theme.ts';
+  import { rectOf } from '../../zoom.ts';
+  import AppIcon from '../AppIcon.svelte';
+  import Icon from '../Icon.svelte';
+
+  const t = texts({
+    en: {
+      theme_dark: 'Dark theme',
+      theme_light: 'Light theme',
+      // In the language they switch to, whatever the texts are in: the same in both tables.
+      to_de: 'Auf Deutsch umstellen',
+      to_en: 'Switch to English',
+    },
+    de: {
+      theme_dark: 'Dunkles Design',
+      theme_light: 'Helles Design',
+      to_de: 'Auf Deutsch umstellen',
+      to_en: 'Switch to English',
+    },
+  });
 
   interface Props {
-    docTitle: string;
-    bars?: Bars | undefined;
-    themeToggle?: boolean | undefined;
-    /** Language button (DE/EN) before the light/dark button. */
-    langToggle?: boolean | undefined;
-    /** The setup's frame: side panel in two columns, step bars under the mobile top bar (see above). */
-    panel?: boolean | undefined;
-    /** The sign-in's frame: narrow card, hairline, the deck behind it (see above). */
+    /** The app's logo in the brand. */
+    logo: AppLogo;
+    /** The name beside it. */
+    appName: string;
+    /** The language button: the language to switch to. */
+    onlang: (lang: Lang) => void;
+    /** The light/dark button: the scheme to switch to. */
+    onmode: (mode: 'light' | 'dark') => void;
+    bars?: SetupBars | undefined;
+    /** The sign-in's frame: narrow card, the deck behind it (read once; see above). */
     compact?: boolean | undefined;
     /** Mobile: "Back" in the top bar instead of the brand (`compact`). */
     topBack?: { label: string; onclick: () => void; disabled?: boolean } | undefined;
     /** Mobile: the card's content centred in the panel (`compact`'s result screens). */
     center?: boolean | undefined;
+    /** "No connection" covers the page: hidden from screen readers. */
     hidden?: boolean | undefined;
-    reg: (key: 'heading' | 'card') => Attachment<HTMLElement>;
-    /** Number of height levels on mobile or desktop. */
-    levels: (mobile: boolean) => number;
-    /** Two columns possible at all (read once). */
-    columns: boolean;
+    /** Registers the card (for its shake). */
+    reg?: ((key: 'card') => Attachment<HTMLElement>) | undefined;
+    /** Number of height levels on mobile or desktop (default one). */
+    levels?: ((mobile: boolean) => number) | undefined;
     /** Level a fit starts from (default 0). */
     start?: ((w: number, h: number, two: boolean) => number) | undefined;
     /** Values of the screen at width `w`, two columns `two` and level `level`. */
-    lookOf: (w: number, two: boolean, level: number) => Look;
+    lookOf: (w: number, two: boolean, level: number) => SetupLook;
     /** Desktop: the card's least height (px) at the level, or `null`. */
     cardMinOf?: ((w: number, two: boolean, level: number) => number | null) | undefined;
+    /** What else changes the content's height (messages): refits from level 0. */
     contentKey?: string | undefined;
     /** Keys anywhere on the page (the form screens' Enter). */
     onkey?: ((e: KeyboardEvent) => void) | undefined;
     /** Inside the card, after the brand row (desktop). */
-    content: Snippet<[look: Look, level: number]>;
+    content: Snippet<[look: SetupLook, level: number]>;
     /** Mobile: the bar under the panel. */
     bottom?: Snippet | undefined;
   }
 
   let {
-    docTitle,
+    logo,
+    appName,
+    onlang,
+    onmode,
     bars,
-    themeToggle = false,
-    langToggle = false,
-    panel = false,
     compact = false,
     topBack,
     center = false,
     hidden = false,
     reg,
-    levels,
-    columns,
+    levels = () => 1,
     start,
     lookOf,
     cardMinOf,
@@ -94,6 +118,11 @@
 
   let root: HTMLDivElement | undefined = $state();
   let card: HTMLDivElement | undefined = $state();
+  /**
+   * Derived, so that the same function is no change: passed on with a component's `...rest`, `reg` is read anew
+   * whenever anything in there changes, and the element would register again.
+   */
+  const register = $derived(reg);
   /** A text field of the page has the focus: on a phone its on-screen keyboard is open (or may open). */
   const TYPING =
     'input:not([type="checkbox"],[type="radio"],[type="button"],[type="submit"]),textarea,[contenteditable]';
@@ -102,17 +131,17 @@
     return !!el && !!root?.contains(el) && el.matches(TYPING);
   }
 
-  const fit = new AuthFit({
+  const lang = $derived(settings().lang());
+  const otherLang = $derived(LANGS.find((l) => l !== lang) ?? lang);
+
+  const fit = new SetupFit({
     root: () => root,
     card: () => card,
     levels: (mobile) => levels(mobile),
     // Read once: a screen keeps its frame.
-    columns: untrack(() => columns),
+    columns: untrack(() => !compact),
     // Both languages fit to the same level: first the other one, then the chosen one.
-    lang: {
-      other: () => locales.find((l) => l !== prefs.lang) ?? prefs.lang,
-      set: (lang) => (fitLang.value = lang),
-    },
+    lang: { other: () => otherLang, set: measureLang },
     keyboard: typing,
     start: (w, h, two) => start?.(w, h, two) ?? 0,
   });
@@ -159,21 +188,13 @@
   // Content of another height (language, messages): from level 0 again.
   let lastKey: string | null = null;
   $effect(() => {
-    const key = `${contentKey}|${prefs.lang}`;
-    // Only in the chosen language: while the fit measures the other one, a key with texts (the name's messages)
+    const key = `${contentKey}|${lang}`;
+    // Only in the chosen language: while the fit measures the other one, a key with texts (a field's message)
     // reads that language's. Taken as a change, each switch of the measuring language restarted the fit, which
     // switched it again: an endless loop of microtasks that froze the page.
-    if (fitLang.value !== null) return;
+    if (textLang() !== lang) return;
     if (lastKey !== null && key !== lastKey) untrack(() => fit.relayout());
     lastKey = key;
-  });
-
-  // Document title per screen and language.
-  $effect(() => {
-    guest.title = docTitle;
-  });
-  $effect(() => () => {
-    if (guest.title === docTitle) guest.title = null;
   });
 
   // Hover styles only while a mouse is in use (the last pointer), so a tapped button does not stay lifted.
@@ -194,22 +215,14 @@
     bars ? Array.from({ length: bars.total }, (_, i) => ({ long: i + 1 === bars.n, on: i + 1 <= bars.n })) : [],
   );
 
-  /** Guests change the theme only in this browser (`prefs` without `load()`), as on the sign-in page before. */
-  function toggleMode() {
-    prefs.set({ mode: dark ? 'light' : 'dark' });
-  }
-  const modeLabel = $derived(dark ? m.theme_light() : m.theme_dark());
+  const modeLabel = $derived(dark ? t.theme_light() : t.theme_dark());
 
   /**
    * The language button shows the current language's code and switches to the other one; its name is the code and
    * the switch in the other language ("EN Auf Deutsch umstellen", "DE Switch to English"), that part marked with its
    * `lang` for screen readers.
    */
-  const otherLang = $derived(locales.find((l) => l !== prefs.lang) ?? prefs.lang);
-  const langLabel = $derived(m.lang_switch({}, { locale: otherLang }));
-  function toggleLang() {
-    prefs.set({ lang: otherLang });
-  }
+  const langLabel = $derived(otherLang === 'de' ? t.to_de() : t.to_en());
 
   /**
    * Side panel behind the left column (two columns): as wide as the card's left padding, the left column and half of
@@ -218,7 +231,7 @@
    */
   const CARD_R = 36;
   const panelBox = $derived.by(() => {
-    if (!panel || mobile || !look.two) return null;
+    if (mobile || !look.two) return null;
     const px = parseFloat(look.cardPad.split(' ')[1] ?? '0') || 0;
     const col = parseFloat(look.colGap) || 0;
     const share = look.full ? 0.4 : 1 / 2.8;
@@ -229,24 +242,20 @@
       width: `calc((100% - ${2 * px + col}px) * ${share} + ${px - inset + col / 2}px)`,
     };
   });
-  /** Step bars: not in the brand row while the panel's overview shows the progress; on mobile under the top bar. */
-  const barsInRow = $derived(!panel || (!mobile && !look.two));
-  const barsBelow = $derived(panel && mobile && !!bars);
-
-  /** Duration of the switch of an inline editor (slide of "Back", the card's height); 0 with motion off. */
-  const switchMs = $derived(ui.motion ? FOLD_MS : 0);
+  /** Step bars: on mobile under the top bar; not in the brand row while the panel's overview shows the progress. */
+  const barsInRow = $derived(!mobile && !look.two);
 </script>
 
 {#snippet brand(top: boolean)}
   <div class="brand" class:top>
-    <span class="logo"><AppIcon logo={LOGOS.hub} fill /></span>
-    <span class="name">{session.appName}</span>
+    <span class="logo"><AppIcon {logo} fill /></span>
+    <span class="name">{appName}</span>
   </div>
 {/snippet}
 
-{#snippet stepBars(cls: string)}
-  {#if bars && barsInRow}
-    <div class="bars {cls}" role="img" aria-label={bars.label}>
+{#snippet stepBars(below: boolean)}
+  {#if bars}
+    <div class="bars" class:below role="img" aria-label={bars.label}>
       {#each barList as bar, i (i)}
         <span class="bar" class:long={bar.long} class:on={bar.on}></span>
       {/each}
@@ -255,40 +264,38 @@
 {/snippet}
 
 {#snippet tools(top: boolean)}
-  {#if themeToggle || langToggle}
-    <div class="tools" class:top>
-      {@render stepBars(top ? 'top-bars' : '')}
-      <div class="switches">
-        {#if langToggle}
-          <!-- The visible code is part of the name (WCAG 2.5.3), the switch follows in the other language -->
-          <button type="button" class="mode lang" onclick={toggleLang} title={langLabel}>
-            <span class="code">{prefs.lang.toUpperCase()}</span>
-            <span class="sr-only" lang={otherLang}>{langLabel}</span>
-          </button>
-        {/if}
-        {#if themeToggle}
-          <button type="button" class="mode" onclick={toggleMode} aria-label={modeLabel} title={modeLabel}>
-            <Icon name={dark ? 'ti-sun' : 'ti-moon'} />
-          </button>
-        {/if}
-      </div>
+  <div class="tools" class:top>
+    {#if barsInRow}{@render stepBars(false)}{/if}
+    <div class="switches">
+      <!-- The visible code is part of the name (WCAG 2.5.3), the switch follows in the other language -->
+      <button type="button" class="mode lang" onclick={() => onlang(otherLang)} title={langLabel}>
+        <span class="code">{lang.toUpperCase()}</span>
+        <span class="sr-only" lang={otherLang}>{langLabel}</span>
+      </button>
+      <button
+        type="button"
+        class="mode"
+        onclick={() => onmode(dark ? 'light' : 'dark')}
+        aria-label={modeLabel}
+        title={modeLabel}
+      >
+        <Icon name={dark ? 'ti-sun' : 'ti-moon'} />
+      </button>
     </div>
-  {:else}
-    {@render stepBars(top ? 'top-bars' : '')}
-  {/if}
+  </div>
 {/snippet}
 
 {#snippet cardBox()}
   <div
     bind:this={card}
     class="card"
-    class:panel
+    class:panel={!compact}
     class:compact
-    class:mid={mobile && ((!bars && !columns && !compact) || center)}
+    class:mid={mobile && center}
     style:min-height={cardMin !== null ? `${cardMin}px` : undefined}
     style:max-width={look.cardMaxW}
     style:padding={look.cardPad}
-    {@attach reg('card')}
+    {@attach register?.('card')}
   >
     {#if panelBox}
       <!-- A layer behind the content: nothing in the layout moves, so the fit levels stay as measured -->
@@ -328,8 +335,6 @@
     onkeydown={onkey}
     onfocusin={onFocusIn}
     style:padding={look.rootPad}
-    style:--switch="{switchMs}ms {FOLD_EASE}"
-    style:--sw-ms="{switchMs}ms"
   >
     <div class="column" class:compact>
       {#if mobile}
@@ -352,19 +357,12 @@
             {/if}
             {@render tools(true)}
           </div>
-          {#if barsBelow && bars}
-            <!-- One bar per step across the width, the current one three times as long -->
-            <div class="bars below" role="img" aria-label={bars.label}>
-              {#each barList as bar, i (i)}
-                <span class="bar" class:long={bar.long} class:on={bar.on}></span>
-              {/each}
-            </div>
-          {/if}
+          <!-- One bar per step across the width, the current one three times as long -->
+          {@render stepBars(true)}
         </header>
       {/if}
 
-      <!-- Mobile without step bars (sign-in, invitation): 18 px between the panel and the bottom bar's padding -->
-      <main style:padding={mobile && !bars && !compact ? '0 10px 18px' : look.mainPad}>
+      <main style:padding={look.mainPad}>
         {#if compact && !mobile}
           <!-- The deck: a card in the accent's soft tone tilted behind the card, as large as it; it swings in once -->
           <div class="deck-wrap" style:max-width={look.cardMaxW}>
@@ -386,7 +384,7 @@
      leaves of the window */
   .stage {
     position: relative;
-    height: calc(var(--window-h) - var(--sat) - var(--sab));
+    height: calc(var(--window-h) - var(--sat, 0px) - var(--sab, 0px));
     flex: 1 1 0;
     min-width: calc(320px / var(--zoom));
     min-height: 480px;
@@ -417,8 +415,8 @@
     color: var(--fg);
     font-size: 15px;
     -webkit-font-smoothing: antialiased;
-    --fbd: color-mix(in oklab, var(--acc) 50%, var(--deep));
-    --fbg: color-mix(in oklab, var(--acc) 6%, var(--surface));
+    --fbd: var(--field-bd, color-mix(in oklab, var(--acc) 50%, var(--deep)));
+    --fbg: var(--field-bg, color-mix(in oklab, var(--acc) 6%, var(--surface)));
     transition:
       background-color 300ms,
       color 300ms;
@@ -478,7 +476,7 @@
     flex-shrink: 0;
   }
 
-  /* Mobile top bar: brand, step bars and the light/dark button */
+  /* Mobile top bar: brand, language and light/dark */
   .topbar {
     flex-shrink: 0;
     min-height: 64px;
@@ -542,10 +540,6 @@
     gap: 6px;
   }
 
-  .top-bars {
-    padding-right: 8px;
-  }
-
   .bar {
     width: 8px;
     height: 6px;
@@ -564,7 +558,7 @@
     width: 24px;
   }
 
-  /* Mobile (the setup): across the width under the top bar, the current bar three times as long as the others */
+  /* Mobile: across the width under the top bar, the current bar three times as long as the others */
   .bars.below {
     margin-top: -2px;
     padding: 0 10px 10px;
@@ -583,20 +577,12 @@
     flex-grow: 3;
   }
 
-  /* Step bars and the light/dark button at the end of the brand row (14 px apart) or of the top bar (6 px) */
+  /* Step bars and the two buttons at the end of the brand row, only the buttons at the end of the top bar */
   .tools {
     flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 14px;
-  }
-
-  .tools.top {
-    gap: 6px;
-  }
-
-  .tools .top-bars {
-    padding-right: 2px;
   }
 
   .mode {
@@ -719,7 +705,7 @@
     box-shadow: none;
   }
 
-  /* Mobile result screens without step bars (sign-in, invitation): the result centred in the panel */
+  /* Mobile result screens: the result centred in the panel */
   .mobile .card.mid {
     justify-content: safe center;
   }

@@ -13,6 +13,17 @@ export class Guest {
   /** The setup has signed the administrator in and opens the home page: `/setup` stays until then. */
   setupLeaving = $state(false);
 
+  /**
+   * Sets the open screen's document title (for its shell's `$effect`); the cleanup takes it back, unless the next
+   * screen has set its own by then.
+   */
+  entitle(title: string): () => void {
+    this.title = title;
+    return () => {
+      if (this.title === title) this.title = null;
+    };
+  }
+
   /** Back to the start (sign-out). */
   reset(): void {
     this.title = null;

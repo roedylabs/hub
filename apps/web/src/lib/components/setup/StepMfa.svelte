@@ -26,10 +26,9 @@
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import AuthenticatorBox from '#lib/components/auth/AuthenticatorBox.svelte';
   import CodeField from '#lib/components/auth/CodeField.svelte';
-  import { FieldMessage, Icon, TextField, waitText } from '@roedy/ui';
-  import { deskLevels, mobLevels, setupFrame } from '#lib/components/setup/frame.ts';
+  import { deskLevels, FieldMessage, Icon, mobLevels, type SetupLook, TextField, waitText } from '@roedy/ui';
+  import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
-  import type { Look } from '#lib/auth-layout.ts';
   import { APP_NAME_WARN, MAX_APP_NAME, nameLength } from '#lib/name.ts';
   import { lockTime } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -96,7 +95,7 @@
   onsubmit={() => void flow.submitOtp()}
   reg={targets.reg}
 >
-  {#snippet fields(look: Look, level: number)}
+  {#snippet fields(look: SetupLook, level: number)}
     {@const lv = (look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!}
     {@const narrow = look.mobile}
     <AuthenticatorBox

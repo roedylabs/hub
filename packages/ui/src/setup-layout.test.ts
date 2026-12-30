@@ -1,21 +1,26 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/auth-layout.test.ts`).
 import { describe, expect, it } from 'vitest';
 import {
-  DESK_LEVELS,
-  MOB_LEVELS,
-  SHARED_FIT,
-  codesCols,
-  codesRoom,
+  deskLevels,
   fitTier,
+  isSetupMobile,
+  mobLevels,
+  SETUP_DESK_LEVELS,
+  SETUP_FIT,
+  SETUP_MOB_LEVELS,
   sharedCardH,
   sharedLevel,
   stepLook,
   twoCol,
-} from '#lib/auth-layout.ts';
+} from './setup-layout.ts';
 
-const look = (w: number, two: boolean, level = 0) => stepLook(w, two, level, DESK_LEVELS, MOB_LEVELS);
+const look = (w: number, two: boolean, level = 0) => stepLook(w, two, level);
 
-describe('twoCol', () => {
+describe('widths', () => {
+  it('has the phone’s layout under 520 px', () => {
+    expect([393, 519, 520, 640].map(isSetupMobile)).toEqual([true, true, false, false]);
+  });
+
   it('has two columns from 1000 px, and from 800 px in a low window with hysteresis', () => {
     expect(twoCol(1000, 900, false)).toBe(true);
     expect(twoCol(999, 900, false)).toBe(false);
@@ -30,23 +35,10 @@ describe('twoCol', () => {
 
 describe('stepLook', () => {
   it('takes the step’s own space above the fields in one column', () => {
-    const own = stepLook(
-      640,
-      false,
-      0,
-      DESK_LEVELS.map((l) => ({ ...l, fieldsTop: l.gap })),
-      MOB_LEVELS.map((l) => ({ ...l, fieldsTop: l.gap })),
-    );
-    expect(own.fieldsTop).toBe('28px');
-    expect(
-      stepLook(
-        390,
-        false,
-        0,
-        DESK_LEVELS,
-        MOB_LEVELS.map((l) => ({ ...l, fieldsTop: l.gap })),
-      ).fieldsTop,
-    ).toBe('26px');
+    const desk = SETUP_DESK_LEVELS.map((l) => ({ ...l, fieldsTop: l.gap }));
+    const mob = SETUP_MOB_LEVELS.map((l) => ({ ...l, fieldsTop: l.gap }));
+    expect(stepLook(640, false, 0, desk, mob).fieldsTop).toBe('28px');
+    expect(stepLook(390, false, 0, desk, mob).fieldsTop).toBe('26px');
     expect(look(390, false).fieldsTop).toBe('20px');
   });
 
@@ -94,39 +86,46 @@ describe('stepLook', () => {
     // Past the last level the last one applies; touch targets stay ≥ 44 px.
     expect(look(1280, true, 99).ctl).toBe('44px');
     expect(look(390, false, 9).intro).toBe(false);
-    expect(look(390, false, 2).introShort).toBe(true);
+    expect([0, 1, 2, 3, 4].map((l) => [look(390, false, l).intro, look(390, false, l).introShort])).toEqual([
+      [true, false],
+      [true, false],
+      [true, true],
+      [true, true],
+      [false, false],
+    ]);
   });
 
-  it('has room for three columns of recovery codes in the wider cards only', () => {
-    // One column from 700 px, two columns from 1000 px (not in the low window from 800 px), never on mobile.
-    expect([640, 699, 700, 999].map((w) => codesRoom(look(w, false, 6)))).toEqual([false, false, true, true]);
-    expect([codesRoom(look(900, true, 6)), codesRoom(look(1000, true, 6))]).toEqual([false, true]);
-    expect(codesRoom(look(390, false, 3))).toBe(false);
+  it('has room for hints at the first three levels, on every width', () => {
+    const room = (w: number, two: boolean, levels: number) =>
+      Array.from({ length: levels }, (_, l) => look(w, two, l).hint);
+    expect(room(1280, true, 7)).toEqual([true, true, true, false, false, false, false]);
+    expect(room(640, false, 7)).toEqual([true, true, true, false, false, false, false]);
+    expect(room(390, false, 5)).toEqual([true, true, true, false, false]);
   });
+});
 
-  it('puts the recovery codes in one column only where two would cut them', () => {
-    // A code row at mobile level 3 (13.5 px) needs 132 px, at level 0 (14.5 px) 138 px; card padding and gap per level.
-    const at = (w: number, level: number, row: number, pad: number, gap: number) =>
-      codesCols(look(w, false, level), false, row, pad, gap);
-    // The reference phone and 360 px: two columns at the levels their heights get.
-    expect([at(393, 2, 132, 10, 5), at(393, 0, 138, 12, 6), at(360, 2, 132, 10, 5)]).toEqual([2, 2, 2]);
-    // 320 px (reflow): one column at every level.
-    expect([at(320, 3, 132, 8, 4), at(320, 0, 138, 12, 6)]).toEqual([1, 1]);
-    // Desktop: two, or three at the densest level where there is room.
-    expect(codesCols(look(640, false, 6), true, 132, 8, 4)).toBe(2);
-    expect(codesCols(look(1000, true, 6), true, 132, 8, 4)).toBe(3);
-    expect(codesCols(look(1000, true, 5), false, 132, 8, 5)).toBe(2);
+describe('a step’s own levels', () => {
+  it('adds its values to the common ones level by level, the last one also to the rest', () => {
+    const desk = deskLevels([{ rowH: 60 }, { rowH: 48 }], { gapM: '9px' });
+    expect(desk.map((l) => l.rowH)).toEqual([60, 48, 48, 48, 48, 48, 48]);
+    expect(desk[1]).toEqual({ ...SETUP_DESK_LEVELS[1], gapM: '9px', rowH: 48 });
+    const mob = mobLevels([{ rowH: 60 }, { rowH: 48 }]);
+    expect(mob.map((l) => l.rowH)).toEqual([60, 48, 48, 48, 48]);
+    expect(mob[4]).toEqual({ ...SETUP_MOB_LEVELS[4], rowH: 48 });
   });
 });
 
 describe('shared level', () => {
-  it('needs less room at every denser level', () => {
-    for (const { need } of Object.values(SHARED_FIT))
+  it('has a height for every level and needs less room at every denser one', () => {
+    for (const [tier, { need, card }] of Object.entries(SETUP_FIT)) {
+      const levels = (tier === 'mob' ? SETUP_MOB_LEVELS : SETUP_DESK_LEVELS).length;
+      expect([need.length, card.length]).toEqual([levels, levels]);
       for (let i = 1; i < need.length; i++) expect(need[i]).toBeLessThanOrEqual(need[i - 1]!);
+    }
   });
 
   it('picks the roomiest level the window allows, the densest when none fits', () => {
-    const { need } = SHARED_FIT.wide;
+    const { need } = SETUP_FIT.wide;
     expect(sharedLevel(1280, need[0]!, true, 7)).toBe(0);
     expect(sharedLevel(1280, need[0]! - 1, true, 7)).toBe(1);
     expect(sharedLevel(1280, 300, true, 7)).toBe(need.length - 1);
@@ -147,7 +146,7 @@ describe('shared level', () => {
   });
 
   it('gives the desktop card its height, none on mobile', () => {
-    expect(sharedCardH(1280, true, 0)).toBe(SHARED_FIT.wide.card[0]);
+    expect(sharedCardH(1280, true, 0)).toBe(SETUP_FIT.wide.card[0]);
     expect(sharedCardH(393, false, 0)).toBeNull();
   });
 });

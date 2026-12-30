@@ -7,14 +7,14 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/invite-heads.ts`) in the
  * setup's six steps (`#lib/setup-heads.ts`).
  */
-import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
+import type { SetupHead, SetupIntro } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 
-export function invitationHeads(app: string, inviter: string | null): StepHead[] {
+export function invitationHeads(app: string, inviter: string | null): SetupHead[] {
   return locales.flatMap((locale) => {
     const o = { locale };
-    const plain = (text: string): IntroParts => [text, '', ''];
+    const plain = (text: string): SetupIntro => [text, '', ''];
     const from = inviter || m.invite_from_fallback_subject({}, o);
     return [
       {

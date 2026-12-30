@@ -1,7 +1,7 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/auth-fit.test.ts`).
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { AuthFit } from '#lib/auth-fit.svelte.ts';
+import { SetupFit } from './setup-fit.svelte.ts';
 
 /** Page whose content is `content` px high in a window of `height` px. */
 function page() {
@@ -15,7 +15,7 @@ function page() {
       return this.height;
     },
   };
-  const fit = new AuthFit({
+  const fit = new SetupFit({
     root: () => root as unknown as HTMLElement,
     card: () => undefined,
     levels: () => 7,
@@ -26,7 +26,7 @@ function page() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('AuthFit', () => {
+describe('SetupFit', () => {
   it('refits after gradual resizing of 1 px steps', async () => {
     const { root, fit } = page();
     fit.relayout(1280, 800);
@@ -136,7 +136,7 @@ describe('AuthFit', () => {
         },
       };
       const shown: ('en' | 'de')[] = [];
-      const fit: AuthFit = new AuthFit({
+      const fit: SetupFit = new SetupFit({
         root: () => root as unknown as HTMLElement,
         card: () => undefined,
         levels: () => 7,
@@ -159,7 +159,7 @@ describe('AuthFit', () => {
 
   it('starts at the level the steps share and only goes denser from there', async () => {
     const { root, fit } = page();
-    const shared = new AuthFit({
+    const shared = new SetupFit({
       root: () => root as unknown as HTMLElement,
       card: () => undefined,
       levels: () => 7,
@@ -187,7 +187,7 @@ describe('AuthFit', () => {
       clientHeight: 620,
     };
     let typing = false;
-    const fit = new AuthFit({
+    const fit = new SetupFit({
       root: () => root as unknown as HTMLElement,
       card: () => card as unknown as HTMLElement,
       levels: () => 5,

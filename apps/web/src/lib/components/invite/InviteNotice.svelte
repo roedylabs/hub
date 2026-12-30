@@ -25,8 +25,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { resolve } from '$app/paths';
-  import { FieldMessage, Icon, ui } from '@roedy/ui';
-  import { isMobileWidth } from '#lib/auth-layout.ts';
+  import { FieldMessage, Icon, isSetupMobile, ui } from '@roedy/ui';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import type { InviteFlow } from '#lib/invite.svelte.ts';
@@ -111,7 +110,7 @@
     void tick().then(() => {
       const heading = targets.get('heading');
       said = heading === document.activeElement;
-      if (!said) heading?.focus(isMobileWidth(ui.width) ? undefined : { preventScroll: true });
+      if (!said) heading?.focus(isSetupMobile(ui.width) ? undefined : { preventScroll: true });
     });
   });
 </script>

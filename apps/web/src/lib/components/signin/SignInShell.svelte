@@ -1,6 +1,6 @@
 <!--
   Frame of the sign-in's steps (email, password, code, recovery code) on the
-  shared guest-page frame (`AuthFrame` with `compact`). Desktop: one narrow
+  setup's card (`CardFrame` of `@roedy/ui` with `compact`). Desktop: one narrow
   card in the middle of the empty canvas with the deck tilted behind it; its
   top row holds the brand, the language and the light/dark button; under it
   the hero tile (the step's icon on the accent, tilted like the logo; rose
@@ -32,10 +32,23 @@
   import { onMount, tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { PALETTE } from '@roedy/tokens';
-  import AuthFrame from '#lib/components/auth/AuthFrame.svelte';
-  import { Icon, type IconName, plainClick, ui } from '@roedy/ui';
-  import { DESK_LEVELS, MOB_LEVELS, isMobileWidth, stepLook, type Look } from '#lib/auth-layout.ts';
+  import {
+    CardFrame,
+    Icon,
+    type IconName,
+    isSetupMobile,
+    type ModeName,
+    plainClick,
+    type SetupLook,
+    stepLook,
+    ui,
+  } from '@roedy/ui';
+  import { LOGOS } from '#lib/brand.ts';
+  import type { Lang } from '#lib/locale.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { guest } from '#lib/state/guest.svelte.ts';
+  import { prefs } from '#lib/state/prefs.svelte.ts';
+  import { session } from '#lib/state/session.svelte.ts';
 
   interface Props {
     docTitle: string;
@@ -116,6 +129,8 @@
     center = false,
   }: Props = $props();
 
+  $effect(() => guest.entitle(docTitle));
+
   let form: HTMLFormElement | undefined = $state();
   let heading: HTMLElement | undefined = $state();
   const busy = $derived(!!primary?.busy);
@@ -123,7 +138,7 @@
 
   /** A result screen: the heading gets the focus on entering (desktop without scrolling), under "No connection" later. */
   const focusNow = () =>
-    void tick().then(() => heading?.focus(isMobileWidth(ui.width) ? undefined : { preventScroll: true }));
+    void tick().then(() => heading?.focus(isSetupMobile(ui.width) ? undefined : { preventScroll: true }));
   let focusLater = false;
   onMount(() => {
     if (hasForm) return;
@@ -137,9 +152,9 @@
   });
 
   /** One fixed look per width: the narrow card on desktop, the panel on mobile. */
-  function lookOf(w: number): Look {
-    const mobile = isMobileWidth(w);
-    const base = stepLook(w, false, 0, DESK_LEVELS, MOB_LEVELS);
+  function lookOf(w: number): SetupLook {
+    const mobile = isSetupMobile(w);
+    const base = stepLook(w, false, 0);
     return mobile
       ? { ...base, rootPad: '0', mainPad: '0 10px', cardMaxW: 'none', cardPad: '26px 22px 24px', stepM: '0' }
       : { ...base, rootPad: '0', mainPad: '48px 24px', cardMaxW: '452px', cardPad: '30px 36px 36px', stepM: '0' };
@@ -214,7 +229,7 @@
   {/if}
 {/snippet}
 
-{#snippet content(look: Look)}
+{#snippet content(look: SetupLook)}
   <div class="body" style:--f-ctl="54px">
     <div class="hero" style:margin-top={look.mobile ? '0' : '26px'}>
       <span class="float" class:on={tile.float}>
@@ -277,17 +292,16 @@
   </svelte:element>
 {/snippet}
 
-<AuthFrame
-  {docTitle}
-  themeToggle
-  langToggle
+<CardFrame
+  logo={LOGOS.hub}
+  appName={session.appName}
+  onlang={(lang: Lang) => prefs.set({ lang })}
+  onmode={(mode: ModeName) => prefs.set({ mode })}
   compact
   topBack={back ? { label: backText, onclick: goBack, disabled: busy } : undefined}
   {center}
   {hidden}
   {reg}
-  levels={() => 1}
-  columns={false}
   lookOf={(w: number) => lookOf(w)}
   onkey={onKey}
   {content}

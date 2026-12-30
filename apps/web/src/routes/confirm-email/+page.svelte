@@ -22,8 +22,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { FieldMessage, Icon, type IconName, Reconnect, ui, waitText } from '@roedy/ui';
-  import { isMobileWidth } from '#lib/auth-layout.ts';
+  import { FieldMessage, Icon, type IconName, isSetupMobile, Reconnect, ui, waitText } from '@roedy/ui';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { EmailConfirmFlow } from '#lib/email-confirm.svelte.ts';
@@ -191,7 +190,7 @@
     // the focus where it is, mostly on the heading already.
     if (now !== heading && (asked || !now || now === document.body)) {
       said = '';
-      heading?.focus(isMobileWidth(ui.width) ? undefined : { preventScroll: true });
+      heading?.focus(isSetupMobile(ui.width) ? undefined : { preventScroll: true });
     } else said = 'state';
   });
 

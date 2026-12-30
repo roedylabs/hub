@@ -9,9 +9,9 @@
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { Icon, ui } from '@roedy/ui';
-  import { codesCols, type Look } from '#lib/auth-layout.ts';
+  import { Icon, type SetupLook, ui } from '@roedy/ui';
   import { Copied } from '#lib/clipboard.svelte.ts';
+  import { codesCols } from '#lib/components/auth/recovery-levels.ts';
   import { downloadCodes } from '#lib/download.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
@@ -20,7 +20,7 @@
     codes: readonly string[];
     /** The account the codes belong to (named in the download). */
     email: string;
-    look: Look;
+    look: SetupLook;
     /** Per level: height of a row, size of the codes, padding and gap of the card (px); three columns if there is room. */
     rowH: number;
     fs: number;

@@ -96,3 +96,20 @@ export function connectSettings(settings: Partial<UiSettings>): void {
 export function settings(): UiSettings {
   return current.settings;
 }
+
+/** The language a page is measured in for a moment; `null`: none, the texts are in the chosen one. */
+let measured = $state<Lang | null>(null);
+
+/**
+ * The language the texts are in: the chosen one, except while a setup is measured in the other one too, so that both
+ * get the same sizes (`SetupShell`). The package's texts follow it (`texts()`), and an app gives it to its own, such
+ * as `overwriteGetLocale(textLang)` with Paraglide. Everything else, the formats too, follows `settings().lang()`.
+ */
+export function textLang(): Lang {
+  return measured ?? current.settings.lang();
+}
+
+/** Puts the texts in `lang` while a page is measured in it; `null`: back to the chosen language. */
+export function measureLang(lang: Lang | null): void {
+  measured = lang;
+}

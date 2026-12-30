@@ -13,11 +13,10 @@
 -->
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { emailParts, Icon, type IconName } from '@roedy/ui';
+  import { deskLevels, emailParts, Icon, type IconName, mobLevels, type SetupLook } from '@roedy/ui';
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
-  import { deskLevels, mobLevels, setupFrame } from '#lib/components/setup/frame.ts';
+  import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
-  import type { Look } from '#lib/auth-layout.ts';
   import type { InviteFlow } from '#lib/invite.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
@@ -81,7 +80,7 @@
   onsubmit={() => flow.accept()}
   reg={targets.reg}
 >
-  {#snippet fields(look: Look, level: number)}
+  {#snippet fields(look: SetupLook, level: number)}
     {@const table = look.mobile ? mob : desk}
     {@const x = table[Math.min(level, table.length - 1)]!}
     <!-- Here, not in the intro: the densest level has none. -->
