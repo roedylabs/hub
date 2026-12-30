@@ -21,7 +21,7 @@ test('a published attachment works on the app’s own element', async () => {
   render(Page);
   await fireEvent.pointerEnter(screen.getByRole('button', { name: 'Report' }), { pointerType: 'mouse' });
   await vi.advanceTimersByTimeAsync(TIP_DELAY);
-  expect(screen.getByRole('tooltip').textContent).toBe('Report');
+  expect(screen.getByRole('tooltip').textContent?.trim()).toBe('Report');
   vi.useRealTimers();
 });
 

@@ -5,7 +5,7 @@ origin: everything several apps need is built here, the apps (separate container
 specific to them. Backend: Rust (axum, SQLite) in `crates/server`, binary `roedy-hub`. Web app:
 Svelte 5 / SvelteKit SPA in `apps/web`. Packages the hub publishes for the apps, used by the web
 app from the workspace: `packages/tokens` (`@roedy/tokens`, design tokens, the source), `packages/ui` (`@roedy/ui`,
-shared Svelte components, actions and helpers with their own en/de texts). Toolchain: Node 26, pnpm 12, Rust stable.
+shared Svelte components, attachments and helpers with their own en/de texts). Toolchain: Node 26, pnpm 12, Rust stable.
 `../mail` is the archived standalone Roedy Mail (`mail-standalone`): a reference only, read-only from here.
 
 ## Key documents
