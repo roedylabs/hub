@@ -45,6 +45,7 @@ export { default as SettingsSwitch } from './components/settings/SettingsSwitch.
 export { default as CardFrame } from './components/setup/CardFrame.svelte';
 export { default as FieldMessage } from './components/setup/FieldMessage.svelte';
 export { default as SetupShell } from './components/setup/SetupShell.svelte';
+export { default as SetupSummary } from './components/setup/SetupSummary.svelte';
 export { default as TextField } from './components/setup/TextField.svelte';
 export { default as Sheet } from './components/Sheet.svelte';
 export { sheetClose } from './sheet-close.ts';
@@ -95,6 +96,8 @@ export {
   mobLevels,
   SETUP_FIT,
   stepLook,
+  SUMMARY_DESK,
+  SUMMARY_MOB,
   type SetupDeskLevel,
   type SetupFitTable,
   type SetupHead,

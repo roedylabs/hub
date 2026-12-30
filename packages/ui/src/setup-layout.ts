@@ -261,6 +261,19 @@ export function mobLevels<X extends object>(extra: readonly X[], own: object = {
   return SETUP_MOB_LEVELS.map((l, i) => ({ ...l, ...own, ...extra[Math.min(i, extra.length - 1)]! }));
 }
 
+/** Space between the summary (`SetupSummary`) and a message under it per level, tighter than between other fields. */
+const SUMMARY_GAP_M = ['20px', '18px', '14px', '12px', '12px', '10px', '10px'];
+
+/** Desktop levels of a step with the summary: in one column it starts one section gap (`gap`) below the intro. */
+export const SUMMARY_DESK: readonly SetupDeskLevel[] = SETUP_DESK_LEVELS.map((l, i) => ({
+  ...l,
+  gapM: SUMMARY_GAP_M[i]!,
+  fieldsTop: l.gap,
+}));
+
+/** Mobile levels of a step with the summary, as `SUMMARY_DESK`. */
+export const SUMMARY_MOB: readonly SetupMobLevel[] = SETUP_MOB_LEVELS.map((l) => ({ ...l, fieldsTop: l.gap }));
+
 /** Layout tier of the height-fit table: mobile, one column (narrow below 700 px), two columns (wide from 1000 px). */
 export type SetupFitTier = 'mob' | 'narrow' | 'mid' | 'two' | 'wide';
 

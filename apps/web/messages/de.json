@@ -834,8 +834,6 @@
   "setup_review_app": "Authenticator-App",
   "setup_review_codes": "Wiederherstellungscodes",
   "setup_review_codes_value": "10 Codes aufbewahrt",
-  "setup_review_edit": "Ändern",
-  "setup_review_edit_label": "{label} ändern",
   "setup_review_email": "E-Mail-Adresse",
   "setup_review_intro": "Prüfen Sie die Angaben. Nach dem Abschluss ist der Setup-Token ungültig.",
   "setup_review_intro_short": "Prüfen Sie die Angaben.",

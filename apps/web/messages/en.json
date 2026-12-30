@@ -834,8 +834,6 @@
   "setup_review_app": "Authenticator app",
   "setup_review_codes": "Recovery codes",
   "setup_review_codes_value": "10 codes saved",
-  "setup_review_edit": "Change",
-  "setup_review_edit_label": "Change {label}",
   "setup_review_email": "Email address",
   "setup_review_intro": "Review the details. After you finish, the setup token is no longer valid.",
   "setup_review_intro_short": "Review the details.",
