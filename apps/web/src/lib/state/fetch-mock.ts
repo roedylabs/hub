@@ -11,8 +11,8 @@ export interface Call {
   account: string | null;
 }
 
-/** `raw` is sent as it is (e.g. a CSV file), `body` as JSON. */
-type Answer = { status?: number; body?: unknown; raw?: string };
+/** `raw` is sent as it is (e.g. a CSV file, or a stream that breaks off), `body` as JSON. */
+type Answer = { status?: number; body?: unknown; raw?: string | ReadableStream };
 type Reply = Answer | ((call: Call) => Answer | Promise<Answer>);
 
 /**

@@ -1,7 +1,7 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/state/network.test.ts`) without the JMAP client's error type and the
 // Stalwart sign-in: an app's own errors without a response are set as `network.unanswered`.
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { NetworkError, api } from '../api.ts';
+import { NetworkError, api, apiBlob } from '../api.ts';
 import { devLog } from './devlog.svelte.ts';
 import { ASK_MS, Network, PROBE_MS, appFetch, isUnanswered, network, pollVisible } from './network.svelte.ts';
 
@@ -468,6 +468,92 @@ describe('appFetch', () => {
       return returned;
     }
     const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+    describe('whose body breaks off after the headers, as `api` finds out', () => {
+      /** The headers come at once; the body breaks off when the test says so. */
+      function begun() {
+        const { promise, resolve } = Promise.withResolvers<unknown>();
+        const start = (body: ReadableStreamDefaultController) => void promise.then((error) => body.error(error));
+        return { reply: () => Promise.resolve(new Response(new ReadableStream({ start }))), fail: resolve };
+      }
+      const breaksOff: Reply = () =>
+        Promise.resolve(new Response(new ReadableStream({ start: (body) => body.error(failed) })));
+
+      it.each([
+        ['api', () => api('GET', 'users'), {}],
+        ['apiBlob', async () => (await apiBlob('GET', 'users')).text(), '{}'],
+      ])('goes out once more all the same (`%s`)', async (_, run, result) => {
+        const sent = hub({ [USERS]: [breaksOff, answers], [QUESTION]: [answers] });
+        const returned = returns();
+        expect(await run()).toEqual(result);
+        expect(sent).toEqual([USERS, QUESTION, USERS]);
+        expect(network.offline).toBe(false);
+        expect(returned).not.toHaveBeenCalled();
+      });
+
+      // Headers have counted as an answer: if the body breaks off, the hub is asked again whether it is still there.
+      const NEITHER = [USERS, QUESTION, USERS];
+      it.each([
+        ['neither had headers', fails, fails, NEITHER],
+        ['the second one broke off', fails, breaksOff, [...NEITHER, QUESTION]],
+        ['the first one broke off', breaksOff, fails, NEITHER],
+        ['both broke off', breaksOff, breaksOff, [...NEITHER, QUESTION]],
+      ])('has two tries, no third one: %s', async (_, first, second, all) => {
+        const sent = hub({ [USERS]: [first, second, answers], [QUESTION]: [answers] });
+        await expect(api('GET', 'users')).rejects.toBeInstanceOf(NetworkError);
+        expect(sent).toEqual(all);
+        expect(network.offline).toBe(false);
+      });
+
+      it.each([
+        ['no headers', fails],
+        ['a body that broke off', breaksOff],
+      ])('means a lost connection on the second try, too, if the hub is silent by then: after %s', async (_, first) => {
+        const sent = hub({ [USERS]: [first, breaksOff], [QUESTION]: [answers, fails] });
+        await expect(api('GET', 'users')).rejects.toBeInstanceOf(NetworkError);
+        expect(sent).toEqual([USERS, QUESTION, USERS, QUESTION]);
+        expect(network.offline).toBe(true);
+      });
+
+      it('goes out anew with both its tries if its own headers brought the connection back', async () => {
+        const sent = hub({ [USERS]: [breaksOff, breaksOff, answers], [QUESTION]: [answers] });
+        network.record(location.origin, false);
+        const returned = returns();
+        expect(await api('GET', 'users')).toEqual({});
+        expect(sent.filter((request) => request === USERS)).toHaveLength(3);
+        expect(returned).toHaveBeenCalledOnce();
+      });
+
+      it('has two tries, no third one, once it has gone out anew without headers', async () => {
+        const first = Promise.withResolvers<Response>();
+        const sent = hub({ [USERS]: [() => first.promise, breaksOff, breaksOff, answers], [QUESTION]: [answers] });
+        const run = api('GET', 'users').catch((error: unknown) => error);
+        await settled();
+        for (const online of [false, true]) network.record(location.origin, online);
+        first.reject(failed);
+        expect(await run).toBeInstanceOf(NetworkError);
+        expect(sent.filter((request) => request === USERS)).toHaveLength(3);
+      });
+
+      it.each([
+        ['is a POST: it has arrived', 'POST', null],
+        ['was cancelled', 'GET', new DOMException('gone', 'AbortError')],
+        ['has run out of time', 'GET', new DOMException('too long', 'TimeoutError')],
+      ] as const)('stays the only one when it %s', async (_, method, reason) => {
+        const own = `${method} /api/v1/users`;
+        const first = begun();
+        const sent = hub({ [own]: [first.reply, answers], [QUESTION]: [answers] });
+        const ctrl = new AbortController();
+        const run = api(method, 'users', undefined, { signal: ctrl.signal }).catch((error: unknown) => error);
+        await settled();
+        for (const online of [false, true]) network.record(location.origin, online);
+        if (reason) ctrl.abort(reason);
+        first.fail(reason ?? failed);
+        expect(await run).toBeInstanceOf(NetworkError);
+        expect(sent.filter((request) => request === own)).toHaveLength(1);
+        expect(network.offline).toBe(false);
+      });
+    });
 
     it.each(['GET', 'HEAD'])('goes out once more as a %s when the hub is there: nothing was lost', async (method) => {
       const own = `${method} /api/v1/users`;

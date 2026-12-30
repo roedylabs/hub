@@ -109,8 +109,8 @@ const THEN = new Map<Component, [path: string, answer: object]>([
 
 const lost = () => Promise.reject(new TypeError('offline'));
 
-/** Opens a page whose requests get no answer at `first`, and everything after that. */
-function open(component: Component, answers: object, ...first: (() => Promise<never>)[]) {
+/** Opens a page whose requests get these answers, or none, at `first`, and everything after that. */
+function open(component: Component, answers: object, ...first: ApiRoutes[string]) {
   const api: ApiRoutes = {};
   for (const [path, body] of Object.entries(answers)) api[`GET ${path}`] = [...first, { body }, { body }];
   const then = THEN.get(component);
@@ -153,21 +153,33 @@ describe('Once the connection is back', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  it.each(PAGES)('loads what was on its way then and fails only now: %s', async (_, component, failed, answers) => {
-    const fails: (() => void)[] = [];
-    const waits = () => new Promise<never>((__, reject) => fails.push(() => reject(new TypeError('offline'))));
-    // Then once more without an answer, though the hub is there.
-    const { api, asked, paths } = open(component, answers, waits, lost);
-    api[ASKED] = Array.from({ length: 20 }, () => ({ body: {} }));
-    await vi.waitFor(() => expect(fails).toHaveLength(Object.keys(answers).length));
-    network.record(location.origin, false);
-    network.record(location.origin, true);
-    await settle();
-    expect(paths(0)).toHaveLength(fails.length);
-    for (const fail of fails) fail();
-    await asked(0, 3);
-    expect(screen.queryAllByText(failed)).toEqual([]);
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  type Fail = (error: Error) => void;
+  /** How a request on its way ends; `fails` gets what makes it. */
+  const ENDS: [how: string, reply: (fails: Fail[]) => ApiRoutes[string][number]][] = [
+    ['without an answer', (fails) => () => new Promise<never>((_, reject) => fails.push(reject))],
+    [
+      'with one that breaks off',
+      (fails) => () => ({
+        raw: new ReadableStream({ start: (body) => void fails.push((error) => body.error(error)) }),
+      }),
+    ],
+  ];
+  describe.each(ENDS)('loads what was on its way then and ends only now, %s', (_, reply) => {
+    it.each(PAGES)('%s', async (__, component, failed, answers) => {
+      const fails: Fail[] = [];
+      // Then once more without an answer, though the hub is there.
+      const { api, asked, paths } = open(component, answers, reply(fails), lost);
+      api[ASKED] = Array.from({ length: 20 }, () => ({ body: {} }));
+      await vi.waitFor(() => expect(fails).toHaveLength(Object.keys(answers).length));
+      network.record(location.origin, false);
+      network.record(location.origin, true);
+      await settle();
+      expect(paths(0)).toHaveLength(fails.length);
+      for (const fail of fails) fail(new TypeError('offline'));
+      await asked(0, 3);
+      expect(screen.queryAllByText(failed)).toEqual([]);
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
   });
 
   it.each(PAGES)('leaves alone what is there: %s', async (_, component, failed, answers) => {
