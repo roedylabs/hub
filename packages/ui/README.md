@@ -435,10 +435,11 @@ What the frame does by itself, and what is up to the app:
   once. `heads` keeps the room for the heading and intro of every step in every
   language: the overview below them stays where it is.
 - **Language and colour scheme.** The two buttons show what the connected settings
-  say and hand the choice to `onlang` and `onmode`. Until it is paired the app's
-  server does not know who is there, but the page does, from the browser
-  (`connectHub()`): the example starts with that and keeps what is chosen for as
-  long as the page is open.
+  say and hand the choice to `onlang` and `onmode`. Setting the scheme on the page
+  is up to the app too, as in the example (`applyTheme()`): without it the page
+  stays dark. Until it is paired the app's server does not know who is there, but
+  the page does, from the browser (`connectHub()`): the example starts with that
+  and keeps what is chosen for as long as the page is open.
 - **Focus.** `reg` gives an attachment for the heading and the card. The
   example moves the focus to the new step's heading.
 - **The page around it.** The frame is a whole page with its own `<main>`, so it
