@@ -728,7 +728,6 @@
   title={m.nav_users()}
   lead={m.nav_users_desc()}
   cards={slots}
-  busy={p.status === 'loading'}
   {action}
   bar={sel ? 'selection' : null}
   {isMobile}

@@ -23,11 +23,12 @@ export const INK_SHADOWS = {
 /**
  * A bottom sheet on the phone, the same in light and dark (Roedy Webmail's): `--sheet-sh` a hairline along its
  * top edge, its shadow upward and its own colour carried on below it, so that springing back or a pull upward
- * never opens a gap at the screen's edge; `--grab` its grab handle. Both follow the mode's `--fg` and `--pop`.
+ * never opens a gap at the screen's edge – only below it, its round corners stay free; `--grab` its grab handle.
+ * Both follow the mode's `--fg` and `--pop`.
  */
 export const SHEET_VARS = {
   '--sheet-sh':
-    '0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 60px var(--pop)',
+    '0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 0 var(--pop)',
   '--grab': 'color-mix(in oklab, var(--fg) 26%, transparent)',
 } as const satisfies CssVars;
 
@@ -47,6 +48,8 @@ export const MODES = {
     '--ink': '#2b221c',
     '--inkfg': '#fffaf3',
     '--hov': 'rgba(70,45,20,0.055)',
+    /** Mixed into a colour it darkens it, in both modes: a control on --danger under the pointer. */
+    '--shade': '#000000',
     '--scrim': 'rgba(43,34,28,0.26)',
     '--danger': '#b3412e',
     '--warn': '#9a5d0a',
@@ -84,6 +87,7 @@ export const MODES = {
     '--ink': '#f4ece2',
     '--inkfg': '#221d19',
     '--hov': 'rgba(255,240,220,0.055)',
+    '--shade': '#000000',
     '--scrim': 'rgba(0,0,0,0.45)',
     '--danger': '#f0a594',
     '--warn': '#eec27c',

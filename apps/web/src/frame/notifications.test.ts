@@ -10,7 +10,7 @@ vi.mock('./live.ts', () => ({
   },
 }));
 
-const { ALL, byDay, localPath, newest, Notifications, PAGE, parseList, READ_URL, sourceOf, when } =
+const { ALL, byDay, localPath, newest, Notifications, ONCE_MORE_MS, PAGE, parseList, READ_URL, sourceOf, when } =
   await import('./notifications.ts');
 const { onReplaced, replaced } = await import('./base.ts');
 type Change = import('./notifications.ts').NotificationsChange;
@@ -559,6 +559,105 @@ describe('a fetch that fails', () => {
     expect(changes.at(-1)).toEqual({});
     await store.refresh();
     expect(store.failure).toBeNull();
+  });
+
+  it.each([
+    ['the page is shown again', () => document.dispatchEvent(new Event('visibilitychange'))],
+    ['the connection is back', () => dispatchEvent(new Event('online'))],
+  ])('is made up for as soon as %s, and only once', async (_, happens) => {
+    const calls = mockHub(ok(LIST), refused(), ok(LIST));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    // Fresh as the list is, nothing asks for another one.
+    happens();
+    await settle();
+    expect(calls).toHaveLength(1);
+    // The number grows, the list to it does not come.
+    count(3);
+    await settle();
+    expect(calls).toHaveLength(2);
+    happens();
+    await settle();
+    expect(calls).toHaveLength(3);
+    expect(store.failure).toBeNull();
+    happens();
+    await settle();
+    expect(calls).toHaveLength(3);
+  });
+
+  describe('while someone looks at the list', () => {
+    const later = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: NOW });
+    });
+
+    it('is followed by one more after a moment, which brings what the number counts already', async () => {
+      const newer = listOf([sent('N4', 0), ...LIST.notifications]);
+      const calls = mockHub(ok(LIST), refused(), ok(newer));
+      const store = new Notifications();
+      connect(store, { shown: () => true });
+      await later(0);
+      count(3);
+      await later(ONCE_MORE_MS - 1);
+      expect(shown(store)).toBe('N3* N2* N1');
+      expect(calls).toHaveLength(2);
+      await later(1);
+      expect(calls).toHaveLength(3);
+      expect(shown(store)).toBe('N4* N3* N2* N1');
+    });
+
+    it('is followed by no third one if that fails too, until the next count', async () => {
+      const calls = mockHub(ok(LIST));
+      const store = new Notifications();
+      connect(store, { shown: () => true });
+      await later(0);
+      count(3);
+      await later(20 * ONCE_MORE_MS);
+      expect(calls).toHaveLength(3);
+      count(4);
+      await later(20 * ONCE_MORE_MS);
+      expect(calls).toHaveLength(5);
+    });
+
+    it('waits for the next look when nobody looks any more by then, and is not needed after another one', async () => {
+      const calls = mockHub(ok(LIST), refused(), refused(), ok(LIST));
+      const store = new Notifications();
+      let open = true;
+      connect(store, { shown: () => open });
+      await later(0);
+      count(3);
+      await later(0);
+      open = false;
+      await later(20 * ONCE_MORE_MS);
+      expect(calls).toHaveLength(2);
+      // Opened again: that asks, and fails; the next count comes before the one more.
+      open = true;
+      store.freshen();
+      await later(ONCE_MORE_MS - 1);
+      expect(calls).toHaveLength(3);
+      count(2);
+      await later(20 * ONCE_MORE_MS);
+      expect(calls).toHaveLength(4);
+      expect(shown(store)).toBe('N3* N2* N1');
+    });
+
+    it('is left to "Try again" where there is no list at all, and to the next account once it is another one', async () => {
+      const calls = mockHub(refused(), ok(LIST), refused());
+      const store = new Notifications();
+      connect(store, { shown: () => true });
+      await later(20 * ONCE_MORE_MS);
+      expect(calls).toHaveLength(1);
+      await store.retry();
+      count(3);
+      await later(0);
+      expect(calls).toHaveLength(3);
+      store.reset();
+      await later(0);
+      expect(calls).toHaveLength(4);
+      await later(20 * ONCE_MORE_MS);
+      expect(calls).toHaveLength(4);
+    });
   });
 
   it('is none when the session is over: signed out, nothing unread', async () => {

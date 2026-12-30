@@ -29,12 +29,13 @@
  * notification that arrives while the page is open is announced politely
  * (live region).
  *
- * Accessibility: a non-modal dialog (`role="dialog"`, not a menu, since
- * every row has two actions) labelled by its title; the button says how
- * many are unread. Escape closes it and returns focus to the button, Tab
- * out of it or a click outside closes it; ↑/↓ move between the rows. Under
- * a modal dialog that comes over it ("No connection") it stays open as it
- * is, and shows what is new after it.
+ * Accessibility: a dialog (`role="dialog"`, not a menu, since every row has
+ * two actions) labelled by its title, modal only as the sheet; the button
+ * says how many are unread. Escape closes it and returns focus to the button,
+ * a click outside closes it, and so does Tab out of the panel at the button;
+ * in the sheet Tab goes round. ↑/↓ move between the rows. Under a modal
+ * dialog that comes over it ("No connection") it stays open as it is, and
+ * shows what is new after it.
  *
  * Plain DOM in a shadow root without dependencies at runtime, like the app
  * switcher (the gestures come from `@roedy/ui/swipe`, plain DOM as well): a
@@ -48,7 +49,7 @@
  * `change` (bubbles, `detail.unread`) when the number changes. Parts:
  * `button`, `badge`, `panel`.
  */
-import { adoptStyles, signInPath } from './base.ts';
+import { adoptStyles, plainClick, signInPath } from './base.ts';
 import { BELL_CSS, LIST_MAX } from './bell-styles.ts';
 import { icon, type IconName } from './icons.ts';
 import { Layer } from './layer.ts';
@@ -337,7 +338,11 @@ export class RoedyNotificationBell extends HTMLElement {
       pill.textContent = fill(this.#messages().new, { count: unread });
       pill.hidden = unread === 0;
     }
-    if (markAll) markAll.disabled = unread === 0;
+    if (markAll) {
+      // Read all of them, here or on another device: disabled it cannot keep the focus.
+      if (unread === 0 && markAll === this.#shadow.activeElement) this.#pop.focus();
+      markAll.disabled = unread === 0;
+    }
     const read = new Set(view.kind === 'ready' ? view.items.filter((n) => n.read).map((n) => n.id) : []);
     for (const row of this.#pop.querySelectorAll<HTMLElement>('.row.unread')) {
       if (read.has(row.dataset.id ?? '')) this.#markRow(row);
@@ -385,7 +390,7 @@ export class RoedyNotificationBell extends HTMLElement {
       markAll.title = t.markAll;
       markAll.disabled = unread === 0;
       markAll.append(icon(doc, 'checks'));
-      markAll.addEventListener('click', () => this.#markAll());
+      markAll.addEventListener('click', () => void notifications.markAll());
       acts.append(markAll);
     }
     const settings = doc.createElement('a');
@@ -395,6 +400,7 @@ export class RoedyNotificationBell extends HTMLElement {
     settings.setAttribute('aria-label', t.settings);
     settings.title = t.settings;
     settings.append(icon(doc, 'settings'));
+    settings.addEventListener('click', this.#follow);
     acts.append(settings);
     this.#head.replaceChildren(title, pill, acts);
     this.#all.hidden = view.kind === 'signed-out';
@@ -469,6 +475,7 @@ export class RoedyNotificationBell extends HTMLElement {
       signIn.dataset.key = 'sign-in';
       signIn.href = signInPath(doc.location);
       signIn.append(icon(doc, 'signIn'), doc.createTextNode(t.signIn));
+      signIn.addEventListener('click', this.#follow);
       box.append(art('bell'), text('p', 's-title', t.signedOut), signIn);
     } else {
       box.append(art('bell'), text('p', 's-title', t.emptyTitle), text('p', 's-text', t.emptyText));
@@ -566,13 +573,6 @@ export class RoedyNotificationBell extends HTMLElement {
     if (item.link) this.close();
   }
 
-  #markAll() {
-    // The button is disabled now: keep focus in the panel.
-    const hadFocus = this.#shadow.activeElement?.classList.contains('mark-all');
-    void notifications.markAll();
-    if (hadFocus) this.#pop.focus();
-  }
-
   #remove(item: NotificationItem, row: HTMLElement) {
     // Focus moves to the next row (else the previous one, else the panel): the row goes at once.
     const rows = this.#openItems();
@@ -588,11 +588,14 @@ export class RoedyNotificationBell extends HTMLElement {
     return this.ownerDocument.location.pathname.replace(/\/$/, '') === ALL_PATH;
   }
 
+  /** The settings and the sign-in: the panel closes, as the page may open the link without being loaded anew. */
+  readonly #follow = (event: MouseEvent) => {
+    if (plainClick(event)) this.#layer.dismiss();
+  };
+
   /** "All notifications": the link opens the page, where that is open already the panel only closes. */
   #openAll(event: MouseEvent) {
-    // With a modifier key the browser opens a tab or window of its own.
-    const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
-    if (modified || !this.#onPage()) return this.close();
+    if (!plainClick(event) || !this.#onPage()) return this.close();
     event.preventDefault();
     this.#layer.glideOut();
   }

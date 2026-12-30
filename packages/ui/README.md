@@ -99,7 +99,9 @@ A component styles `:focus-visible` only where it differs:
   `outline: var(--ring-w-l) solid var(--ring)`.
 - A field shows the focus with its border in `--deep` instead.
 - A bar that floats over the page says how much of its foot it takes, so that
-  what gets the focus stays clear of it: `scroll-padding-bottom`.
+  what gets the focus stays clear of it: `scroll-padding-bottom`. One that comes
+  later can cover the field that has the focus already: it scrolls it clear, as
+  `DirtyBar` does.
 
 What is off or busy (`aria-disabled`, `aria-busy`) has a ring in the text's
 colour, `--fg`, which stands out even where the control fades to half its
@@ -126,7 +128,7 @@ tokens: README of `@roedy/tokens` › Focus ring.
 | Actions | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `closeOnOutside` (closes an open popup with a click outside it or once the focus moves on, but not under a dialog with `aria-modal` laid over the page), `dialogDrag` and the swipe gestures (`swipe.ts`: `dragSheet`, `closeSheet`, `stopClosing`, `swipeToast`; plain DOM without Svelte also as `@roedy/ui/swipe`) |
 | Shell state | `ui` (layout by the window's width, `width` and `height` in the pixels of the zoomed page, `isTight` where a small window or a large font leaves less room than the layout is drawn for, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more and names the page's account; `pollVisible`), `devLog` (developer log) |
 | Shared settings and account | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`), `account` (whose the page is: `pageAccount`, `ACCOUNT_HEADER`, `connectAccount`) |
-| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries, see [A lost connection](#a-lost-connection)), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
+| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries, see [A lost connection](#a-lost-connection)), `DialogRoom` (a dialog in a window too low for it, see [Room for a dialog](#room-for-a-dialog)), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
 | Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()` |
 | Testing (`@roedy/ui/testing`, needs `axe-core`) | `pointer`/`swipe` gestures and a zoomed page (`zoomPage()`) in jsdom, WCAG contrast, whether an app's colour carries its texts (`accentProblems()`), axe-core (`violations()`) |
 
@@ -147,7 +149,38 @@ being cut off or broken in the middle of a word:
   keeps to one line elsewhere takes a second one there.
 - `emailParts()` gives the parts of an address or a link between which it may
   go on in the next line, after "@", ".", "-" and "_". Put
-  `<wbr aria-hidden="true" />` between them.
+  `<wbr aria-hidden="true" />` between them. Without Svelte it also comes from
+  `@roedy/ui/email`.
+
+## Room for a dialog
+
+In a window too low for them – a phone on its side or with its keyboard open, a
+small window, large text – the package's dialogs scroll, and their buttons stay
+at the lower edge. `DialogRoom` does that for a dialog of your own:
+
+```svelte
+<script lang="ts">
+  import { DialogRoom } from '@roedy/ui';
+
+  const low = new DialogRoom();
+</script>
+
+<!-- `.dialog`: a flex column with a `max-height`, in a layer as high as the window. -->
+<div class="scroll" class:tight={low.tight} {@attach low.room}>
+  <div>
+    <label>Name <input {@attach low.field} /></label>
+    <div class="buttons" {@attach low.buttons}>…</div>
+  </div>
+</div>
+```
+
+While it is `tight`, `.scroll` scrolls (`overflow-y: auto`) and the buttons are
+`position: sticky; bottom: 0` on the dialog's ground. Neither may change how
+high everything in it is, or it would fit again because of that. A field that
+has the focus stays in sight above the buttons, also while the keyboard opens.
+In windows so low that the buttons would leave no room above them, let them
+scroll as well (`position: static`): the one with the focus ring then stays in
+sight instead.
 
 ## Texts
 

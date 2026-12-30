@@ -4,20 +4,24 @@
   (to Account); "Administration" for administrators; appearance
   (light, dark) and language (the codes) as segments, which change the
   user's shared settings; sign-out. On desktop as a popover below the
-  avatar, on mobile as the content of the sheet. Not a menu in the ARIA sense
-  (it contains radio groups), but a named group behind a toggle with
-  `aria-expanded` (disclosure pattern).
+  avatar, which scrolls where the window is too low for it, on mobile as the
+  content of the sheet. Not a menu in the ARIA sense (it contains radio
+  groups), but a named group behind a toggle with `aria-expanded` (disclosure
+  pattern).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/AccountMenu.svelte`),
   in the design of the hub's home page (canvas "Startseite").
 -->
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import { radiogroup } from '../actions/radiogroup.ts';
   import type { AccountMenuValues } from '../shell.ts';
   import { tooltip } from '../actions/tooltip.ts';
   import Icon from './Icon.svelte';
+  import { emailParts } from '../email.ts';
   import { texts } from '../i18n.ts';
   import { plainClick } from '../links.ts';
+  import { rectOf } from '../zoom.ts';
 
   const t = texts({
     en: {
@@ -58,15 +62,41 @@
     logout,
     id,
   }: Props = $props();
+
+  /**
+   * How far down the popover hangs, for its largest height: not the same everywhere, notices may lie above the header.
+   * They can come and go while it is open; it is measured again once some of it is out of the window.
+   */
+  const hang: Attachment<HTMLElement> = (pop) => {
+    const measure = () => {
+      if (pop.offsetParent) pop.style.setProperty('--from', `${rectOf(pop.offsetParent).bottom}px`);
+    };
+    measure();
+    addEventListener('resize', measure, { passive: true });
+    const observer =
+      typeof IntersectionObserver === 'function' ? new IntersectionObserver(measure, { threshold: 1 }) : undefined;
+    observer?.observe(pop);
+    return () => {
+      removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  };
 </script>
+
+<!-- An address goes on in the next line after "@", ".", "-" or "_"; without a name it is the name as well. -->
+{#snippet whole(text: string)}
+  {#each text.includes('@') ? emailParts(text) : [text] as part, i (i)}{#if i}<wbr
+        aria-hidden="true"
+      />{/if}{part}{/each}
+{/snippet}
 
 {#snippet content()}
   <div class="card">
     <span class="avatar" aria-hidden="true" style:background={avatarBg} style:color={avatarFg}>
       {#if avatarPhoto}<img src={avatarPhoto} alt="" />{:else}{initials}{/if}
     </span>
-    <div class="name">{userName}</div>
-    <div class="email">{userEmail}</div>
+    <div class="name">{@render whole(userName)}</div>
+    <div class="email">{@render whole(userEmail)}</div>
     <a class="manage" href={accountHref} onclick={plainClick(openAccountSettings)}>{t.manage()}</a>
   </div>
   <div class="rows">
@@ -124,7 +154,9 @@
 {#if isMobile}
   <div class="mobile">{@render content()}</div>
 {:else}
-  <div class="pop" data-pop="1" role="group" aria-label={userName} {id}>{@render content()}</div>
+  <div class="pop no-scrollbar" data-pop="1" role="group" aria-label={userName} {id} {@attach hang}>
+    {@render content()}
+  </div>
 {/if}
 
 <style>
@@ -135,6 +167,10 @@
     z-index: 60;
     width: 340px;
     max-width: calc(var(--window-w) - 24px);
+    /* Up to 12 px above the window's lower edge. */
+    max-height: calc(var(--window-h) - var(--from, 0px) - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
     border-radius: 30px;
     background: var(--pop);
     box-shadow:
@@ -188,9 +224,8 @@
   .name,
   .email {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 
   .name {

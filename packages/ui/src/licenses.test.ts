@@ -118,7 +118,7 @@ describe('licenseValues', () => {
     const { lic } = values();
     expect(lic.title).toBe('All licenses');
     expect(lic.sub).toBe('5 packages that Roedy Mail ships');
-    expect(lic).toMatchObject({ ready: true, busy: false, busyAttr: 'false', fail: false, note: false });
+    expect(lic).toMatchObject({ ready: true, busy: false, fail: false, note: false });
     expect(lic.ph).toBe('Search packages or licenses');
     expect(lic.rows.map((r) => [r.name, r.version, r.lic])).toEqual([
       ['@fontsource-variable/nunito-sans', '5.3.0', 'OFL-1.1'],
@@ -199,7 +199,7 @@ describe('licenseValues', () => {
 
   it('shows placeholders while loading and the status as subtitle', () => {
     const { lic } = values({ status: 'busy', list: null });
-    expect(lic).toMatchObject({ ready: false, busy: true, busyAttr: 'true', fail: false, note: false, rows: [] });
+    expect(lic).toMatchObject({ ready: false, busy: true, fail: false, note: false, rows: [] });
     expect(lic.sub).toBe('Loading licenses …');
     expect(lic.loading).toBe('Loading licenses …');
     expect(lic.skel.map((s) => s.w)).toEqual(['46%', '34%', '52%', '28%', '40%', '36%']);

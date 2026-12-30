@@ -259,7 +259,6 @@ export interface LicenseValues {
   /** List loaded: search field and segment visible. */
   ready: boolean;
   busy: boolean;
-  busyAttr: 'true' | 'false';
   loading: string;
   skel: { w: string }[];
   fail: boolean;
@@ -371,7 +370,6 @@ export function licenseValues(input: LicenseInput, ctx: LicenseContext): License
     overlay: overlayClose(ctx.close),
     ready,
     busy,
-    busyAttr: busy ? 'true' : 'false',
     loading: t.loading(),
     skel: SKEL.map((w) => ({ w })),
     fail: status === 'fail' || status === 'offline',

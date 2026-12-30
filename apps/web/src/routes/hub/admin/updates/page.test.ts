@@ -255,9 +255,10 @@ describe('Administration › Updates', () => {
 
   it('a slow first load: the skeleton, without "Check now"', async () => {
     const view = open(undefined, { 'GET admin/updates': [later().reply] });
-    expect(view.container.querySelector('.page')).toHaveAttribute('aria-busy', 'true');
     expect(view.queryByText('Loading data …')).toBeNull();
-    expect(await view.findByText('Loading data …')).toBeInTheDocument();
+    const hint = await view.findByText('Loading data …');
+    // Nothing around it is busy, so that screen readers say it.
+    expect(hint.closest('[aria-busy]')).toBeNull();
     expect(view.queryByRole('heading', { level: 2 })).toBeNull();
     expect(button()).toBeNull();
   });
