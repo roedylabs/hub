@@ -26,8 +26,7 @@
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import AuthenticatorBox from '#lib/components/auth/AuthenticatorBox.svelte';
   import CodeField from '#lib/components/auth/CodeField.svelte';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
-  import { Icon, waitText } from '@roedy/ui';
+  import { FieldMessage, Icon, waitText } from '@roedy/ui';
   import { deskLevels, mobLevels, setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import type { Look } from '#lib/auth-layout.ts';
@@ -149,7 +148,7 @@
             aria-describedby={appDescribed || undefined}
           />
         </div>
-        {#if appErr}<MessageBox id="su-app-err" role="alert" text={appErr} />{/if}
+        {#if appErr}<FieldMessage id="su-app-err" role="alert" text={appErr} />{/if}
       </div>
 
       <div class="fld">
@@ -172,7 +171,7 @@
           bind:input={otpInput}
         />
         {#if note}
-          <MessageBox
+          <FieldMessage
             id="su-code-alert"
             role="alert"
             strong
@@ -183,7 +182,7 @@
           />
         {/if}
         {#if err === 'short'}
-          <MessageBox id="su-otp-err" role="alert" text={m.invite_otp_short()} />
+          <FieldMessage id="su-otp-err" role="alert" text={m.invite_otp_short()} />
         {/if}
       </div>
 

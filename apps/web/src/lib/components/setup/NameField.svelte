@@ -8,9 +8,8 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepAdmin.svelte`).
 -->
 <script lang="ts">
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { Icon } from '@roedy/ui';
+  import { FieldMessage, Icon } from '@roedy/ui';
   import { MAX_NAME, NAME_WARN, limitNameEdit, nameLength } from '#lib/name.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { errorText, nameMessages, type WizardFlow } from '#lib/wizard.svelte.ts';
@@ -65,7 +64,7 @@
   {#if nameErr}
     <!-- One short message per problem: a name with a digit and a bracket shows two lines -->
     <div id="su-name-err" class="msgs" role="alert">
-      {#each nameErrs as text (text)}<MessageBox {text} />{/each}
+      {#each nameErrs as text (text)}<FieldMessage {text} />{/each}
     </div>
   {/if}
 </div>

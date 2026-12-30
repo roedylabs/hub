@@ -1,14 +1,15 @@
 <!--
-  A sentence under a field of the guest pages, without a box: a red X and red
-  text for an error, a green check and green text for a success, the
-  accent's deep tone for a hint. With `sr` the visible sentence (that ticks,
-  such as a lock's time) is hidden from screen readers, which hear `sr`
-  instead.
+  A sentence under a field of a setup or of the hub's sign-in, without a box:
+  a red X and red text for an error, a green check and green text for a
+  success, the accent's deep tone for a hint. With `sr` the visible sentence
+  (that ticks, such as a lock's time) is hidden from screen readers, which
+  hear `sr` instead.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/MessageBox.svelte`).
 -->
 <script lang="ts">
-  import { Icon, type IconName } from '@roedy/ui';
+  import Icon from '../Icon.svelte';
+  import type { IconName } from '../../icons.ts';
 
   interface Props {
     id?: string | undefined;

@@ -8,9 +8,8 @@
   where the browser has no WebAuthn.
 -->
 <script lang="ts">
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import { Icon, ui } from '@roedy/ui';
+  import { FieldMessage, Icon, ui } from '@roedy/ui';
   import type { LoginFlow } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
 
@@ -68,7 +67,7 @@
       {/if}
     </button>
     {#if note}
-      <MessageBox
+      <FieldMessage
         id="si-pk-msg"
         class="pk-msg"
         role="alert"

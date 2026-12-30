@@ -18,12 +18,11 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/setup/StepReview.svelte`).
 -->
 <script lang="ts">
-  import { emailParts, Icon, ui } from '@roedy/ui';
+  import { emailParts, FieldMessage, Icon, ui } from '@roedy/ui';
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { Look } from '#lib/auth-layout.ts';
   import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
   import type { WizardFlow } from '#lib/wizard.svelte.ts';
@@ -114,7 +113,7 @@
       {/each}
     </ul>
     {#if flow.finishErr}
-      <MessageBox id="su-finish-err" role="alert" strong text={flow.finishMsg()} top={look.gapM} />
+      <FieldMessage id="su-finish-err" role="alert" strong text={flow.finishMsg()} top={look.gapM} />
     {/if}
   {/snippet}
 </AuthShell>

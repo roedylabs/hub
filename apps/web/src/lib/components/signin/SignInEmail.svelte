@@ -14,9 +14,8 @@
   import { onMount } from 'svelte';
   import SignInPasskey from '#lib/components/signin/SignInPasskey.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import { Icon } from '@roedy/ui';
+  import { FieldMessage, Icon } from '@roedy/ui';
   import type { LoginFlow } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
@@ -62,7 +61,7 @@
           aria-describedby={flow.idErr ? 'si-login-err' : undefined}
         />
       </div>
-      {#if flow.idMsg}<MessageBox id="si-login-err" role="alert" text={flow.idMsg} />{/if}
+      {#if flow.idMsg}<FieldMessage id="si-login-err" role="alert" text={flow.idMsg} />{/if}
     </div>
   {/snippet}
   {#snippet alt(mobile: boolean)}

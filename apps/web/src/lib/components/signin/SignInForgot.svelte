@@ -14,8 +14,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
-  import { Icon } from '@roedy/ui';
+  import { FieldMessage, Icon } from '@roedy/ui';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
   import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -78,10 +77,10 @@
           aria-describedby={described}
         />
       </div>
-      {#if err}<MessageBox id="si-fg-err" role="alert" text={err} />{/if}
+      {#if err}<FieldMessage id="si-fg-err" role="alert" text={err} />{/if}
     </div>
     {#if note}
-      <MessageBox
+      <FieldMessage
         id="si-form-msg"
         top="-4px"
         role="alert"

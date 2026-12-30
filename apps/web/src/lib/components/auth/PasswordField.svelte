@@ -20,8 +20,7 @@
 <script lang="ts">
   import { CAPS_OFF, capsAfter } from '#lib/caps-lock.ts';
   import { caps, capsLockAt } from '#lib/components/auth/caps.svelte.ts';
-  import { Icon, type IconName, isApple } from '@roedy/ui';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
+  import { FieldMessage, Icon, type IconName, isApple } from '@roedy/ui';
   import { m } from '#lib/paraglide/messages.js';
   import { tick } from 'svelte';
 
@@ -190,14 +189,14 @@
     <span id="{id}-kbd" class="sr-only">{m.password_kbd_hint({ keys })}</span>
   </div>
   <!-- The hint is read by the page's status region instead -->
-  {#if capsHere}<MessageBox
+  {#if capsHere}<FieldMessage
       tone="soft"
       class="caps"
       icon="ti-arrow-big-up-lines"
       text={capsText ?? m.setup_pw_caps()}
       hidden
     />{/if}
-  {#if error}<MessageBox id="{id}-err" role="alert" text={error} />{/if}
+  {#if error}<FieldMessage id="{id}-err" role="alert" text={error} />{/if}
 </div>
 
 <style>

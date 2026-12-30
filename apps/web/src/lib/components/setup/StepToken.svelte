@@ -15,8 +15,7 @@
   import { onDestroy } from 'svelte';
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import CodeField from '#lib/components/auth/CodeField.svelte';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
-  import { Icon, TERMINAL_BG, ui } from '@roedy/ui';
+  import { FieldMessage, Icon, TERMINAL_BG, ui } from '@roedy/ui';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import { Copied } from '#lib/clipboard.svelte.ts';
@@ -232,7 +231,7 @@
         />
 
         {#if te}
-          <MessageBox
+          <FieldMessage
             id="su-token-err"
             role="alert"
             strong
@@ -240,7 +239,7 @@
             sr={te === 'locked' ? `${m.limit_title()} ${m.setup_token_locked_text()}` : undefined}
           />
         {:else if ok}
-          <MessageBox id="su-token-ok" role="status" tone="ok" strong text={m.setup_token_accepted()} />
+          <FieldMessage id="su-token-ok" role="status" tone="ok" strong text={m.setup_token_accepted()} />
         {/if}
       </div>
     </div>

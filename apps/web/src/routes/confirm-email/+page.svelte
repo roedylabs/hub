@@ -22,9 +22,8 @@
   import type { Attachment } from 'svelte/attachments';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { Icon, type IconName, Reconnect, ui, waitText } from '@roedy/ui';
+  import { FieldMessage, Icon, type IconName, Reconnect, ui, waitText } from '@roedy/ui';
   import { isMobileWidth } from '#lib/auth-layout.ts';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { EmailConfirmFlow } from '#lib/email-confirm.svelte.ts';
@@ -239,7 +238,7 @@
   {#if note}
     <div class="note">
       <!-- The lock's sentence ticks: screen readers hear one that stands still. -->
-      <MessageBox id="ce-msg" role="alert" text={note} sr={left > 0 ? m.login_locked_sr() : undefined} />
+      <FieldMessage id="ce-msg" role="alert" text={note} sr={left > 0 ? m.login_locked_sr() : undefined} />
     </div>
   {/if}
   {#if flow.phase === 'ask'}<p class="fine">{m.ce_fine()}</p>{/if}

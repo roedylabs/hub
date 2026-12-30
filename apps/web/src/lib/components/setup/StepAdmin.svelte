@@ -10,9 +10,8 @@
 -->
 <script lang="ts">
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import PreviewCard from '#lib/components/auth/PreviewCard.svelte';
-  import { Icon } from '@roedy/ui';
+  import { FieldMessage, Icon } from '@roedy/ui';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import NameField from '#lib/components/setup/NameField.svelte';
@@ -115,7 +114,7 @@
           />
         </div>
         {#if emailErr}
-          <MessageBox id="su-email-err" role="alert" text={emailErr} />
+          <FieldMessage id="su-email-err" role="alert" text={emailErr} />
         {/if}
       </div>
     </div>

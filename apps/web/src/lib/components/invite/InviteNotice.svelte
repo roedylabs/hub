@@ -25,9 +25,8 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { resolve } from '$app/paths';
-  import { Icon, ui } from '@roedy/ui';
+  import { FieldMessage, Icon, ui } from '@roedy/ui';
   import { isMobileWidth } from '#lib/auth-layout.ts';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import type { InviteFlow } from '#lib/invite.svelte.ts';
@@ -137,7 +136,7 @@
   {#snippet after()}
     {#if note}
       <div class="note">
-        <MessageBox id="in-req-msg" role="alert" text={note} sr={flow.reqLocked ? m.login_locked_sr() : undefined} />
+        <FieldMessage id="in-req-msg" role="alert" text={note} sr={flow.reqLocked ? m.login_locked_sr() : undefined} />
       </div>
     {/if}
     <div class="back">
