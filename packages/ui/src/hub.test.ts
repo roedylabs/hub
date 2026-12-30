@@ -4,6 +4,7 @@ import { ACCOUNT_HEADER, pageAccount } from './account.ts';
 import { api } from './api.ts';
 import { firstDayOfWeek, formatDate, formatNumber, formatTime } from './date.ts';
 import { connectHub, hubLang, hubPrefs, type SignedInUser } from './hub.svelte.ts';
+import { Reconnect } from './no-connection.svelte.ts';
 import { DEFAULT_PREFS, PREFS_KEY } from './prefs.ts';
 import { settings } from './settings.svelte.ts';
 import { appFetch, network } from './state/network.svelte.ts';
@@ -513,7 +514,10 @@ describe('connectHub: the account of the page', () => {
     await vi.waitFor(() => expect(accountChanged).toHaveBeenCalledWith(MAX));
   });
 
-  it('asks again with the next refusal, too, when the hub never answered who is signed in', async () => {
+  it.each([
+    ['', false],
+    [', nor whether it is there at all', true],
+  ])('asks again with the next refusal, too, when the hub never answered who is signed in%s', async (_, silent) => {
     const state = hub();
     const accountChanged = vi.fn();
     disconnect = connectHub({ root: null, accountChanged });
@@ -523,9 +527,11 @@ describe('connectHub: the account of the page', () => {
     vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
     const { fetch } = globalThis;
     // The question after this refusal gets no answer, and only that one.
+    let first = true;
     vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
-      if (path !== SESSION) return fetch(path, init);
-      vi.stubGlobal('fetch', fetch);
+      if (silent && path === '/api/v1/public/config') return new Promise(() => {});
+      if (path !== SESSION || !first) return fetch(path, init);
+      first = false;
       return new Promise((_, reject) => {
         init?.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
       });
@@ -536,7 +542,7 @@ describe('connectHub: the account of the page', () => {
     await settled();
     expect(accountChanged).not.toHaveBeenCalled();
     expect((await appFetch('/mail/api/v1/b')).status).toBe(409);
-    await vi.waitFor(() => expect(accountChanged.mock.calls).toEqual([[MAX]]));
+    await vi.waitFor(() => expect(accountChanged.mock.calls).toEqual([[MAX]]), { timeout: 500 });
   });
 
   it('is asked for once the hub can be reached, when the page was opened without a connection', async () => {
@@ -559,5 +565,22 @@ describe('connectHub: the account of the page', () => {
     network.simulate(false);
     await settled();
     expect(asked(state)).toBe(before);
+  });
+
+  it('is asked for, too, once "No connection" has an answer after an outage that only the browser had reported', async () => {
+    const state = hub();
+    state.silent = true;
+    disconnect = connectHub({ root: null });
+    await settled();
+    const net = new Reconnect({ probe: () => Promise.resolve(true) });
+    net.show();
+    expect(network.offline).toBe(false);
+    state.silent = false;
+    state.sent.length = 0;
+    await net.attempt();
+    await settled();
+    expect(state.sent).toEqual([`${SESSION} null`]);
+    await appFetch('/mail/api/v1/a');
+    expect(state.sent.at(-1)).toBe(`/mail/api/v1/a ${ANNA.id}`);
   });
 });

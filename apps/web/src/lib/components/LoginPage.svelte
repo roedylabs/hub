@@ -163,7 +163,7 @@
   });
 </script>
 
-<svelte:window onoffline={() => net.show()} ononline={() => void net.attempt()} />
+<svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 
 {#if flow.view === 'email'}
   <SignInEmail {flow} {targets} hidden={net.open} />

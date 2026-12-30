@@ -573,6 +573,39 @@ describe('a fetch that fails', () => {
   });
 });
 
+describe('after an outage', () => {
+  it('fetches the list again, unless one has come since or is on its way and comes', async () => {
+    const [mine, other] = [pending(), pending()];
+    const calls = mockHub(ok(LIST), ok(LIST), mine.response, other.response, ok(LIST));
+    const store = new Notifications();
+    connect(store);
+    await settle();
+    // The list is from before it.
+    vi.setSystemTime(NOW + 1000);
+    await store.recover(NOW + 500);
+    expect(calls).toHaveLength(2);
+    // One has come since.
+    await store.recover(NOW + 500);
+    expect(calls).toHaveLength(2);
+    // The browser is back online: the bell fetches a list that old by itself.
+    vi.setSystemTime(NOW + 60_000);
+    dispatchEvent(new Event('online'));
+    expect(calls).toHaveLength(3);
+    let recovered = store.recover(NOW + 50_000);
+    mine.answer(ok(LIST));
+    await recovered;
+    expect(calls).toHaveLength(3);
+    // That fetch fails.
+    vi.setSystemTime(NOW + 120_000);
+    dispatchEvent(new Event('online'));
+    recovered = store.recover(NOW + 110_000);
+    other.answer(refused());
+    await recovered;
+    expect(calls).toHaveLength(5);
+    expect(store.failure).toBeNull();
+  });
+});
+
 describe('removing while something else is under way', () => {
   const removed = () => new Response(null, { status: 204 });
 

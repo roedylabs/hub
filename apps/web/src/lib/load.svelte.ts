@@ -3,8 +3,10 @@
  * of one that failed (`Retry`) –, and what it shows beside its main contents, loaded on its own (`Aside`).
  *
  * If the connection returns while one of them is on its way with nothing to show yet, it is not dropped for a new one:
- * it goes on and is sent once more only if it fails.
+ * it goes on and is sent once more only if it fails. A page that has nothing to load again but what failed listens with
+ * `retryOnReturn`.
  */
+import { network } from '@roedy/ui';
 
 /** The first load and "Try again": the card of a failed one stays, its button busy (`running`), until the answer. */
 export class Retry {
@@ -30,6 +32,17 @@ export class Retry {
   again(): void {
     this.#again = true;
   }
+}
+
+/**
+ * A page that could not load does so by itself once the connection is back, as with "Try again" on its card. One that
+ * has loaded stays as it is: it may be edited just now. Nor does one that is loading need anything: a request from
+ * before that fails goes out anew by itself (`appFetch`). Returns how to stop.
+ */
+export function retryOnReturn(page: { readonly status: string; retry(): unknown }): () => void {
+  return network.onReturn(() => {
+    if (page.status === 'failed') void page.retry();
+  });
 }
 
 /** The longest a page waits for something beside its main contents. */
@@ -80,10 +93,12 @@ export class Aside<T> {
 
   /**
    * The connection is back while its page still loads for the first time: what is there has just come and is not asked
-   * for again.
+   * for again. `keep`: a load on its way that refreshes a value goes on as well, instead of a new one, and is sent once
+   * more if it fails.
    */
-  again(): void {
-    if (this.busy || this.status === 'failed') void this.load(true);
+  again(keep = false): void {
+    if (keep && this.busy) this.#again = true;
+    else if (this.busy || this.status === 'failed') void this.load(true);
   }
 
   /** What it shows may have changed: an answer still on its way no longer counts, and the next load asks anew. */

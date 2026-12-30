@@ -23,7 +23,8 @@
   a status panel with the time until the next attempt and a bar that runs
   empty towards it, and "Try now" as the only action. The page tries again
   by itself after 5 s, 10 s, 20 s, then every 30 s (`Reconnect`), "Try now"
-  and the browser's `online` event at once. An attempt (`retry`) shows
+  and the browser's `online` event at once, the event also in place of an
+  attempt that still runs. An attempt (`retry`) shows
   "Checking the connection …" for at least 1.2 s – the line runs in the
   accent, the chip in its gap spins, the bar sweeps – and the first answer
   opens the app, or the error page it answered with. A "Try now" without an
@@ -170,8 +171,13 @@
     if (!retry) {
       await fetch(location.href, { method: 'HEAD', cache: 'no-store', signal });
       if (signal.aborted) return false;
+      leaving = true;
       location.reload();
-    } else if ((await retry(signal)) === false || signal.aborted) return false;
+      // Closed, not answered: nobody loads again what the outage cost while the whole page does.
+      net.close();
+      return true;
+    }
+    if ((await retry(signal)) === false || signal.aborted) return false;
     leaving = true;
     return true;
   }
@@ -274,7 +280,7 @@
   <title>{t.doc_title({ title: page.title(), app: appName })}</title>
 </svelte:head>
 
-<svelte:window onpointerdown={onPointer} onpointerover={onPointer} ononline={() => void net.attempt()} />
+<svelte:window onpointerdown={onPointer} onpointerover={onPointer} ononline={() => net.online()} />
 
 {#snippet brand(top: boolean)}
   <div class="brand" class:top>

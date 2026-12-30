@@ -1,8 +1,9 @@
 // The hub and the example app end to end, over HTTPS as deployed: plain HTTP
 // redirects with HSTS → the hub's icons and manifest → setup with the
 // mandatory authenticator app → sign-in with password and code → every address
-// of the home page, with Back → pairing the example app from Administration ›
-// Apps → its tile on the home page opens it through the gateway with the
+// of the home page, with Back → a page whose files do not load, without a
+// connection and after an update → pairing the example app from Administration
+// › Apps → its tile on the home page opens it through the gateway with the
 // identity → settings changed in one tab show in the other, and so do the
 // account's name and colour → a profile photo shows in the hub and in the
 // app → SSE and WebSocket
@@ -234,6 +235,37 @@ test('the root and /hub lead to /hub/start, and Back does not stop on the way', 
     await page.goBack();
     await expect(page).toHaveURL(`${env.url}/hub/account/profile`);
   }
+});
+
+test('a page whose files do not load opens by itself: once the connection is back, and after an update', async ({
+  browser,
+}) => {
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  const page = await newPage(context);
+  await page.goto('/hub/account/general');
+  await state(page, 'General', 'the page before');
+  const link = (name: string) => page.getByRole('navigation', { name: 'Account' }).getByRole('link', { name });
+
+  // No request has an answer, and the browser does not report it.
+  await context.route('**/*', (route) => route.abort('connectionreset'));
+  await link('Appearance').click();
+  const message = page.getByRole('alertdialog', { name: 'No connection' });
+  await expect(message).toBeVisible();
+  await expect(page).toHaveURL(`${env.url}/hub/account/general`);
+  await expectAccessible(page, 'no connection on the way to a page');
+  await context.unroute('**/*');
+  await state(page, 'Appearance', 'the page after an outage');
+  await expect(page).toHaveURL(`${env.url}/hub/account/appearance`);
+  await expect(message).toBeHidden();
+
+  // The hub is there, but no longer has the file under the name this tab knows.
+  const files = /\/_hub\/immutable\/nodes\//;
+  await context.route(files, (route) => route.fulfill({ status: 404 }), { times: 1 });
+  await link('Language & region').click();
+  await state(page, 'Language & region', 'the page after an update');
+  // Back has the page before, not one in between.
+  await page.goBack();
+  await state(page, 'Appearance', 'back after an update');
 });
 
 test('pairing the example app from Administration › Apps', async ({ browser }) => {

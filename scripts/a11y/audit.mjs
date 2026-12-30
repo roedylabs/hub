@@ -228,13 +228,15 @@ async function setupStep(page, n) {
 const pending = () => new Promise(() => {});
 /**
  * For `before`: from the first request for `path` (below `/api/v1/`) on, that one included, nothing gets an answer any
- * more. The app asks whether the hub is there before it says "No connection": one lost request does not bring it up.
+ * more, nor does the bell's list, which may be on its way by then. The app asks whether the hub is there before it says
+ * "No connection": one lost request does not bring it up, and any answer meanwhile says that the hub is.
  */
 const silentFrom = (path) => (page) => {
   let silent = false;
   return page.route('**/api/v1/**', (req) => {
-    silent ||= new URL(req.request().url()).pathname === `/api/v1/${path}`;
-    return silent ? req.abort('internetdisconnected') : req.fallback();
+    const { pathname } = new URL(req.request().url());
+    silent ||= pathname === `/api/v1/${path}`;
+    return silent || pathname === '/api/v1/notifications' ? req.abort('internetdisconnected') : req.fallback();
   });
 };
 /** The visible element `selector` (desktop and mobile each have their own primary button). */

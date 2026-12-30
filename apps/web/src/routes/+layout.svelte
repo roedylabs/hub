@@ -124,6 +124,7 @@
   import '../frame/notice-bar.ts';
   // Defines `<roedy-notification-bell>`, the bell the apps get from the frame.
   import '../frame/bell.ts';
+  import { subscribe } from '../frame/live.ts';
   import { navBadge, refreshUpdatesBadge, updatesBadge } from '#lib/admin-updates.svelte.ts';
   import { shownEntries } from '#lib/apps.ts';
   import { areaAccent } from '#lib/area.ts';
@@ -600,7 +601,7 @@
       return !(error instanceof NetworkError);
     }
   }
-  const net = new Reconnect({ probe, answered: connectionBack });
+  const net = new Reconnect({ probe });
   /** Where the frame shows "No connection": the administration (for administrators) and Account, its list too. */
   const netArea = $derived(inAdmin ? 'admin' : settingsArea ? 'account' : null);
   // A lost connection (`network`, which every request of `api()` reports to) opens the message; leaving both areas
@@ -609,10 +610,8 @@
     if (!netArea) untrack(() => net.close());
     else if (network.offline) untrack(() => net.show());
   });
-  // Any answer of the hub closes it, not only the one to the message's own attempt. An offline phase can also end
-  // without an answer (`reached` is empty then); the message stays until there is one. When only the browser said
-  // "offline", `network` knows nothing of it: the message's own attempts close it and tell of the return (`answered`,
-  // which stays silent when this has closed it before).
+  // Any answer of the hub closes it at once, not only the one to the message's own attempt. An offline phase can also
+  // end without an answer (`reached` is empty then); the message stays until there is one.
   $effect(() =>
     network.onReturn(() => {
       if (network.reached.size) net.close();
@@ -621,19 +620,26 @@
   // Only when the layout goes.
   $effect(() => () => net.close());
 
+  // What the bell's stream brings is an answer, too, and often the first one after an outage. The bell does not tell:
+  // the apps get it from the frame, without `network`. Listened to where there is a bell, which opens the stream. Told
+  // once everyone has the count: whoever loads for it has begun by then, and does not load for the return as well.
+  const belled = $derived(framed && (!ui.isMobile || hubPage !== null));
+  $effect(() => {
+    if (belled) return subscribe(() => queueMicrotask(() => network.record(location.origin, true)));
+  });
+
   // ---- The account's settings once the connection is back, on every page ----
 
-  /**
-   * The connection is back: `network` saw it, or an attempt of "No connection" after the browser's "offline". The
-   * settings load again when they are missing. Not while they load: often it is their own answer that ends the offline
-   * phase, and a new attempt would discard it. When they are there, the device may have moved to another time zone
-   * meanwhile.
-   */
-  function connectionBack(): void {
-    if (prefs.remote) void prefs.followZone();
-    else if (settingsMissing && !prefs.loading) void loadSettings();
-  }
-  $effect(() => network.onReturn(connectionBack));
+  // The settings load again when they are missing. Not while they load: often it is their own answer that ends the
+  // offline phase, and a new attempt would discard it. When they are there, the device may have moved to another time
+  // zone meanwhile. What the sidebar and the list say of multi-factor may be missing as well.
+  $effect(() =>
+    network.onReturn(() => {
+      if (prefs.remote) void prefs.followZone();
+      else if (settingsMissing && !prefs.loading) void loadSettings();
+      if (settingsArea && settingsFrame.failed) void settingsFrame.load();
+    }),
+  );
 
   /**
    * The hub's entry that is open: Start on the hub's own pages, Account and Administration on theirs – for an account

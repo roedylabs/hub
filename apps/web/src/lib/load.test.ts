@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Aside, ASIDE_WAIT_MS, Retry } from '#lib/load.svelte.ts';
+import { network } from '@roedy/ui';
+import { Aside, ASIDE_WAIT_MS, Retry, retryOnReturn } from '#lib/load.svelte.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
   vi.useRealTimers();
+  network.forget();
 });
 
 /** Promises to settle by hand, one per call. */
@@ -59,6 +61,27 @@ describe('"Try again"', () => {
       ),
     ).rejects.toThrow('bug');
     expect(retry.running).toBe(false);
+  });
+});
+
+describe('a page once the connection is back', () => {
+  it('loads again if it had failed to, until it is left', () => {
+    const page = { status: 'loading', retry: vi.fn() };
+    const back = () => {
+      network.record(location.origin, false);
+      network.record(location.origin, true);
+    };
+    const leave = retryOnReturn(page);
+    back();
+    page.status = 'ready';
+    back();
+    expect(page.retry).not.toHaveBeenCalled();
+    page.status = 'failed';
+    back();
+    expect(page.retry).toHaveBeenCalledOnce();
+    leave();
+    back();
+    expect(page.retry).toHaveBeenCalledOnce();
   });
 });
 
@@ -252,6 +275,30 @@ describe('what loads beside the main contents', () => {
       at(2).reject(new Error('still down'));
       await tick();
       expect([aside.status, aside.value, aside.busy]).toEqual(['failed', null, false]);
+    }
+  });
+
+  it('goes on when it only refreshes a value, if that is to count, and is sent once more only if it fails', async () => {
+    for (const fails of [false, true]) {
+      const { request, at } = calls<string>();
+      const aside = new Aside(request);
+      const first = aside.load();
+      at(0).resolve('old');
+      await first;
+      // What is there, with nothing on its way, is not asked for again.
+      aside.again(true);
+      expect([request.mock.calls.length, aside.busy]).toEqual([1, false]);
+      void aside.load();
+      aside.again(true);
+      if (fails) at(1).reject(new Error('down'));
+      else at(1).resolve('new');
+      await tick();
+      expect([request.mock.calls.length, aside.status, aside.busy]).toEqual(
+        fails ? [3, 'ready', true] : [2, 'ready', false],
+      );
+      if (fails) at(2).resolve('new');
+      await tick();
+      expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'new', false]);
     }
   });
 

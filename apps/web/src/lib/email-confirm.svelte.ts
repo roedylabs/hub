@@ -21,6 +21,7 @@
  */
 import { api, isApiError, network, NetworkError, retryAfter } from '@roedy/ui';
 import { Countdown } from '#lib/countdown.svelte.ts';
+import { loadSignedIn } from '#lib/state/account.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
 /** `state` of the responses; `confirmed` only from `confirm`. */
@@ -124,9 +125,11 @@ export class EmailConfirmFlow {
     try {
       const res = await api<LinkResponse>('POST', 'auth/email/confirm', { token: this.#token });
       // The own session now knows the new address (account menu, profile): also when the page was left meanwhile, or
-      // the answer to an earlier press got lost.
-      if (res.own_session && (res.state === 'confirmed' || res.state === 'already_confirmed'))
-        void session.refreshUser().catch(() => {});
+      // the answer to an earlier press got lost. If this tab shows nobody, it is of a sign-in in another one since.
+      if (res.own_session && (res.state === 'confirmed' || res.state === 'already_confirmed')) {
+        if (session.user) void session.refreshUser().catch(() => {});
+        else void loadSignedIn();
+      }
       if (seq !== this.#seq) return;
       this.#apply(res, true);
     } catch (error) {

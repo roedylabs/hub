@@ -1,10 +1,11 @@
 // The offline page of `ErrorView`: the server does not answer as the app starts, and the page tries again by itself.
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BOARD } from '../logos.test.data.ts';
 import { NET_CHECK_MS } from '../no-connection.svelte.ts';
 import { connectSettings } from '../settings.svelte.ts';
+import { network } from '../state/network.svelte.ts';
 import { ui } from '../state/ui.svelte.ts';
 import { violations } from '../testing/axe.ts';
 import ErrorView from './ErrorView.svelte';
@@ -141,18 +142,25 @@ describe('the offline page’s attempts', () => {
 
   it('tries at once on "Try now" and on the browser’s `online` event, never twice at a time', async () => {
     vi.useFakeTimers();
-    const retry = vi.fn(() => Promise.resolve(false));
+    const signals: AbortSignal[] = [];
+    const answers = [new Promise(() => {}), Promise.resolve(false)];
+    const retry = vi.fn((signal?: AbortSignal) => {
+      signals.push(signal!);
+      return answers.shift() ?? Promise.resolve(false);
+    });
     const view = offline(retry);
     await fireEvent.click(tryNow(view));
     expect(retry).toHaveBeenCalledOnce();
-    // While it runs, neither the button nor the event starts another.
+    // While it runs, the button does not start another.
     await fireEvent.click(view.getByRole('button', { name: 'Checking the connection …' }));
-    window.dispatchEvent(new Event('online'));
     expect(retry).toHaveBeenCalledOnce();
+    // The event does, in its place: that one began without the connection and may hang.
+    window.dispatchEvent(new Event('online'));
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
     await vi.advanceTimersByTimeAsync(NET_CHECK_MS);
     expect(status(view)).toBe('Trying again in 10 seconds');
     window.dispatchEvent(new Event('online'));
-    expect(retry).toHaveBeenCalledTimes(2);
+    expect(retry).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(NET_CHECK_MS);
     expect(status(view)).toBe('Trying again in 20 seconds');
   });
@@ -297,6 +305,22 @@ describe('the offline page’s attempts', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(view.getByRole('button', { name: 'Checking the connection …' })).toHaveAttribute('aria-busy', 'true');
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('has nobody load again what the outage cost when the whole page does', async () => {
+    const returned = vi.fn();
+    onTestFinished(network.onReturn(returned));
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))),
+    );
+    const view = render(ErrorView, { code: 'offline', logo: BOARD, appName: 'Roedy Hub' });
+    await fireEvent.click(tryNow(view));
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    await new Promise((done) => setTimeout(done));
+    expect(returned).not.toHaveBeenCalled();
   });
 
   it('ends the request for its own address when the page goes, and does not load the page again', async () => {

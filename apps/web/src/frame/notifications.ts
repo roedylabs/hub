@@ -392,6 +392,15 @@ export class Notifications {
     return this.#loading;
   }
 
+  /**
+   * After an outage that was noticed at `since`: fetches the list again, unless one has come since or comes now – it is
+   * fetched by itself as well, when the browser is back online or with a count.
+   */
+  async recover(since: number): Promise<void> {
+    await this.#loading;
+    if (this.#failure || this.#loadedAt <= since) await this.refresh();
+  }
+
   /** Fetches the list again if it is out of date: someone looks at it now. */
   freshen(): void {
     if (this.#stale || Date.now() - this.#loadedAt > STALE_MS) void this.refresh();

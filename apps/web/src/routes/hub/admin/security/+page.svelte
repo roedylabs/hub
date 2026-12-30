@@ -22,6 +22,7 @@
     type SettingsCardSlot,
   } from '@roedy/ui';
   import { AdminSecurity, MFA_REQUIRED, namesOf, type MfaRequired } from '#lib/admin-security.svelte.ts';
+  import { retryOnReturn } from '#lib/load.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
 
   const s = new AdminSecurity();
@@ -29,7 +30,11 @@
 
   onMount(() => {
     void s.load();
-    return () => s.dispose();
+    const stopReturn = retryOnReturn(s);
+    return () => {
+      stopReturn();
+      s.dispose();
+    };
   });
 
   const OPTIONS: Record<MfaRequired, { icon: IconName; label: () => string; desc: () => string }> = {

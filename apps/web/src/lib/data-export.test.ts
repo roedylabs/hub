@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import { DataExport, type DataCopy } from '#lib/data-export.svelte.ts';
 import { downloadBlob } from '#lib/download.ts';
 import { READ_TIMEOUT_MS } from '#lib/profile.svelte.ts';
@@ -34,6 +34,7 @@ const FILE: Answer = { raw: 'PK' };
 /** No answer at all. Only to this request if the hub answers when it is asked, else the connection is lost. */
 const UNANSWERED = () => Promise.reject(new TypeError('Failed to fetch'));
 const hubIsThere = () => ({ [ASKED]: [{ body: {} }] });
+const STALLED = new DOMException('The operation timed out.', 'TimeoutError');
 
 /** An answer that only arrives with `release()`. */
 function later(answer: Answer) {
@@ -141,7 +142,7 @@ describe('reading the state of the copy', () => {
     const read = exp.read();
     await settle();
     expect([exp.reading, exp.failed]).toEqual([true, false]);
-    deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+    deadline.abort(STALLED);
     await Promise.race([read, settle()]);
     expect(timeout).toHaveBeenCalledWith(READ_TIMEOUT_MS);
     expect([exp.reading, exp.failed]).toEqual([false, true]);
@@ -149,6 +150,29 @@ describe('reading the state of the copy', () => {
     mockApi({ [READ]: [is(READY)] });
     await exp.read();
     expect([exp.copy, exp.failed]).toEqual([READY, false]);
+  });
+
+  it('asks once more, before it says that it failed, when the connection came back while a read stalled', async () => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    const { calls } = mockApi({
+      [READ]: [
+        () => new Promise((_, reject) => deadline.signal.addEventListener('abort', () => reject(STALLED))),
+        is(READY),
+      ],
+      ...hubIsThere(),
+    });
+    const exp = new DataExport(OWNER);
+    const read = exp.read();
+    network.record(location.origin, false);
+    network.record(location.origin, true);
+    // As the page does then: the one on its way goes on.
+    await exp.read();
+    expect(sent(calls)).toEqual([READ]);
+    deadline.abort(STALLED);
+    await read;
+    expect([exp.copy, exp.reading, exp.failed]).toEqual([READY, false, false]);
+    expect(sent(calls)).toEqual([READ, READ]);
   });
 
   it('announces a copy that is ready only where it was being prepared before', async () => {

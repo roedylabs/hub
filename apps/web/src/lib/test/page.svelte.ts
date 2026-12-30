@@ -10,5 +10,5 @@ export const page = $state({
   url: new URL('http://localhost/'),
   status: 200,
   params: {},
-  error: null as { message: string } | null,
+  error: null as { message: string; offline?: boolean } | null,
 });

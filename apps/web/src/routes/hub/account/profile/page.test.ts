@@ -758,10 +758,10 @@ describe('Profile page', () => {
     const asked = view.calls.length;
     // The address asked for elsewhere shows once the form for another one is closed.
     await cancelNewAddress(view);
-    // With everything there only the copy of the data is asked about.
+    // With everything there only the copy of the data is asked about, and by the tab its account.
     outage();
     await wait(0);
-    expect(view.calls.slice(asked).map((c) => c.path)).toEqual(['auth/me/export']);
+    expect(view.calls.slice(asked).map((c) => c.path)).toEqual(['session', 'auth/me/export']);
   });
 
   it('follows a name, a photo and a colour changed in another tab, and leaves what is typed', async () => {

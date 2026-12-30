@@ -26,6 +26,7 @@
   import {
     ago,
     Icon,
+    network,
     SettingsButton,
     SettingsCard,
     SettingsCode,
@@ -91,6 +92,7 @@
       }
     });
   });
+  onMount(() => network.onReturn(() => s.reload()));
   onDestroy(() => {
     s.dispose();
     clearTimeout(focusTimer);

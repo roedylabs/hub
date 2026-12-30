@@ -9,11 +9,12 @@ import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { api, applyAccent, network, ui } from '@roedy/ui';
+import { api, applyAccent, network, originOf, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import { setNarrow, setPhone } from '#lib/test/signed-in.ts';
+import { subscribe } from '../frame/live.ts';
 import ErrorPage from './+error.svelte';
 import Layout from './+layout.svelte';
 
@@ -917,6 +918,48 @@ describe('shell of settings and administration (desktop)', () => {
     expect(await side().findByRole('link', { name: 'Security Only 1 recovery code left' })).toBeInTheDocument();
   });
 
+  it('asks again once the connection is back what the sidebar could not learn, else not', async () => {
+    const mfa = { body: { mfa_enabled: false, mfa_required: true, recovery_unused: null } };
+    const lost = () => Promise.reject(new TypeError('Failed to fetch'));
+    const { view, calls } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET auth/me': [{ status: 503, body: { error: 'unavailable' } }, mfa, mfa],
+      'GET apps': [lost, { body: { apps: [] } }, lost, { body: { apps: [] } }],
+    });
+    const side = within(view.getByRole('navigation', { name: 'Account' }));
+    const asked = () => calls.filter((c) => c.path === 'auth/me').length;
+    const outage = async () => {
+      await expect(api('GET', 'apps')).rejects.toThrow();
+      await api('GET', 'apps');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    await started();
+    expect(side.getByRole('link', { name: 'Security' })).toBeInTheDocument();
+    expect(asked()).toBe(1);
+    await outage();
+    expect(await side.findByRole('link', { name: 'Security Second step required' })).toBeInTheDocument();
+    await outage();
+    expect(asked()).toBe(2);
+  });
+
+  it('learns it also from a request that was on its way when the connection came back, and fails only now', async () => {
+    let fail = () => {};
+    const lost = () => new Promise<never>((_, reject) => (fail = () => reject(new TypeError('Failed to fetch'))));
+    const { view, calls } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET auth/me': [
+        lost,
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        { body: { mfa_enabled: false, mfa_required: true, recovery_unused: null } },
+      ],
+      [ASKED]: Array.from({ length: 5 }, () => ({ body: {} })),
+    });
+    const side = within(view.getByRole('navigation', { name: 'Account' }));
+    await started();
+    for (const answered of [false, true]) network.record(originOf('/'), answered);
+    fail();
+    expect(await side.findByRole('link', { name: 'Security Second step required' })).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === 'auth/me')).toHaveLength(3);
+  });
+
   it('drops the sidebar’s pause hint when the pause ends', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
     onTestFinished(() => void vi.useRealTimers());
@@ -1235,9 +1278,13 @@ describe('shell of settings and administration (desktop)', () => {
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
   });
 
-  it('keeps "No connection" open when an offline phase ends without an answer of the hub', async () => {
+  it('keeps "No connection" open when an offline phase ends without an answer of the hub, and asks for one', async () => {
+    let answer = (): void => {};
     const { view } = await shellAt('/hub/account/security', 'user', false, {
-      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+      'GET public/config': [
+        { body: CONFIG },
+        () => new Promise<{ body: unknown }>((resolve) => (answer = () => resolve({ body: CONFIG }))),
+      ],
     });
     await view.findByRole('navigation', { name: 'Account' });
     await started();
@@ -1245,10 +1292,66 @@ describe('shell of settings and administration (desktop)', () => {
     network.simulate(true);
     const message = await view.findByRole('alertdialog', { name: 'No connection' });
     network.simulate(false);
+    await within(message).findByRole('button', { name: 'Checking the connection …' });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(view.getByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    answer();
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it.each([
+    ['only the browser had reported the outage', false],
+    ['a request without an answer had shown it', true],
+  ])('has the page load again once after "No connection" when %s', async (_, request) => {
+    const { view } = await shellAt('/hub/admin/audit-log', 'admin', false, {
+      'GET public/config': [{ body: CONFIG }, { body: CONFIG }],
+      'GET admin/audit': [() => Promise.reject(new TypeError('Failed to fetch'))],
+    });
+    await started();
+    // As the pages listen that load their lists again then.
+    const loadAgain = vi.fn();
+    onTestFinished(network.onReturn(loadAgain));
+    if (request) await expect(api('GET', 'admin/audit')).rejects.toThrow();
+    else window.dispatchEvent(new Event('offline'));
+    const message = await view.findByRole('alertdialog', { name: 'No connection' });
+    expect(loadAgain).not.toHaveBeenCalled();
     await fireEvent.click(within(message).getByRole('button', { name: 'Try now' }));
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(loadAgain).toHaveBeenCalledOnce();
+  });
+
+  it('takes what the bell’s stream brings for an answer of the hub, which closes "No connection"', async () => {
+    const streams: EventTarget[] = [];
+    vi.stubGlobal(
+      'EventSource',
+      class extends EventTarget {
+        constructor() {
+          super();
+          streams.push(this);
+        }
+        close() {}
+      },
+    );
+    const { view, calls } = await shellAt('/hub/admin/users', 'admin', false, {
+      'GET admin/users': [() => Promise.reject(new TypeError('Failed to fetch'))],
+    });
+    await view.findByRole('navigation', { name: 'Administration' });
+    await started();
+    // The one stream of the bell: nobody opens another to listen.
+    expect(streams).toHaveLength(1);
+    await expect(api('GET', 'admin/users')).rejects.toThrow();
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    const before = calls.filter((c) => c.path === 'public/config').length;
+    // A page that came later and loads for the count has it before the connection is back, and need not load for both.
+    const heard: string[] = [];
+    onTestFinished(subscribe(() => heard.push('count')));
+    onTestFinished(network.onReturn(() => heard.push('back')));
+    streams[0]!.dispatchEvent(new MessageEvent('unread', { data: '{"unread":0}' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(heard).toEqual(['count', 'back']);
+    expect(network.offline).toBe(false);
+    expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(before);
   });
 
   it('keeps "No connection" open over Account’s pages and closes it when the page is left for the hub', async () => {
@@ -1983,21 +2086,27 @@ describe('the account’s settings did not load', () => {
     await api('GET', 'public/config');
   }
 
-  it('asks for loaded settings again after a lost connection only when the device has another time zone by now', async () => {
+  it('reads them and the account once more after a lost connection, and reports a time zone the device has by now', async () => {
     const loaded = { body: { version: 1, settings: { lang: 'en', mode: 'dark', time_zone: 'Europe/Berlin' } } };
-    const { sent, loads } = await at('/hub/start', [loaded, loaded], {
+    const { sent, loads } = await at('/hub/start', [loaded, loaded, loaded], {
       more: {
         'GET public/config': Array.from({ length: 3 }, () => ({ body: CONFIG })),
         'GET auth/passkeys': [LOST, LOST],
       },
     });
     await started();
+    const asked = () => [loads(), sent('session').length];
+    const before = asked();
+    /** `times` more of each than at the start: what the tab and the frame want of the settings comes with one answer. */
+    const more = (times: number) => before.map((count) => count + times);
     await lostAndBack();
-    expect(loads()).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect([asked(), sent('settings', 'PUT')]).toEqual([more(1), []]);
     moveTo('Asia/Tokyo');
     await lostAndBack();
     await vi.waitFor(() => expect(sent('settings', 'PUT')).toHaveLength(1));
-    expect(loads()).toBe(2);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked()).toEqual(more(2));
     expect(sent('settings', 'PUT')[0]!.body).toEqual({ version: 1, settings: { time_zone: 'Asia/Tokyo' } });
   });
 
@@ -2103,8 +2212,9 @@ describe('the account’s settings did not load', () => {
     };
     expect(await reported(lostAndBack)).toEqual([2, 1]);
     expect(await reported(lostAndBack)).toEqual([3, 2]);
-    expect(await reported(lostAndBack)).toEqual([3, 2]);
-    expect(await reported(() => document.dispatchEvent(new Event('visibilitychange')))).toEqual([4, 3]);
+    // From here on only read.
+    expect(await reported(lostAndBack)).toEqual([4, 2]);
+    expect(await reported(() => document.dispatchEvent(new Event('visibilitychange')))).toEqual([5, 3]);
   });
 
   it('comes to rest when the report of the time zone itself takes the hub away for a moment', async () => {

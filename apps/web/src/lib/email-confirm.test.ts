@@ -1,6 +1,7 @@
 // Taken over in part from Roedy Mail (`apps/web/src/lib/email-confirm.test.ts`).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import { EmailConfirmFlow } from '#lib/email-confirm.svelte.ts';
@@ -13,6 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   session.user = null;
+  prefs.reset();
 });
 
 type Routes = Parameters<typeof mockApi>[0];
@@ -159,6 +161,20 @@ describe('confirming', () => {
       ['auth/email/confirm', { token: TOKEN }],
       ['session', undefined],
     ]);
+  });
+
+  it('loads the settings, too, where this tab shows nobody, as the sign-in was in another one since', async () => {
+    const settings = { mode: 'dark', time_zone_auto: false };
+    const { flow, calls } = await opened({
+      'POST auth/email/check': [{ body: VALID }],
+      'POST auth/email/confirm': [{ body: { ...VALID, state: 'confirmed' } }],
+      'GET settings': [{ body: { id: ME.id, version: 1, settings } }],
+      'GET session': [{ body: sessionOf({ ...ME, email: 'new@example.com' }) }],
+    });
+    await flow.confirm();
+    await vi.waitFor(() => expect(session.user?.email).toBe('new@example.com'));
+    expect([prefs.remote, prefs.values.mode]).toEqual([true, 'dark']);
+    expect(calls.map((c) => c.path).slice(2)).toEqual(['settings', 'session']);
   });
 
   it('loads no account without an own session; a link invalid by now shows `invalid`', async () => {

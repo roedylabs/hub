@@ -9,7 +9,16 @@
  * and the polling of the configuration; the account comes from `GET session`
  * instead of `GET auth/me`.
  */
-import { api, ApiError, type ApiOptions, type AvatarValues, type FontSize, type HubPrefs, knownPrefs } from '@roedy/ui';
+import {
+  api,
+  ApiError,
+  isUnanswered,
+  knownPrefs,
+  type ApiOptions,
+  type AvatarValues,
+  type FontSize,
+  type HubPrefs,
+} from '@roedy/ui';
 import { initialsOf } from '#lib/initials.ts';
 import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -96,6 +105,8 @@ export class Session {
   #mailAsked = 0;
   #mailAnswered = 0;
   #meSeq = 0;
+  /** Counts the avatars set here (`setAvatar`): the answer to a request from before one may still name the one before. */
+  #avatars = 0;
   #ended: ((next: Me | null) => void) | null = null;
   #announced: (() => void) | null = null;
   /** `onEnd` is running: then this tab announces nothing; the others find out themselves or already know. */
@@ -105,7 +116,8 @@ export class Session {
 
   /**
    * Loads configuration and account. Without an administrator (`setup_required`) it does not query `session`. The
-   * setup calls it again after finishing. `signal` ends the requests early; without an answer it counts as offline.
+   * setup calls it again after finishing. `signal` ends the requests early: with a deadline it counts as offline, but a
+   * caller who no longer waits, as another attempt takes its place, leaves everything as it was.
    */
   async load(signal?: AbortSignal): Promise<void> {
     // Reloading (after the setup or "Try again") leaves the page in place until the response is there.
@@ -128,6 +140,7 @@ export class Session {
     } catch (error) {
       // A newer load has started in the meantime: its result applies.
       if (load !== this.#loadSeq) return;
+      if (signal?.aborted && !isUnanswered(signal.reason)) return;
       this.failure = error instanceof ApiError ? '500' : 'offline';
       this.status = 'error';
     }
@@ -193,17 +206,32 @@ export class Session {
     this.config = config;
   }
 
-  /** Reloads `session`, e.g. after sign-in. */
+  /**
+   * Reloads the account this tab shows. Where it shows nobody there is nothing to reload: the late answer to a request
+   * from before a sign-out would bring up whoever has signed in elsewhere since, without their settings.
+   */
   async refreshUser(): Promise<void> {
+    if (this.user) await this.loadUser();
+  }
+
+  /** Loads whoever is signed in now, after a sign-in here: for `loadSession` (`account.ts`), with the settings. */
+  async loadUser(): Promise<void> {
     // Only the most recent query counts: an older response (e.g. "signed out" from before sign-in) would otherwise discard the new session.
     const seq = ++this.#meSeq;
+    const avatars = this.#avatars;
     const info = await this.#fetch();
     if (seq !== this.#meSeq) return;
+    if (info && this.user?.id === info.user.id && avatars !== this.#avatars) {
+      // One was set here meanwhile. An answer with another one is older than that, or newer, from another tab: once more.
+      const { photo, color } = info.user.avatar;
+      if (photo !== this.user.avatar.photo || color !== this.user.avatar.color) return this.loadUser();
+    }
     this.#settle(info);
   }
 
   /** The avatar after a change on Account › Profile, at once in header, account menu and settings. */
   setAvatar(avatar: AvatarValues): void {
+    this.#avatars++;
     if (this.user) this.user = { ...this.user, avatar };
   }
 

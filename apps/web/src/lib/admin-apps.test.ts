@@ -11,6 +11,13 @@ import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 import { HUB, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const FAILED = { status: 500, body: { error: 'internal' } };
+/** An answer that waits for `answer`. */
+function later() {
+  let answer: (reply: { status?: number; body?: unknown }) => void = () => {};
+  const reply = new Promise<{ status?: number; body?: unknown }>((resolve) => (answer = resolve));
+  return { reply: () => reply, answer: (r: { status?: number; body?: unknown }) => answer(r) };
+}
 const APPS = [pairedApp(), pendingApp(), offlineApp()];
 
 beforeEach(() => {
@@ -226,6 +233,41 @@ describe('Administration › Apps list', () => {
     await again;
     expect(p.status).toBe('ready');
     expect(loads(calls)).toBe(3);
+  });
+
+  it('does not drop the first load when its own answer brings the connection back: only what fails loads again', async () => {
+    const [apps, users, updates] = [later(), later(), later()];
+    const { 'GET users': [people] = [], 'GET admin/updates': [versions] = [] } = ASIDE();
+    const { calls } = mockApi({
+      'GET admin/apps': [apps.reply],
+      'GET users': [users.reply, people!],
+      'GET admin/updates': [updates.reply],
+    });
+    const p = new AppsPage();
+    p.start();
+    p.reload();
+    await tick();
+    const paths = () => calls.map((c) => c.path).sort();
+    expect(paths()).toEqual(['admin/apps', 'admin/updates', 'users']);
+    apps.answer({ body: { apps: APPS } });
+    updates.answer(versions as { body: unknown });
+    users.answer(FAILED);
+    await vi.waitFor(() => expect([p.status, p.peopleCount, p.hubUpdate]).toEqual(['ready', 3, '0.2.0']));
+    await tick();
+    expect(paths()).toEqual(['admin/apps', 'admin/updates', 'users', 'users']);
+  });
+
+  it('shows the card with its busy “Try again” while a first load that failed is sent once more', async () => {
+    const [first, second] = [later(), later()];
+    mockApi({ 'GET admin/apps': [first.reply, second.reply], ...ASIDE() });
+    const p = new AppsPage();
+    p.start();
+    expect([p.status, p.retrying]).toEqual(['loading', false]);
+    p.reload();
+    first.answer(FAILED);
+    await vi.waitFor(() => expect([p.status, p.retrying]).toEqual(['failed', true]));
+    second.answer({ body: { apps: APPS } });
+    await vi.waitFor(() => expect([p.status, p.retrying]).toEqual(['ready', false]));
   });
 
   it('moves an app and sends the whole order, announcing the new position', async () => {
@@ -670,13 +712,6 @@ describe('Administration › Apps › an app', () => {
   }
 
   /** An answer given by hand. */
-  function later() {
-    let answer: (reply: { status?: number; body?: unknown }) => void = () => {};
-    const reply = new Promise<{ status?: number; body?: unknown }>((resolve) => (answer = resolve));
-    return { reply: () => reply, answer: (r: { status?: number; body?: unknown }) => answer(r) };
-  }
-  const FAILED = { status: 500, body: { error: 'internal' } };
-
   it('shows a paired app together with the versions and who has access, asked for after the app', async () => {
     const paired = later();
     const users = later();
