@@ -1,6 +1,7 @@
 // Taken over from Roedy Mail (`apps/web/src/routes/setup/page.test.ts`).
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
@@ -50,6 +51,27 @@ const VERIFIED = { body: { recovery_codes: CODES } };
 const MFA_TITLE = 'Multi-factor authentication';
 /** The checkbox of step 5. */
 const SAVED = 'I’ve saved the codes in a safe place';
+
+const german = { locale: 'de' } as const;
+/** The German words that lead through the steps, from the messages. */
+const DE = {
+  next: m.setup_next({}, german),
+  token: m.setup_token_label({}, german),
+  adminTitle: m.setup_admin_title({}, german),
+  name: m.setup_name_label({}, german),
+  email: m.setup_email_label({}, german),
+  pw: m.setup_pw_label({}, german),
+  pw2: m.setup_pw2_label({}, german),
+  mfaTitle: m.setup_mfa_title({}, german),
+  app: m.setup_app_label({}, german),
+  authenticator: m.setup_review_app({}, german),
+  code: m.invite_otp_label({}, german),
+  codes: m.setup_step_codes({}, german),
+  saved: m.invite_saved({}, german),
+};
+/** The document's title of a step in German, and the label of its bars. */
+const germanDoc = (step: string) => m.setup_doc_title({ step }, german);
+const germanStep = (n: number) => m.setup_step({ n }, german);
 
 /** Opens the wizard at the administrator step (via the token step); `routes` answer the later requests. */
 async function atAdmin(routes: Routes = {}) {
@@ -155,10 +177,13 @@ describe('Setup page', () => {
   it('keeps the log lines in English in German', () => {
     sessionStorage.setItem('roedy.hub.setup.lang', 'de');
     const view = render(Page);
-    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Roedy Hub einrichten');
-    expect(guest.title).toBe('Setup-Token · Einrichtung');
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(
+      m.setup_token_title({ app: 'Roedy Hub' }, german),
+    );
+    expect(guest.title).toBe(germanDoc(m.setup_step_token({}, german)));
     expect(view.getByText('[setup] Not set up yet')).toBeInTheDocument();
-    expect(view.getByRole('button', { name: /^Kopieren:/ })).toBeInTheDocument();
+    const copy = `${m.setup_copy({}, german)}: docker logs roedy-hub 2>&1 | grep Setup-Token`;
+    expect(view.getByRole('button', { name: copy })).toBeInTheDocument();
   });
 
   it('shows “Copied” only if copying worked, otherwise “Couldn’t copy.”', async () => {
@@ -799,30 +824,30 @@ describe('Step 4: authenticator app', () => {
     sessionStorage.setItem('roedy.hub.setup.lang', 'de');
     mockApi({ 'POST setup/token': [{ body: {} }], 'POST setup/totp': [KEY] });
     const view = render(Page);
-    await type('Setup-Token', 'abcd-efgh-jklm');
-    await next('Weiter');
-    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Administrator anlegen'));
-    await type('Ihr Name', 'Anna Becker');
-    await type('E-Mail-Adresse', 'anna@example.com');
-    await next('Weiter');
-    await type(/^Passwort$/, 'Safe-enough1');
-    await type('Passwort wiederholen', 'Safe-enough1');
-    await next('Weiter');
-    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Multi-Faktor-Authentifizierung');
-    expect(view.getByRole('img', { name: 'Schritt 4 von 6' })).toBeInTheDocument();
-    expect(guest.title).toBe('Authenticator-App · Einrichtung');
-    expect(view.getByText(/Schützen Sie das Administratorkonto/)).toBeInTheDocument();
-    await vi.waitFor(() => expect(view.getByRole('img', { name: 'QR-Code für die Authenticator-App' })).toBeVisible());
-    expect(view.getByText('Oder Schlüssel manuell eingeben')).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Schlüssel kopieren' })).toBeInTheDocument();
-    expect(view.getByLabelText('Bestätigungscode')).toBeInTheDocument();
-    expect(view.getByLabelText('Bezeichnung')).toHaveAttribute('placeholder', 'z. B. iPhone');
+    await type(DE.token, 'abcd-efgh-jklm');
+    await next(DE.next);
+    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(DE.adminTitle));
+    await type(DE.name, 'Anna Becker');
+    await type(DE.email, 'anna@example.com');
+    await next(DE.next);
+    await type(DE.pw, 'Safe-enough1');
+    await type(DE.pw2, 'Safe-enough1');
+    await next(DE.next);
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(DE.mfaTitle);
+    expect(view.getByRole('img', { name: germanStep(4) })).toBeInTheDocument();
+    expect(guest.title).toBe(germanDoc(DE.authenticator));
+    expect(view.getByText(m.setup_mfa_intro({}, german))).toBeInTheDocument();
+    await vi.waitFor(() => expect(view.getByRole('img', { name: m.invite_qr_label({}, german) })).toBeVisible());
+    expect(view.getByText(m.invite_key_manual({}, german))).toBeInTheDocument();
+    expect(view.getByRole('button', { name: m.invite_key_copy({}, german) })).toBeInTheDocument();
+    expect(view.getByLabelText(DE.code)).toBeInTheDocument();
+    expect(view.getByLabelText(DE.app)).toHaveAttribute('placeholder', m.setup_app_placeholder({}, german));
     // Without a name: its message first, the code stays.
-    await next('Bestätigen');
-    expect(view.getByRole('alert')).toHaveTextContent('Bitte geben Sie eine Bezeichnung ein.');
-    await type('Bezeichnung', 'iPhone');
-    await next('Bestätigen');
-    expect(view.getByRole('alert')).toHaveTextContent('Bitte geben Sie alle 6 Ziffern ein.');
+    await next(m.login_confirm({}, german));
+    expect(view.getByRole('alert')).toHaveTextContent(m.setup_app_empty({}, german));
+    await type(DE.app, 'iPhone');
+    await next(m.login_confirm({}, german));
+    expect(view.getByRole('alert')).toHaveTextContent(m.invite_otp_short({}, german));
   });
 
   it('asks for the app’s name first, counts from 50 characters and shows invalid characters at once', async () => {
@@ -959,31 +984,29 @@ describe('Step 5: recovery codes', () => {
     sessionStorage.setItem('roedy.hub.setup.app', 'iPhone');
     mockApi({ 'POST setup/token': [{ body: {} }], 'POST setup/totp': [KEY], 'POST setup/totp/verify': [VERIFIED] });
     const view = render(Page);
-    await vi.waitFor(() => expect(view.getByLabelText('Setup-Token')).toHaveFocus());
-    await type('Setup-Token', 'abcd-efgh-jklm');
-    await next('Weiter');
-    await vi.waitFor(() => expect(heading()).toHaveTextContent('Administrator anlegen'));
-    await type('Ihr Name', 'Anna Becker');
-    await type('E-Mail-Adresse', 'anna@example.com');
-    await next('Weiter');
-    await type(/^Passwort$/, 'Safe-enough1');
-    await type('Passwort wiederholen', 'Safe-enough1');
-    await next('Weiter');
-    await vi.waitFor(() => expect(view.getByLabelText('Bestätigungscode')).toHaveFocus());
-    await type('Bestätigungscode', '123456');
-    await vi.waitFor(() => expect(heading()).toHaveTextContent('Wieder\u00adherstellungs\u00adcodes'));
-    expect(view.getByRole('img', { name: 'Schritt 5 von 6' })).toBeInTheDocument();
-    expect(guest.title).toBe('Wiederherstellungscodes · Einrichtung');
-    expect(view.getByText(/Mit diesen Codes melden Sie sich an/)).toBeInTheDocument();
-    expect(view.getByRole('list', { name: 'Wiederherstellungscodes' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Kopieren: Wiederherstellungscodes' })).toHaveTextContent('Kopieren');
-    expect(view.getByRole('button', { name: 'Herunterladen' })).toBeInTheDocument();
-    await next('Weiter');
-    expect(view.getByRole('alert')).toHaveTextContent('Bestätigen Sie, dass Sie die Codes aufbewahrt haben.');
-    expect(view.getByRole('checkbox', { name: 'Ich habe die Codes sicher aufbewahrt' })).toHaveAttribute(
-      'aria-invalid',
-      'true',
-    );
+    await vi.waitFor(() => expect(view.getByLabelText(DE.token)).toHaveFocus());
+    await type(DE.token, 'abcd-efgh-jklm');
+    await next(DE.next);
+    await vi.waitFor(() => expect(heading()).toHaveTextContent(DE.adminTitle));
+    await type(DE.name, 'Anna Becker');
+    await type(DE.email, 'anna@example.com');
+    await next(DE.next);
+    await type(DE.pw, 'Safe-enough1');
+    await type(DE.pw2, 'Safe-enough1');
+    await next(DE.next);
+    await vi.waitFor(() => expect(view.getByLabelText(DE.code)).toHaveFocus());
+    await type(DE.code, '123456');
+    await vi.waitFor(() => expect(heading()).toHaveTextContent(m.setup_codes_title({}, german)));
+    expect(view.getByRole('img', { name: germanStep(5) })).toBeInTheDocument();
+    expect(guest.title).toBe(germanDoc(DE.codes));
+    expect(view.getByText(m.setup_codes_intro({}, german))).toBeInTheDocument();
+    expect(view.getByRole('list', { name: m.invite_codes_label({}, german) })).toBeInTheDocument();
+    const copy = view.getByRole('button', { name: m.setup_codes_copy_label({}, german) });
+    expect(copy).toHaveTextContent(m.invite_codes_copy({}, german));
+    expect(view.getByRole('button', { name: m.invite_codes_download({}, german) })).toBeInTheDocument();
+    await next(DE.next);
+    expect(view.getByRole('alert')).toHaveTextContent(m.invite_saved_required({}, german));
+    expect(view.getByRole('checkbox', { name: DE.saved })).toHaveAttribute('aria-invalid', 'true');
   });
 });
 
@@ -1170,39 +1193,42 @@ describe('Step 6: review', () => {
       'POST setup/complete': [{ status: 500, body: {} }],
     });
     const view = render(Page);
-    await vi.waitFor(() => expect(view.getByLabelText('Setup-Token')).toHaveFocus());
-    await type('Setup-Token', 'abcd-efgh-jklm');
-    await next('Weiter');
-    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Administrator anlegen'));
-    await type('Ihr Name', 'Anna Becker');
-    await type('E-Mail-Adresse', 'anna@example.com');
-    await next('Weiter');
-    await type(/^Passwort$/, 'Safe-enough1');
-    await type('Passwort wiederholen', 'Safe-enough1');
-    await next('Weiter');
-    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Multi-Faktor-Authentifizierung');
-    await vi.waitFor(() => expect(view.getByLabelText('Bezeichnung')).toHaveFocus());
-    await type('Bezeichnung', 'Annas iPhone');
-    await type('Bestätigungscode', '123456');
-    await vi.waitFor(() => expect(view.getByRole('img', { name: 'Schritt 5 von 6' })).toBeInTheDocument());
-    await fireEvent.click(view.getByRole('checkbox', { name: 'Ich habe die Codes sicher aufbewahrt' }));
-    await next('Weiter');
-    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Alles bereit?'));
-    expect(guest.title).toBe('Überprüfen · Einrichtung');
-    const rows = within(view.getByRole('list', { name: 'Ihre Angaben' })).getAllByRole('listitem');
+    await vi.waitFor(() => expect(view.getByLabelText(DE.token)).toHaveFocus());
+    await type(DE.token, 'abcd-efgh-jklm');
+    await next(DE.next);
+    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(DE.adminTitle));
+    await type(DE.name, 'Anna Becker');
+    await type(DE.email, 'anna@example.com');
+    await next(DE.next);
+    await type(DE.pw, 'Safe-enough1');
+    await type(DE.pw2, 'Safe-enough1');
+    await next(DE.next);
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(DE.mfaTitle);
+    await vi.waitFor(() => expect(view.getByLabelText(DE.app)).toHaveFocus());
+    await type(DE.app, 'iPhone');
+    await type(DE.code, '123456');
+    await vi.waitFor(() => expect(view.getByRole('img', { name: germanStep(5) })).toBeInTheDocument());
+    await fireEvent.click(view.getByRole('checkbox', { name: DE.saved }));
+    await next(DE.next);
+    await vi.waitFor(() =>
+      expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(m.setup_review_title({}, german)),
+    );
+    expect(guest.title).toBe(germanDoc(m.setup_step_review({}, german)));
+    const rows = within(view.getByRole('list', { name: m.setup_review_summary({}, german) })).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-      'Setup-Token ABCD-EFGH-JKLM',
-      'AB Administrator Anna Becker',
-      'E-Mail-Adresse anna@example.com',
-      'Passwort ••••••••••',
-      'Authenticator-App Annas iPhone',
-      'Wiederherstellungscodes 10 Codes aufbewahrt',
+      `${m.setup_review_token({}, german)} ABCD-EFGH-JKLM`,
+      `AB ${m.setup_review_admin({}, german)} Anna Becker`,
+      `${m.setup_review_email({}, german)} anna@example.com`,
+      `${m.setup_review_pw({}, german)} ••••••••••`,
+      `${DE.authenticator} iPhone`,
+      `${m.setup_review_codes({}, german)} ${m.setup_review_codes_value({}, german)}`,
     ]);
-    const change = view.getByRole('button', { name: 'Authenticator-App ändern' });
-    expect(change).toHaveAttribute('title', 'Authenticator-App ändern');
-    expect(change).not.toHaveTextContent('Ändern');
-    await next('Einrichtung abschließen');
-    await vi.waitFor(() => expect(view.getByRole('alert')).toHaveTextContent('Etwas ist schiefgelaufen.'));
+    const changeApp = m.setup_review_edit_label({ label: DE.authenticator }, german);
+    const change = view.getByRole('button', { name: changeApp });
+    expect(change).toHaveAttribute('title', changeApp);
+    expect(change).not.toHaveTextContent(m.setup_review_edit({}, german));
+    await next(m.setup_finish({}, german));
+    await vi.waitFor(() => expect(view.getByRole('alert')).toHaveTextContent(m.setup_server_error({}, german)));
   });
 });
 
@@ -1320,14 +1346,14 @@ describe('Step 2: administrator', () => {
     sessionStorage.setItem('roedy.hub.setup.lang', 'de');
     mockApi({ 'POST setup/token': [{ body: {} }] });
     const view = render(Page);
-    await vi.waitFor(() => expect(view.getByLabelText('Setup-Token')).toHaveFocus());
-    await type('Setup-Token', 'abcd-efgh-jklm');
-    await next('Weiter');
-    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Administrator anlegen'));
-    expect(guest.title).toBe('Administrator · Einrichtung');
-    expect(view.getByLabelText('E-Mail-Adresse')).toHaveAttribute('placeholder', 'name@beispiel.example');
-    await type('Ihr Name', 'Anna 1');
-    expect(view.getByRole('alert')).toHaveTextContent('Ziffern sind nicht erlaubt.');
+    await vi.waitFor(() => expect(view.getByLabelText(DE.token)).toHaveFocus());
+    await type(DE.token, 'abcd-efgh-jklm');
+    await next(DE.next);
+    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(DE.adminTitle));
+    expect(guest.title).toBe(germanDoc(m.setup_step_admin({}, german)));
+    expect(view.getByLabelText(DE.email)).toHaveAttribute('placeholder', m.setup_email_placeholder({}, german));
+    await type(DE.name, 'Anna 1');
+    expect(view.getByRole('alert')).toHaveTextContent(m.setup_name_digits({}, german));
   });
 });
 
@@ -1461,18 +1487,18 @@ describe('Step 3: password', () => {
     sessionStorage.setItem('roedy.hub.setup.lang', 'de');
     mockApi({ 'POST setup/token': [{ body: {} }] });
     const view = render(Page);
-    await vi.waitFor(() => expect(view.getByLabelText('Setup-Token')).toHaveFocus());
-    await type('Setup-Token', 'abcd-efgh-jklm');
-    await next('Weiter');
-    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Administrator anlegen'));
-    await type('Ihr Name', 'Anna Becker');
-    await type('E-Mail-Adresse', 'anna@example.com');
-    await next('Weiter');
-    expect(guest.title).toBe('Passwort · Einrichtung');
-    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Passwort festlegen');
-    expect(view.getByText('Noch leer')).toBeInTheDocument();
-    expect(view.getByRole('list', { name: 'Anforderungen an das Passwort' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Wiederholtes Passwort anzeigen' })).toBeInTheDocument();
-    expect(view.getByText(/Damit melden Sie sich künftig an\./)).toBeInTheDocument();
+    await vi.waitFor(() => expect(view.getByLabelText(DE.token)).toHaveFocus());
+    await type(DE.token, 'abcd-efgh-jklm');
+    await next(DE.next);
+    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(DE.adminTitle));
+    await type(DE.name, 'Anna Becker');
+    await type(DE.email, 'anna@example.com');
+    await next(DE.next);
+    expect(guest.title).toBe(germanDoc(m.setup_step_password({}, german)));
+    expect(view.getByRole('heading', { level: 1 })).toHaveTextContent(m.setup_pw_title({}, german));
+    expect(view.getByText(m.setup_pw_strength_0({}, german))).toBeInTheDocument();
+    expect(view.getByRole('list', { name: m.password_rules({}, german) })).toBeInTheDocument();
+    expect(view.getByRole('button', { name: m.setup_pw2_show({}, german) })).toBeInTheDocument();
+    expect(view.getByText(m.setup_pw_intro({}, german))).toBeInTheDocument();
   });
 });

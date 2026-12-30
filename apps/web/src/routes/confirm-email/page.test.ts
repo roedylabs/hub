@@ -2,6 +2,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
+import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -88,29 +89,36 @@ interface State {
   de: Shown;
 }
 
-/** In the German headings word joiners keep the word whole: balanced lines would end at one of its hyphens. */
-const ADDRESS = 'E-\u2060Mail-\u2060Adresse';
+// The English words are spelled out, the German ones come from the messages.
+const german = { locale: 'de' } as const;
+const app = 'Roedy Hub';
+const email = 'new@example.com';
 const EN = { title: 'Confirm your new email address', main: 'Confirm email address' };
-const DE = { title: `Bestätigen Sie Ihre neue ${ADDRESS}`, main: 'E-Mail-Adresse bestätigen' };
+const DE = { title: m.ce_title({}, german), main: m.ce_confirm({}, german) };
 const ASK_EN = [
   'Your Roedy Hub account then uses this address for sign-in and notifications. Until then your current address stays valid.',
   'New address',
   'new@example.com',
   'Didn’t request this change? Just close this page – nothing will change.',
 ];
-const ASK_DE = [
-  'Danach verwendet Ihr Konto bei Roedy Hub diese Adresse für Anmeldung und Benachrichtigungen. Bis dahin gilt Ihre bisherige Adresse.',
-  'Neue Adresse',
-  'new@example.com',
-  'Sie haben das nicht angefordert? Schließen Sie diese Seite einfach – es ändert sich nichts.',
-];
+const ASK_DE = [m.ce_intro({ app }, german), m.ce_new({}, german), email, m.ce_fine({}, german)];
+/** The lock's message; `@roedy/ui` words the wait in the page's language only, the browser says it the same. */
+const LOCKED_DE = m.ce_locked(
+  { t: (5).toLocaleString('de-DE', { style: 'unit', unit: 'minute', unitDisplay: 'long' }) },
+  german,
+);
+/** The sentences under the main button. */
+const UNDER: Record<'en' | 'de', string[]> = {
+  en: [ASK_EN[3]!, 'Something went wrong. Please try again.'],
+  de: [m.ce_fine({}, german), m.ce_error({}, german)],
+};
 
 /** Every state of the page. */
 const STATES: Record<string, () => State> = {
   valid: () => ({
     check: [{ body: OWNER }],
     en: { ...EN, texts: [...ASK_EN, 'Current address', 'alex@example.com'] },
-    de: { ...DE, texts: [...ASK_DE, 'Bisherige Adresse', 'alex@example.com'] },
+    de: { ...DE, texts: [...ASK_DE, m.ce_old({}, german), 'alex@example.com'] },
   }),
   'valid, not signed in': () => ({
     check: [{ body: GUEST }],
@@ -123,14 +131,14 @@ const STATES: Record<string, () => State> = {
     press: true,
     is: 'busy',
     en: { ...EN, texts: ASK_EN, main: 'Confirming …' },
-    de: { ...DE, texts: ASK_DE, main: 'Wird bestätigt …' },
+    de: { ...DE, texts: ASK_DE, main: m.ce_confirming({}, german) },
   }),
   'confirming failed': () => ({
     check: [{ body: OWNER }],
     confirm: [FAILED],
     press: true,
     en: { ...EN, texts: ASK_EN, alert: 'Something went wrong. Please try again.' },
-    de: { ...DE, texts: ASK_DE, alert: 'Das hat nicht geklappt. Bitte versuchen Sie es erneut.' },
+    de: { ...DE, texts: ASK_DE, alert: m.ce_error({}, german) },
   }),
   confirmed: () => ({
     check: [{ body: GUEST }],
@@ -143,9 +151,9 @@ const STATES: Record<string, () => State> = {
       main: 'Continue to Roedy Hub',
     },
     de: {
-      title: `${ADDRESS} bestätigt`,
-      texts: ['Ihr Konto verwendet jetzt new@example.com. Melden Sie sich ab sofort damit an.'],
-      main: 'Weiter zu Roedy Hub',
+      title: m.ce_ok_title({}, german),
+      texts: [m.ce_ok_text({ email }, german)],
+      main: m.ce_continue({ app }, german),
     },
   }),
   'already confirmed': () => ({
@@ -157,9 +165,9 @@ const STATES: Record<string, () => State> = {
       main: 'Continue to Roedy Hub',
     },
     de: {
-      title: 'Bereits bestätigt',
-      texts: ['new@example.com ist schon die Adresse Ihres Kontos. Es ist nichts mehr zu tun.'],
-      main: 'Weiter zu Roedy Hub',
+      title: m.ce_already_title({}, german),
+      texts: [m.ce_already_text({ email }, german)],
+      main: m.ce_continue({ app }, german),
     },
   }),
   'address taken': () => ({
@@ -174,11 +182,9 @@ const STATES: Record<string, () => State> = {
       main: 'Open profile',
     },
     de: {
-      title: 'Adresse bereits vergeben',
-      texts: [
-        'new@example.com gehört inzwischen zu einem anderen Konto. Ihre bisherige Adresse bleibt gültig – wählen Sie in Ihrem Profil eine andere.',
-      ],
-      main: 'Profil öffnen',
+      title: m.ce_taken_title({}, german),
+      texts: [m.ce_taken_text({ email }, german)],
+      main: m.ce_profile({}, german),
     },
   }),
   'link invalid': () => ({
@@ -193,46 +199,34 @@ const STATES: Record<string, () => State> = {
       main: 'Open profile',
     },
     de: {
-      title: 'Link ungültig oder abgelaufen',
-      texts: [
-        'Der Link ist älter als 24 Stunden, wurde schon benutzt oder durch einen neueren ersetzt. Fordern Sie die Änderung in Ihrem Profil erneut an.',
-      ],
-      main: 'Profil öffnen',
+      title: m.ce_bad_title({}, german),
+      texts: [m.ce_bad_text({}, german)],
+      main: m.ce_profile({}, german),
     },
   }),
   checking: () => ({
     check: [never],
     is: 'off',
     en: { ...EN, texts: ['Checking …'] },
-    de: { ...DE, texts: ['Wird geprüft …'] },
+    de: { ...DE, texts: [m.ce_checking({}, german)] },
   }),
   'check failed': () => ({
     check: [FAILED],
     en: { ...EN, texts: [], main: 'Try again', alert: 'Couldn’t check the link. Please try again.' },
-    de: {
-      ...DE,
-      texts: [],
-      main: 'Erneut versuchen',
-      alert: 'Der Link konnte nicht geprüft werden. Bitte versuchen Sie es erneut.',
-    },
+    de: { ...DE, texts: [], main: m.ce_retry({}, german), alert: m.ce_check_failed({}, german) },
   }),
   'check failed, trying again': () => ({
     check: [FAILED, never],
     press: true,
     is: 'busy',
     en: { ...EN, texts: [], main: 'Checking …', alert: 'Couldn’t check the link. Please try again.' },
-    de: {
-      ...DE,
-      texts: [],
-      main: 'Wird geprüft …',
-      alert: 'Der Link konnte nicht geprüft werden. Bitte versuchen Sie es erneut.',
-    },
+    de: { ...DE, texts: [], main: m.ce_checking({}, german), alert: m.ce_check_failed({}, german) },
   }),
   locked: () => ({
     check: [LOCKED],
     is: 'off',
     en: { ...EN, texts: [], alert: 'Too many attempts – try again in 5 minutes.' },
-    de: { ...DE, texts: [], alert: 'Zu viele Versuche – versuchen Sie es in 5 Minuten erneut.' },
+    de: { ...DE, texts: [], alert: LOCKED_DE },
   }),
   'locked at the button': () => ({
     check: [{ body: OWNER }],
@@ -240,7 +234,7 @@ const STATES: Record<string, () => State> = {
     press: true,
     is: 'off',
     en: { ...EN, texts: [], alert: 'Too many attempts – try again in 5 minutes.' },
-    de: { ...DE, texts: [], alert: 'Zu viele Versuche – versuchen Sie es in 5 Minuten erneut.' },
+    de: { ...DE, texts: [], alert: LOCKED_DE },
   }),
 };
 
@@ -259,7 +253,7 @@ describe.each([
       { layout },
     );
     if (state.press) {
-      const first = state.confirm ? { en: EN.main, de: DE.main } : { en: 'Try again', de: 'Erneut versuchen' };
+      const first = state.confirm ? { en: EN.main, de: DE.main } : { en: 'Try again', de: m.ce_retry({}, german) };
       await vi.waitFor(() => expect(button(first[lang])).not.toHaveAttribute('aria-disabled'));
       await press(first[lang]);
     }
@@ -269,26 +263,20 @@ describe.each([
     for (const text of shown.texts) expect((await view.findAllByText(text)).length).toBeGreaterThan(0);
     expect(heading()).toHaveTextContent(shown.title);
     // The layout sets the page's title from here.
-    expect(guest.title).toBe(
-      lang === 'en' ? 'Confirm email address · Roedy Hub' : 'E-Mail-Adresse bestätigen · Roedy Hub',
-    );
+    expect(guest.title).toBe(lang === 'en' ? 'Confirm email address · Roedy Hub' : m.ce_doc_title({ app }, german));
 
     expect(main.getAttribute('aria-disabled')).toBe(state.is ? 'true' : null);
     expect(main.getAttribute('aria-busy')).toBe(state.is === 'busy' ? 'true' : null);
     // On the phone the main button lies in the bottom bar; the sentences under it stay in the card.
     const card = view.container.querySelector('.card')!;
     expect([card.contains(main), !!main.closest('.bottom')]).toEqual([layout === 'desktop', layout === 'phone']);
-    for (const text of view.queryAllByText(
-      /^Didn’t request this|^Sie haben das nicht|^Something went|^Das hat nicht/,
-    )) {
-      expect(card).toContainElement(text);
-    }
+    for (const text of view.queryAllByText((words) => UNDER[lang].includes(words))) expect(card).toContainElement(text);
     // A link in the bottom bar lies outside the main part: in a landmark of its own.
     if (state.href) expect(main.closest(layout === 'phone' ? 'nav' : 'main')).not.toBeNull();
     // The links: the main button of a result, and the way back to sign-in from a dead link.
     const links = view.queryAllByRole('link').map((a) => [a.textContent.trim(), a.getAttribute('href')]);
     const next = state.href ? [[shown.main, state.href]] : [];
-    const back = state.back ? [[lang === 'en' ? 'Back to sign-in' : 'Zur Anmeldung', '/login']] : [];
+    const back = state.back ? [[lang === 'en' ? 'Back to sign-in' : m.ce_to_sign_in({}, german), '/login']] : [];
     expect(links).toEqual(layout === 'desktop' ? [...next, ...back] : [...back, ...next]);
     // The current address only for its owner, struck through.
     const current = view.queryByText('alex@example.com');

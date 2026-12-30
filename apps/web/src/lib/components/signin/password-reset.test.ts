@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import type { LoginRoute } from '#lib/login.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -56,7 +57,10 @@ afterEach(() => {
   ui.reset();
 });
 
-/** The words of the pages. */
+const german = { locale: 'de' } as const;
+const app = 'Roedy Hub';
+
+/** The words of the pages: the English ones spelled out, the German ones from the messages. */
 const TEXTS = {
   en: {
     address: 'Email address',
@@ -113,60 +117,56 @@ const TEXTS = {
       'Check your internet connection. Password reset continues as soon as you’re back online. Your details are kept.',
   },
   de: {
-    address: 'E-Mail-Adresse',
-    forgotTitle: 'Passwort zurücksetzen',
-    forgotIntro:
-      'Geben Sie Ihre E-Mail-Adresse ein. Wir senden Ihnen einen Link, mit dem Sie ein neues Passwort festlegen.',
-    noMail:
-      'Das Zurücksetzen per E-Mail ist nicht eingerichtet. Bitten Sie Ihre Administration um einen Link zum Zurücksetzen.',
-    send: 'Link senden',
-    sending: 'Wird gesendet …',
-    required: 'Geben Sie Ihre E-Mail-Adresse ein.',
-    invalid: 'Geben Sie eine gültige E-Mail-Adresse ein.',
-    failed: 'Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.',
-    locked6: 'Zu viele Versuche – erneut möglich in 6 min.',
-    locked15: 'Zu viele Versuche – erneut möglich in 15 min.',
-    lockedStill: 'Zu viele Versuche. Die Eingabe ist kurz gesperrt.',
-    sentTitle: 'Prüfen Sie Ihr Postfach',
-    sentDoc: 'Postfach prüfen',
-    sentIntro: 'Wenn es ein Konto für alex@example.com gibt, erhalten Sie in Kürze eine E-Mail mit einem Link.',
-    valid60: '60 Minuten gültig',
-    once: 'Nur einmal nutzbar',
-    mail: 'Für Ihr Konto bei Roedy Hub wurde ein neues Passwort angefordert.',
-    mailNote: 'Vorschau der E-Mail in Ihrem Postfach',
-    noEmail: 'Keine E-Mail erhalten?',
-    resend: 'Erneut senden',
-    resendSoon: 'Erneut senden in 0:30',
-    resendLater: 'Erneut senden in 6:00',
-    sentAgain: 'E-Mail erneut gesendet.',
-    other: 'Andere E-Mail-Adresse',
-    back: 'Zurück',
-    toSignIn: 'Zur Anmeldung',
-    toHub: 'Zurück zu Roedy Hub',
-    newTitle: 'Neues Passwort festlegen',
-    newDoc: 'Neues Passwort',
-    newIntro: 'Wählen Sie ein neues Passwort für Ihr Konto und melden Sie sich danach damit an.',
-    pw: 'Neues Passwort',
-    pw2: 'Passwort wiederholen',
-    empty: 'Noch leer',
-    match: 'Passwörter stimmen überein',
-    save: 'Passwort speichern',
-    saving: 'Wird gespeichert …',
-    caps: 'Die Feststelltaste ist aktiviert.',
-    mismatch: 'Die Passwörter stimmen nicht überein.',
-    tooLong: 'Das Passwort ist zu lang.',
-    doneTitle: 'Passwort geändert',
-    doneText: 'Ihr neues Passwort gilt sofort. Melden Sie sich jetzt damit an.',
-    ended: 'Sie wurden auf allen Geräten abgemeldet.',
-    goSignIn: 'Zur Anmeldung',
-    badTitle: 'Link abgelaufen oder ungültig',
-    badDoc: 'Link ungültig',
-    badText:
-      'Links zum Zurücksetzen gelten 60 Minuten und nur einmal. Haben Sie mehrere angefordert, gilt nur der neueste.',
-    newLink: 'Neuen Link anfordern',
-    net: 'Keine Verbindung',
-    netText:
-      'Prüfen Sie Ihre Internetverbindung. Das Zurücksetzen geht weiter, sobald die Verbindung wieder steht. Ihre Angaben bleiben erhalten.',
+    address: m.login_fg_label({}, german),
+    forgotTitle: m.login_forgot_title({}, german),
+    forgotIntro: m.login_forgot_intro({}, german),
+    noMail: m.login_forgot_no_mail({}, german),
+    send: m.login_send({}, german),
+    sending: m.login_sending({}, german),
+    required: m.login_email_required({}, german),
+    invalid: m.login_email_invalid({}, german),
+    failed: m.login_server_error({}, german),
+    locked6: m.setup_locked_in({ time: '6 min' }, german),
+    locked15: m.setup_locked_in({ time: '15 min' }, german),
+    lockedStill: m.login_locked_sr({}, german),
+    sentTitle: m.login_sent_title({}, german),
+    sentDoc: m.login_doc_sent({}, german),
+    sentIntro: `${m.login_sent_before({}, german)}alex@example.com${m.login_sent_after({}, german)}`,
+    valid60: m.login_link_valid({}, german),
+    once: m.login_link_once({}, german),
+    mail: m.login_sent_pv_text({ app }, german),
+    mailNote: m.login_sent_pv_note({}, german),
+    noEmail: m.login_no_mail({}, german),
+    resend: m.login_resend({}, german),
+    resendSoon: m.login_resend_wait({ time: '0:30' }, german),
+    resendLater: m.login_resend_wait({ time: '6:00' }, german),
+    sentAgain: m.login_sent_again({}, german),
+    other: m.login_other_email({}, german),
+    back: m.login_back_short({}, german),
+    toSignIn: m.login_back({}, german),
+    toHub: m.login_back_app({ app }, german),
+    newTitle: m.login_newpw_title({}, german),
+    newDoc: m.login_doc_newpw({}, german),
+    newIntro: m.login_newpw_intro({}, german),
+    pw: m.login_newpw_label({}, german),
+    pw2: m.setup_pw2_label({}, german),
+    empty: m.setup_pw_strength_0({}, german),
+    match: m.setup_pw_match({}, german),
+    save: m.login_save({}, german),
+    saving: m.login_saving({}, german),
+    caps: m.setup_caps({}, german),
+    mismatch: m.setup_pw2_mismatch({}, german),
+    tooLong: m.password_too_long({}, german),
+    doneTitle: m.login_done_title({}, german),
+    doneText: m.login_done_text({}, german),
+    ended: m.login_done_ended({}, german),
+    goSignIn: m.login_to_login({}, german),
+    badTitle: m.login_link_bad_title({}, german),
+    badDoc: m.login_doc_linkbad({}, german),
+    badText: m.login_link_bad_text({}, german),
+    newLink: m.login_new_link({}, german),
+    net: m.net_title({}, german),
+    netText: `${m.net_text_reset({}, german)} ${m.net_kept({}, german)}`,
   },
 } satisfies Record<Lang, Record<string, string>>;
 type Word = keyof (typeof TEXTS)['en'];
