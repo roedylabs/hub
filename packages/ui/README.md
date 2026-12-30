@@ -1,7 +1,7 @@
 # @roedy/ui
 
-Svelte 5 components, actions and helpers that every Roedy app (the hub, Mail,
-Calendar, Contacts …) shares, so that they look and behave the same. The
+Svelte 5 components, attachments and helpers that every Roedy app (the hub,
+Mail, Calendar, Contacts …) shares, so that they look and behave the same. The
 package brings its own English and German texts: apps need no message keys
 for it. The hub's web app uses it from the workspace; the apps get it from npm.
 It is released together with `@roedy/tokens` under one version of their own,
@@ -14,8 +14,8 @@ npm install @roedy/ui @roedy/tokens
 
 The package is published as Svelte source with type declarations
 (`svelte-package`): the app's Svelte compiles the components. It needs
-`svelte` 5 as a peer dependency; `@roedy/ui/testing` needs `axe-core`,
-whatever a test takes from it. Tests in jsdom need `matchMedia` and
+`svelte` 5.61.1 or newer as a peer dependency; `@roedy/ui/testing` needs
+`axe-core`, whatever a test takes from it. Tests in jsdom need `matchMedia` and
 `ResizeObserver` stubs (see `vitest-setup.ts`).
 
 What an app does not get here: the hub's frame (the app switcher, the
@@ -125,7 +125,7 @@ tokens: README of `@roedy/tokens` › Focus ring.
 | Area | Modules |
 |---|---|
 | Components | `AccountMenu`, `AppIcon` (`logo`: an app's own, its plate's two colours and the shapes of its mark on a 48 × 48 grid; `src`: a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog`, `LoadCard`, `PickerList`, `SettingsNav`, `Sheet` (a × in its content lets it glide down with `sheetClose()`), `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo", which Tab reaches from an open dialog too, and swiping, above every dialog; its place above a page's bar – `bottomBar` –, a sheet's action – `sheetButtons` – or, on the desktop, a dialog's buttons that it would touch – `dialogButtons` – comes from `toastLift.bottom`), `Tooltip` |
-| Actions | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `closeOnOutside` (closes an open popup with a click outside it or once the focus moves on, but not under a dialog with `aria-modal` laid over the page), `dialogDrag` and the swipe gestures (`swipe.ts`: `dragSheet`, `closeSheet`, `stopClosing`, `swipeToast`; plain DOM without Svelte also as `@roedy/ui/swipe`) |
+| Attachments (`{@attach …}`, see [Attachments](#attachments)) | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `closeOnOutside` (closes an open popup with a click outside it or once the focus moves on, but not under a dialog with `aria-modal` laid over the page), `dialogDrag` and the swipe gestures (`swipe.ts`: `dragSheet`, `closeSheet`, `stopClosing`, `swipeToast`; plain DOM without Svelte also as `@roedy/ui/swipe`) |
 | Shell state | `ui` (layout by the window's width, `width` and `height` in the pixels of the zoomed page, `isTight` where a small window or a large font leaves less room than the layout is drawn for, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more and names the page's account; `pollVisible`), `devLog` (developer log) |
 | Shared settings and account | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`), `account` (whose the page is: `pageAccount`, `ACCOUNT_HEADER`, `connectAccount`) |
 | Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries, see [A lost connection](#a-lost-connection)), `DialogRoom` (a dialog in a window too low for it, see [Room for a dialog](#room-for-a-dialog)), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
@@ -135,6 +135,22 @@ tokens: README of `@roedy/tokens` › Focus ring.
 `Icon` takes the name of a registered icon (`ti-…`, `icons.ts`: names in data –
 the apps' manifests, the audit log – mean the same icon everywhere) or
 a Tabler component for an app's own icons.
+
+## Attachments
+
+```svelte
+<button aria-label={t.close()} {@attach tooltip(() => t.close())}>…</button>
+<div role="dialog" aria-modal="true" aria-label="Rename" tabindex="-1" {@attach focustrap}>…</div>
+<div role="radiogroup" aria-label="Colour" {@attach radiogroup()}>…</div>
+<div role="radiogroup" aria-label="Account" {@attach radiogroup(() => ({ select: false }))}>…</div>
+<div role="tablist" aria-label="Folders" {@attach tablist}>…</div>
+<div class="scroll no-scrollbar" {@attach scrollbar}>…</div>
+```
+
+What can change while the element stays goes in as a function, a text because of
+the language: only that is then read again. A value that changes would set the
+whole element up anew. The tooltip itself is in the app's layout, once:
+`{#if ui.tip}<Tooltip tip={ui.tip} onplace={(tip) => (ui.tip = tip)} />{/if}`.
 
 ## Room for the text
 
@@ -166,7 +182,7 @@ at the lower edge. `DialogRoom` does that for a dialog of your own:
 </script>
 
 <!-- `.dialog`: a flex column with a `max-height`, in a layer as high as the window. -->
-<div class="scroll" class:tight={low.tight} {@attach low.room}>
+<div class={['scroll', { tight: low.tight }]} {@attach low.room}>
   <div>
     <label>Name <input {@attach low.field} /></label>
     <div class="buttons" {@attach low.buttons}>…</div>
