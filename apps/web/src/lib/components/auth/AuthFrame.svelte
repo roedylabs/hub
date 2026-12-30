@@ -663,6 +663,7 @@
 
   .mode:active {
     background: var(--hov);
+    color: var(--fg);
   }
 
   main {

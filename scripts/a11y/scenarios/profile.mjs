@@ -83,8 +83,8 @@ export default ({ mock, button, pending, SESSION, USER, NO_MAIL }) => {
   };
 
   /**
-   * "Your data" once it says `text`: in view, as axe judges only the colours that show, and nothing of it cut off – the
-   * buttons under each other where a small phone has no room for both.
+   * "Your data" once it says `text`: in view, for the picture, and nothing of it cut off – the buttons under each other
+   * where a small phone has no room for both.
    */
   const says = async (page, text) => {
     const card = page.locator('section:has(> .head #st-g-data)');

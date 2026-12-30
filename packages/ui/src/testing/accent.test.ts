@@ -38,8 +38,9 @@ describe('accentProblems', () => {
     ]);
   });
 
-  it('names the soft notice bar’s link under the pointer, the first to fail with more of the colour in --accsoft', () => {
+  it('names what fails first with more of the colour in --accsoft: two texts there under the pointer', () => {
     expect(accentProblems({ ...palette('apricot'), shares: { dark: { '--accsoft': 31.4 } } })).toEqual([
+      'dark: --softmfg on --accsoft under the pointer has 4.44:1, needs 4.55:1',
       'dark: the notice bar’s link on --accsoft under the pointer has 4.47:1, needs 4.55:1',
     ]);
   });
@@ -77,6 +78,8 @@ describe('accentPairs', () => {
         ...['--surface', '--surface2', '--pop'].map((on) => `--deep ${on} pointer`),
         '--fg --accsoft',
         '--danger --accsoft',
+        '--softmfg --accsoft',
+        '--softmfg --accsoft pointer',
         'the notice bar’s text --accsoft',
         'the notice bar’s link --accsoft',
         'the notice bar’s link --accsoft pointer',
@@ -134,17 +137,18 @@ describe('accentPairs', () => {
     );
   });
 
-  it('does not ask for --mfg on --accsoft: what stands there is --deep or --fg, on honey’s dark one it has 4.38:1', () => {
+  it('keeps what describes a chosen option well above --mfg there, which misses 4.5:1 on the dark one of honey', () => {
+    const on = (accent: Accent, mode: ModeName) =>
+      accentPairs(accent).find((pair) => pair.mode === mode && pair.text === '--softmfg' && !pair.pointer)!.ratio;
     const mfg = (base: string, mode: ModeName) =>
       contrast(
         hex(MODES[mode]['--mfg']),
         mixOklab(hex(base), hex(MODES[mode]['--surface']), ACCSOFT_SHARE[mode] / 100),
       );
-    expect(accentPairs(HONEY).some(({ text }) => text === '--mfg')).toBe(false);
-    for (const [name, { base }] of COLOURS)
+    expect(mfg(HONEY.base, 'dark')).toBeLessThan(MIN_CONTRAST);
+    for (const [name, accent] of COLOURS)
       for (const mode of ['light', 'dark'] as const)
-        if (name === 'honey' && mode === 'dark') expect(mfg(base, mode)).toBeLessThan(MIN_CONTRAST);
-        else expect(mfg(base, mode), `${name} ${mode}`).toBeGreaterThanOrEqual(MIN_CONTRAST);
+        expect(on(accent, mode), `${name} ${mode}`).toBeGreaterThan(mfg(accent.base, mode) + 1);
   });
 });
 

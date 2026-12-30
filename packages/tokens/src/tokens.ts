@@ -42,6 +42,8 @@ export const MODES = {
     '--pop': '#fffdfa',
     '--bd': 'rgba(70,45,20,0.09)',
     '--bdhi': 'rgba(70,45,20,0.17)',
+    /** The border of an empty box or circle to choose with: 3:1 on every surface, under the pointer, too. */
+    '--bdcheck': 'rgba(70,45,20,0.56)',
     '--fg': '#2b221c',
     '--mfg': '#74665a',
     '--dim': '#918375',
@@ -54,7 +56,7 @@ export const MODES = {
     '--danger': '#b3412e',
     '--warn': '#9a5d0a',
     '--star': '#a77000',
-    '--okfg': '#3a7a41',
+    '--okfg': '#36733d',
     /** The "online" dot on the avatar, always with a ring; fixed, never the status on its own. */
     '--online': '#5fbf73',
     /** Border of a field in error: 3.3:1 on --surface. */
@@ -81,6 +83,7 @@ export const MODES = {
     '--pop': '#322b25',
     '--bd': 'rgba(255,240,220,0.07)',
     '--bdhi': 'rgba(255,240,220,0.14)',
+    '--bdcheck': 'rgba(255,240,220,0.4)',
     '--fg': '#f4ece2',
     '--mfg': '#b3a597',
     '--dim': '#807366',
@@ -135,12 +138,15 @@ export function avatarColors(
   color: string | null | undefined,
   dark: boolean,
 ): { bg: string; fg: string; soft: string; softFg: string } {
-  const bg = `var(--${color || AVATAR_DEFAULT})`;
+  const name = color || AVATAR_DEFAULT;
+  const bg = `var(--${name})`;
+  // Honey, the lightest of the palette, gives the light ink less of itself: with 52 % the initials would have 4.4:1.
+  const share = name === 'honey' ? 50 : 52;
   return {
     bg,
-    fg: `var(--${color || AVATAR_DEFAULT}-ink)`,
+    fg: `var(--${name}-ink)`,
     soft: `color-mix(in oklab, ${bg} ${dark ? 22 : 26}%, var(--surface))`,
-    softFg: dark ? `color-mix(in oklab, ${bg} 80%, white)` : `color-mix(in oklab, ${bg} 52%, #2b1405)`,
+    softFg: dark ? `color-mix(in oklab, ${bg} 80%, white)` : `color-mix(in oklab, ${bg} ${share}%, #2b1405)`,
   };
 }
 
@@ -360,6 +366,12 @@ export function accentText(mode: ModeName, shares?: AccentShares): Record<'--dee
  */
 export const ACCSOFT_SHARE = { dark: 22, light: 26 } as const satisfies Record<ModeName, number>;
 
+/**
+ * Share of `--fg` in percent in `--softmfg`, the paler text on `--accsoft` – what describes a chosen option or a ticked
+ * row –, mixed with that surface: `--mfg`, made for the others, misses 4.5:1 on it in some colours.
+ */
+export const SOFTMFG_SHARE = 76;
+
 const mixCss = (mix: AccentMix) =>
   mix ? `color-mix(in oklab, var(--acc) ${mix.share}%, ${mix.toward})` : 'var(--acc)';
 
@@ -375,13 +387,14 @@ export const RING = { dark: '--acc', light: '--deep' } as const satisfies Record
  * `var(--acc)` so that in CSS they follow the active accent: `--accsoft` mixes
  * with `--surface`, `--deep` and `--toastacc` follow `ACCENT_TEXT`; each with
  * the app's own `shares` where it has some. The shares are plain numbers here;
- * `tokens.css` reads them from variables (`accentVars()`). `--ring` is one of
- * them (`RING`).
+ * `tokens.css` reads them from variables (`accentVars()`). `--softmfg` is mixed
+ * from `--accsoft` (`SOFTMFG_SHARE`), `--ring` is one of them (`RING`).
  */
 export function derivedAccentVars(mode: ModeName, shares?: AccentShares): CssVars {
   const text = accentText(mode, shares);
   return {
     '--accsoft': `color-mix(in oklab, var(--acc) ${shares?.[mode]?.['--accsoft'] ?? ACCSOFT_SHARE[mode]}%, var(--surface))`,
+    '--softmfg': `color-mix(in oklab, var(--fg) ${SOFTMFG_SHARE}%, var(--accsoft))`,
     '--deep': mixCss(text['--deep']),
     '--toastacc': mixCss(text['--toastacc']),
     '--ring': `var(${RING[mode]})`,

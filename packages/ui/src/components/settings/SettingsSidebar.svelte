@@ -319,6 +319,11 @@
       color: var(--fg);
     }
 
+    /* On that ground --mfg has 4.4:1 in light; the hint stays paler than the name. */
+    .item:not(.on):hover .hint:not(.warn) {
+      color: color-mix(in oklab, var(--fg) 25%, var(--mfg));
+    }
+
     .item:hover .tile {
       transform: rotate(-6deg);
     }
@@ -348,6 +353,7 @@
     line-height: 1.3;
     color: var(--mfg);
     text-wrap: balance;
+    transition: color 220ms;
   }
 
   .hint.warn {

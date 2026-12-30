@@ -58,7 +58,7 @@ export default ({ mock, button }) => {
     {
       id: 'updates of the hub',
       ...at({ body: view([newer(HUB, '0.2.0'), MAIL]) }),
-      // The end of the page: axe judges only the colours that show.
+      // The end of the page, for the picture.
       prepare: (page) => page.getByText('The hub applies pending migrations').scrollIntoViewIfNeeded(),
     },
     {

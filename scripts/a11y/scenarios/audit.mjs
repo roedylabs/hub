@@ -53,7 +53,7 @@ export default ({ mock, button }) => {
   const card = (p, name) => p.getByRole('region', { name }).waitFor();
   const area = (p, name) => p.getByRole('checkbox', { name: new RegExp(`^${name}`) }).click();
   const search = (p, text) => p.getByRole('searchbox', { name: 'Search audit log' }).fill(text);
-  /** Into view: axe judges only the colours that show. */
+  /** Into view, for the picture. */
   const shows = async (locator) => {
     await locator.waitFor();
     await locator.scrollIntoViewIfNeeded();

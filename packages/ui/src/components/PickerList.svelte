@@ -153,12 +153,16 @@
     color: var(--mfg);
   }
 
+  .on .sub {
+    color: var(--softmfg);
+  }
+
   .check {
     width: 24px;
     height: 24px;
     flex-shrink: 0;
     border-radius: 9999px;
-    border: 2px solid var(--bdhi);
+    border: 2px solid var(--bdcheck);
     display: grid;
     place-items: center;
     font-size: 14px;

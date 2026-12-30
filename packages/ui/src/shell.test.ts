@@ -1,4 +1,6 @@
+import { MODES, PALETTE } from '@roedy/tokens';
 import { describe, expect, it, vi } from 'vitest';
+import { contrast, hex, mixOklab } from './testing/contrast.ts';
 import {
   AVATAR_DEFAULT,
   avatarColors,
@@ -133,5 +135,17 @@ describe('avatarColors', () => {
       expect(avatarColors(none, true)).toEqual(avatarColors('apricot', true));
     }
     expect(JSON.stringify(avatarColors(null, false))).not.toContain('--acc');
+  });
+
+  it('keeps the initials readable on the soft tone in every colour; honey gives its light ink less of itself', () => {
+    expect(avatarColors('honey', false).softFg).toBe('color-mix(in oklab, var(--honey) 50%, #2b1405)');
+    for (const [name, [fill]] of Object.entries(PALETTE))
+      for (const mode of ['light', 'dark'] as const) {
+        const { soft, softFg } = avatarColors(name, mode === 'dark');
+        const [, share, toward] = /(\d+)%, (white|#\w+)\)$/.exec(softFg)!;
+        const ink = mixOklab(hex(fill), hex(toward === 'white' ? '#ffffff' : toward!), Number(share) / 100);
+        const ground = mixOklab(hex(fill), hex(MODES[mode]['--surface']), Number(/(\d+)%/.exec(soft)![1]) / 100);
+        expect(contrast(ink, ground), `${name} ${mode}`).toBeGreaterThanOrEqual(4.6);
+      }
   });
 });
