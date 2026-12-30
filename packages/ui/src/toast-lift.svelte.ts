@@ -35,7 +35,8 @@
  * buttons (`DialogRoom`): there the toast sits above the buttons alone, and
  * above the field as well while some of it shows, on the phone too. Where
  * that leaves it no room, as on a phone held sideways with its keyboard, it
- * covers as little of them as it can.
+ * covers as little of them as it can. Nothing pushes it out of the window: in
+ * one that low it rather lies over part of the bar "Unsaved changes" as well.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.svelte.ts`).
  */
@@ -173,11 +174,12 @@ class ToastLift {
       }
     } else if (sheet && buttons) best = liftOf(placeOf(buttons), windowHeight(buttons));
 
+    // No further up than the window: in low ones it covers part of the bar, or the label of a dialog's field.
+    const most = toast ? Math.floor(windowHeight(toast) - toast.offsetHeight) : Infinity;
+    if (best !== null) best = Math.min(best, most);
+
     if (buttons && toast) {
       const covered = (lift: number, controls = 'button, input') => this.#covered(parts, toast, lift, controls);
-      // No further up than the window, where it covers the field's label in low ones.
-      const most = Math.floor(windowHeight(toast) - toast.offsetHeight);
-      if (best !== null) best = Math.min(best, most);
       const usual = best ?? (sheet === undefined ? TOAST_BOTTOM : SHEET_TOAST_BOTTOM) + edge;
       // Where it stays at its usual place over a sheet, it is meant to cover Cancel there.
       if (covered(usual, sheet === false ? 'input' : undefined)) {

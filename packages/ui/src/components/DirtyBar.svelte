@@ -18,8 +18,8 @@
   as a soft pill and "Save". It lies over the page instead of taking room in
   it: place it right after the page (`SettingsPage` with `bar="unsaved"`
   leaves the room and fills the panel). On the phone over the whole width
-  without tile and text, the two buttons side by side. It never covers what
-  has the focus in the page (`keepClear`).
+  without tile and text, the two buttons side by side. It covers what has the
+  focus in the page only where the window is too low for both (`keepClear`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/DirtyBar.svelte`);
   `pill` is the hub's.

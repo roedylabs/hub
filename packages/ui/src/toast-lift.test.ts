@@ -179,6 +179,24 @@ describe('toastLift', () => {
     leave(unsaved);
   });
 
+  it('goes no further up than the window, on a phone held sideways with its keyboard', () => {
+    /** Over the unsaved pill, 28 px above the edge of a window `height` px high, whose shell ends `edge` px above it. */
+    const lift = (height: number, edge = 0) => {
+      vi.stubGlobal('innerHeight', height);
+      const toast = toastIn(height - edge);
+      Object.defineProperty(toast, 'offsetHeight', { value: 52 });
+      const gone = toastLift.addToast(toast);
+      const unsaved = unsavedBar(bar(height - 28 - 56, 56));
+      const { bottom } = toastLift;
+      leave(unsaved);
+      gone();
+      return bottom;
+    };
+    // At 90 px it would be outside with all of its 52 px.
+    expect([148, 147, 130, 90].map((height) => lift(height))).toEqual([96, 95, 78, 38]);
+    expect(lift(130, 16)).toBe(78 - 16);
+  });
+
   it('measures in the pixels of a zoomed page: 12 of them above the bar', () => {
     const unzoom = zoomPage(1.25);
     vi.stubGlobal('innerHeight', 1000);
@@ -501,7 +519,7 @@ describe('toastLift', () => {
         expect(liftOver(low(24))).toBe(262 - 52);
         vi.stubGlobal('innerHeight', 224.5);
         expect(liftOver(low(24))).toBe(172);
-        // 51 px over the field are too few for the toast: above the buttons it would cover 38 px of it.
+        // 51 px over the field are too few for the toast: above the buttons it would cover 40 px of it.
         vi.stubGlobal('innerHeight', 223);
         expect(liftOver(low(24))).toBe(171);
         gone();
