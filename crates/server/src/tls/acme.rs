@@ -244,10 +244,6 @@ impl Client {
         &self.key
     }
 
-    pub fn account_url(&self) -> Option<&str> {
-        self.kid.as_deref()
-    }
-
     /// Creates the account, or finds the existing one for this key (§ 7.3,
     /// § 7.3.1), and brings its contact up to date. Returns its URL.
     pub async fn account(&mut self, contact: &[String]) -> anyhow::Result<String> {
@@ -274,11 +270,6 @@ impl Client {
                 .context("account contact not updated")?;
         }
         Ok(kid)
-    }
-
-    /// Uses a known account URL without asking the CA.
-    pub fn use_account(&mut self, url: String) {
-        self.kid = Some(url);
     }
 
     /// A new order for `domain` (§ 7.4), optionally replacing a certificate
