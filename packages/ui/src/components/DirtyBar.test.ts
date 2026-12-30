@@ -355,6 +355,25 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
       expect(scrollIntoView).toHaveBeenCalledTimes(3);
     });
 
+    it('follows a field again that somebody has scrolled back to exactly where the bar had put it', async () => {
+      scrollIntoView.mockImplementationOnce(function (this: Element) {
+        this.parentElement!.parentElement!.scrollTop = 40;
+      });
+      const { page, content } = open();
+      expect(page.scrollTop).toBe(40);
+      // One step of the wheel, which puts the field under the bar again, and one back.
+      for (const scrollTop of [0, 40]) {
+        field = { ...field, top: 700 - scrollTop, bottom: 750 - scrollTop };
+        page.scrollTop = scrollTop;
+        await fireEvent.scroll(page);
+      }
+      now += 1_000;
+      expect(scrollIntoView).toHaveBeenCalledOnce();
+      field = { ...field, top: 720, bottom: 770 };
+      measure(content);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    });
+
     it('does not take its own scrolling for somebody’s, and ends with the bar', async () => {
       const { page, text, content, unmount } = open();
       await fireEvent.scroll(page);

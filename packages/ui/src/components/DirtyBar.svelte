@@ -86,7 +86,7 @@
     let scrolled = -SCROLLING;
     /** Runs until the page has come to rest, where something in it has moved meanwhile. */
     let resting: ReturnType<typeof setTimeout> | undefined;
-    /** Where the page was scrolled to from here. */
+    /** Where the page was scrolled to from here, until somebody scrolls on. */
     let own = -1;
     /** What had the focus when somebody scrolled it out of sight. */
     let away: Element | null = null;
@@ -115,6 +115,8 @@
     };
     const onscroll = () => {
       if (page.scrollTop === own) return;
+      // Somebody who scrolls back to that very place later on brings the field back as well.
+      own = -1;
       scrolled = performance.now();
       away = covered();
     };
