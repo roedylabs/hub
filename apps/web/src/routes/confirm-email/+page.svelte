@@ -21,13 +21,14 @@
   import type { Attachment } from 'svelte/attachments';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { api, Icon, type IconName, NetworkError, Reconnect, ui, waitText } from '@roedy/ui';
+  import { Icon, type IconName, Reconnect, ui, waitText } from '@roedy/ui';
   import { isMobileWidth } from '#lib/auth-layout.ts';
   import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { EmailConfirmFlow } from '#lib/email-confirm.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { probe } from '#lib/probe.ts';
   import { shake } from '#lib/shake.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -47,15 +48,6 @@
   // ---- No connection ----
 
   let netBox: HTMLDivElement | undefined = $state();
-  /** An attempt of "No connection": any answer of `public/config` counts, a server error too. */
-  async function probe(signal: AbortSignal): Promise<boolean> {
-    try {
-      await api('GET', 'public/config', undefined, { signal });
-      return true;
-    } catch (error) {
-      return !(error instanceof NetworkError);
-    }
-  }
   const net = new Reconnect({
     probe,
     stayed: () => shake(netBox, undefined),
