@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 /** A button of the frame with its panel, 300 px wide and 400 px high, and what is in it. */
-function frame(content = '') {
+function frame(content = '', joined = false) {
   const host = document.body.appendChild(document.createElement('div'));
   const root = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
   const button = root.appendChild(document.createElement('button'));
@@ -51,7 +51,8 @@ function frame(content = '') {
   const body = panel.appendChild(document.createElement('div'));
   body.innerHTML = content;
   Object.defineProperty(panel, 'offsetWidth', { value: 300 });
-  const layer = new Layer({ host, root, button, panel, body, gap: 14, over: 6, build: () => {}, height: () => 400 });
+  const place = { gap: 14, over: 6, joined, height: () => 400 };
+  const layer = new Layer({ host, root, button, panel, body, ...place, build: () => {} });
   layer.connect();
   undo.push(() => layer.disconnect());
   const zoom = (value: number) => undo.push(zoomPage(value));
@@ -233,5 +234,46 @@ describe('the keyboard in the sheet', () => {
     dispatchEvent(new Event('resize'));
     expect(panel).toHaveAttribute('aria-modal', 'true');
     expect(press()).toBe(false);
+  });
+
+  it('takes the focus from its button when the window becomes narrow, and from nothing else', () => {
+    const { layer, root, button, panel } = frame(STOPS, true);
+    const shadow = root.getRootNode() as ShadowRoot;
+    const turn = (to: number) => {
+      width(to);
+      dispatchEvent(new Event('resize'));
+    };
+    turn(1024);
+    layer.show(undefined, () => button.focus());
+    expect(shadow.activeElement).toBe(button);
+    turn(390);
+    expect(layer.open).toBe(true);
+    expect(shadow.activeElement).toBe(panel);
+    // Back at its button it keeps it.
+    turn(1024);
+    expect(layer.open).toBe(true);
+    expect(shadow.activeElement).toBe(panel);
+
+    const one = panel.querySelector('button')!;
+    one.focus();
+    turn(390);
+    expect(shadow.activeElement).toBe(one);
+    turn(1024);
+
+    // A dialog over the panel has it.
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('aria-modal', 'true');
+    const answer = dialog.appendChild(document.createElement('button'));
+    answer.focus();
+    turn(390);
+    expect(layer.open).toBe(true);
+    expect(document.activeElement).toBe(answer);
+    dialog.remove();
+    turn(1024);
+
+    layer.close();
+    button.focus();
+    turn(390);
+    expect(shadow.activeElement).toBe(button);
   });
 });

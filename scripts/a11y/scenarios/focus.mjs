@@ -12,7 +12,8 @@ import toasts from './toasts.mjs';
 // menu, which cut off what is over their edge, on the toast's dark ground, and around a button that is faded because it
 // does nothing yet. The audit measures the ring on every side (`focus`). A button as it is: the offline page's "Try
 // now"; a line of chips that scrolls: "search scopes by keyboard" (`search.mjs`). Then once around each sheet of the
-// frame: Tab stays in it, back from its first control to its last and on to the first again.
+// frame: Tab stays in it, back from its first control to its last and on to the first again. And into the sheet that the
+// frame's account menu turns into when the window becomes narrow, off the avatar, which is behind it then.
 export default (helpers) => {
   const pick = (list, id) => {
     const found = list(helpers).find((s) => s.id === id);
@@ -62,6 +63,27 @@ export default (helpers) => {
     },
     focus: first,
   });
+  const menu = pick(header, 'frame account menu');
+  const turned = {
+    ...menu,
+    id: 'focus into the sheet of a narrower window',
+    views: ['mobile'],
+    prepare: async (page) => {
+      const size = page.viewportSize();
+      const inFrame = page.locator('roedy-account-menu');
+      const has = async (part, what) => {
+        if (!(await part.evaluate((el) => el.getRootNode().activeElement === el)))
+          throw new Error(`focus.mjs: ${what} does not have the focus`);
+      };
+      await page.setViewportSize({ width: 1024, height: size.height });
+      await menu.prepare(page);
+      await has(inFrame.getByRole('button', { name: helpers.SESSION.user.name, exact: true }), 'the avatar');
+      await page.setViewportSize(size);
+      await has(inFrame.locator('[aria-modal="true"]'), 'the sheet over the avatar');
+      await page.keyboard.press('Tab');
+    },
+    focus: en.account_menu_manage,
+  };
   const undo = pick(toasts, 'toast with undo over a question');
   const deleted = async (page) => {
     await page.locator('[aria-label^="Delete the backup of "]').first().dispatchEvent('click');
@@ -105,5 +127,6 @@ export default (helpers) => {
     around('bell', en.bell_mark_all, en.bell_all),
     around('switcher', 'Start', 'Notes'),
     around('account menu', en.account_menu_manage, en.account_menu_sign_out),
+    turned,
   ];
 };

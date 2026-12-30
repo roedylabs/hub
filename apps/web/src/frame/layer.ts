@@ -11,7 +11,8 @@
  *
  * One panel is open at a time: the next one closes it. So do a press outside, the focus going on to something else
  * (Tab, at the button) and Escape, which gives the focus back to what opened it (`show(opener)`), else to the button.
- * The sheet is a modal dialog: Tab goes round in it, and for screen readers there is nothing but it (`aria-modal`).
+ * The sheet is a modal dialog: Tab goes round in it, and for screen readers there is nothing but it (`aria-modal`), so
+ * that a panel whose button has the focus takes it when the window becomes narrow.
  * The page behind it stays untouched, as it is an app's. Under a modal dialog that comes over it in the top layer
  * ("No connection") the panel stays open as it is, and the keyboard is the dialog's.
  */
@@ -324,7 +325,7 @@ export class Layer {
 
   /** Panel or sheet by the window's width; the scrim shows only under the sheet, and only that is modal. */
   #measure(): void {
-    const { panel, turned } = this.#o;
+    const { button, panel, turned } = this.#o;
     const width = this.#width();
     const sheet = width > 0 && width < MOBILE_BP;
     if (sheet === this.sheet) return;
@@ -333,6 +334,9 @@ export class Layer {
     if (sheet) panel.setAttribute('aria-modal', 'true');
     else panel.removeAttribute('aria-modal');
     turned?.();
+    // The button is behind the open sheet now. What else has the focus is in the panel, or in a dialog over it.
+    const { activeElement } = button.getRootNode() as Document | ShadowRoot;
+    if (sheet && this.open && activeElement === button) panel.focus({ preventScroll: true });
   }
 
   #joined(): boolean {
