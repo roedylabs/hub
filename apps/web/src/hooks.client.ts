@@ -15,7 +15,7 @@
  */
 import { navigating } from '$app/state';
 import type { HandleClientError } from '@sveltejs/kit/hooks';
-import { appFetch, network, Reconnect } from '@roedy/ui';
+import { appFetch, NET_PROBE_MS, network, Reconnect } from '@roedy/ui';
 
 /** The errors of files that did not load: Vite reports each (`vite:preloadError`) before the router gets it. */
 const missing = new WeakSet<WeakKey>();
@@ -30,24 +30,44 @@ export const handleError: HandleClientError = async ({ kind, error, event: { url
   const { to } = navigating;
   // The first page of the tab
   if (!to) return (await network.failed(url)) ? undefined : { offline: true };
+  /** There was no answer in time, although the hub is there. */
+  let late = false;
   // Until somebody goes elsewhere, as with the browser's Back.
   while (navigating.to === to) {
-    if (await answers(url)) return load(url);
-    // The answer is an error, the hub's or that of a proxy while the hub starts, or only this request had none.
-    if (!network.offline) return;
-    // Every page shows "No connection" in its own words when the browser reports this, which it has not done.
-    dispatchEvent(new Event('offline'));
-    if (!Reconnect.anyOpen) return { offline: true };
-    await returned();
+    const { returns } = network;
+    const there = await answers(url);
+    if (navigating.to !== to) return;
+    if (there) return load(url);
+    if (network.offline) {
+      // Every page shows "No connection" in its own words when the browser reports this, which it has not done.
+      dispatchEvent(new Event('offline'));
+      if (!Reconnect.anyOpen) return { offline: true };
+      await returned();
+    } else if (network.returns === returns) {
+      // The answer is an error, the hub's or that of a proxy while the hub starts, or only this request had none. One
+      // that hung, on a connection that is gone maybe, goes out once more.
+      if (there === false || late) return;
+      late = true;
+    }
   }
 };
 
-/** Whether the hub has the page at `url`; without any answer `network` knows then if the connection is lost. */
-async function answers(url: URL): Promise<boolean> {
+/**
+ * Whether the hub has the page at `url`, `undefined` without an answer in time. Without any `network` knows then if the
+ * connection is lost. If that comes back meanwhile, the request may be from before and hang: it ends as well.
+ */
+async function answers(url: URL): Promise<boolean | undefined> {
+  const ctrl = new AbortController();
+  const limit = setTimeout(() => ctrl.abort(new DOMException('No answer', 'TimeoutError')), NET_PROBE_MS);
+  // Not at once: it may be this one's own answer that brings the connection back.
+  const stop = network.onReturn(() => void setTimeout(() => ctrl.abort()));
   try {
-    return (await appFetch(url, { method: 'HEAD', cache: 'no-store' })).ok;
+    return (await appFetch(url, { method: 'HEAD', cache: 'no-store', signal: ctrl.signal })).ok;
   } catch {
-    return false;
+    return ctrl.signal.aborted ? undefined : false;
+  } finally {
+    clearTimeout(limit);
+    stop();
   }
 }
 

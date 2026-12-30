@@ -1,6 +1,6 @@
 // A file of a page did not load: "No connection" and the page after it, a full load, or the error page.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { network, Reconnect } from '@roedy/ui';
+import { NET_PROBE_MS, network, Reconnect } from '@roedy/ui';
 import { handleError } from './hooks.client.ts';
 
 const nav = vi.hoisted(() => ({ navigating: { to: null as { url: URL } | null } }));
@@ -9,8 +9,20 @@ vi.mock('$app/state', () => nav);
 const PAGE = 'http://localhost/hub/account/profile';
 const QUESTION = '/api/v1/public/config';
 
-/** The hub: `silent` gives no answer at all, `blocked` none for a page, `status` is what it says to one. */
-let hub: { silent: boolean; blocked: boolean; status: number; asked: string[] };
+/**
+ * The hub: `silent` gives no answer at all, `blocked` none for a page, `status` is what it says to one, after `wait` if
+ * there is that.
+ */
+let hub: {
+  silent: boolean;
+  blocked: boolean;
+  status: number;
+  wait?: ((signal: AbortSignal) => Promise<void>) | undefined;
+  asked: string[];
+};
+/** Without end, unless the request ends. */
+const hangs = (signal: AbortSignal) =>
+  new Promise<void>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error)));
 let assign: ReturnType<typeof vi.fn>;
 let reload: ReturnType<typeof vi.fn>;
 /** The open page's "No connection", unless it has none. */
@@ -20,11 +32,12 @@ let told: number;
 
 beforeEach(() => {
   hub = { silent: false, blocked: false, status: 200, asked: [] };
-  vi.stubGlobal('fetch', (input: string | URL, init: RequestInit = {}) => {
+  vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit = {}) => {
+    const question = String(input) === QUESTION;
     hub.asked.push(`${init.method ?? 'GET'} ${String(input)}`);
-    if (hub.silent || (hub.blocked && String(input) !== QUESTION))
-      return Promise.reject(new TypeError('Failed to fetch'));
-    return Promise.resolve(new Response(null, { status: String(input) === QUESTION ? 200 : hub.status }));
+    if (!question) await hub.wait?.(init.signal!);
+    if (hub.silent || (hub.blocked && !question)) throw new TypeError('Failed to fetch');
+    return new Response(null, { status: question ? 200 : hub.status });
   });
   at('http://localhost/hub/account');
   net = new Reconnect({ probe: () => Promise.resolve(!hub.silent) });
@@ -137,6 +150,69 @@ describe('a page whose file did not load', () => {
     const hook = failed(missingFile());
     await vi.waitFor(() => expect(hook.said).toEqual([undefined]));
     expect([told, assign.mock.calls, reload.mock.calls]).toEqual([0, [], []]);
+  });
+
+  it('is asked for anew when the connection is lost and back while the request for it hangs', async () => {
+    hub.wait = hangs;
+    failed(missingFile());
+    await settled();
+    network.record(location.origin, false);
+    hub.wait = undefined;
+    answered();
+    await settled();
+    expect(hub.asked).toEqual([`HEAD ${PAGE}`, `HEAD ${PAGE}`]);
+    expect([told, assign.mock.calls]).toEqual([0, [[new URL(PAGE)]]]);
+  });
+
+  describe('and the request for it hangs', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      hub.wait = hangs;
+    });
+
+    it('has the open one say "No connection" after a while when the hub is silent, and opens after that', async () => {
+      hub.silent = true;
+      const hook = failed(missingFile());
+      await vi.advanceTimersByTimeAsync(NET_PROBE_MS - 1);
+      expect([told, network.offline]).toEqual([0, false]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect([told, network.offline]).toEqual([1, true]);
+      hub.silent = false;
+      hub.wait = undefined;
+      answered();
+      await vi.advanceTimersByTimeAsync(0);
+      expect([hook.said, assign.mock.calls]).toEqual([[], [[new URL(PAGE)]]]);
+    });
+
+    it.each([
+      ['opens when a second one is answered', false],
+      ['leads to the error page when a second one hangs as well', true],
+    ])('%s although the hub is there', async (_, again) => {
+      const hook = failed(missingFile());
+      await vi.advanceTimersByTimeAsync(NET_PROBE_MS - 1);
+      if (!again) hub.wait = undefined;
+      await vi.advanceTimersByTimeAsync(1);
+      expect(hub.asked).toEqual([`HEAD ${PAGE}`, `GET ${QUESTION}`, `HEAD ${PAGE}`]);
+      await vi.advanceTimersByTimeAsync(NET_PROBE_MS);
+      expect([hook.said, assign.mock.calls.length]).toEqual(again ? [[undefined], 0] : [[], 1]);
+      expect([told, vi.getTimerCount()]).toEqual([0, 0]);
+    });
+  });
+
+  it.each([
+    ['has it', false],
+    ['is silent', true],
+  ])('changes nothing any more once somebody went elsewhere while the hub was asked, which %s', async (_, silent) => {
+    let go = () => {};
+    hub.wait = () => new Promise((resolve) => (go = resolve));
+    const hook = failed(missingFile());
+    await settled();
+    nav.navigating.to = { url: new URL('http://localhost/hub/start') };
+    hub.silent = silent;
+    go();
+    await vi.waitFor(() => expect(hook.said).toEqual([undefined]));
+    expect([told, assign.mock.calls]).toEqual([0, []]);
   });
 
   it('is not opened any more once somebody went elsewhere meanwhile', async () => {

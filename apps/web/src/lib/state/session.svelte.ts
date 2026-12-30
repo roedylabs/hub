@@ -9,7 +9,16 @@
  * and the polling of the configuration; the account comes from `GET session`
  * instead of `GET auth/me`.
  */
-import { api, ApiError, type ApiOptions, type AvatarValues, type FontSize, type HubPrefs, knownPrefs } from '@roedy/ui';
+import {
+  api,
+  ApiError,
+  isUnanswered,
+  knownPrefs,
+  type ApiOptions,
+  type AvatarValues,
+  type FontSize,
+  type HubPrefs,
+} from '@roedy/ui';
 import { initialsOf } from '#lib/initials.ts';
 import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -107,7 +116,8 @@ export class Session {
 
   /**
    * Loads configuration and account. Without an administrator (`setup_required`) it does not query `session`. The
-   * setup calls it again after finishing. `signal` ends the requests early; without an answer it counts as offline.
+   * setup calls it again after finishing. `signal` ends the requests early: with a deadline it counts as offline, but a
+   * caller who no longer waits, as another attempt takes its place, leaves everything as it was.
    */
   async load(signal?: AbortSignal): Promise<void> {
     // Reloading (after the setup or "Try again") leaves the page in place until the response is there.
@@ -130,6 +140,7 @@ export class Session {
     } catch (error) {
       // A newer load has started in the meantime: its result applies.
       if (load !== this.#loadSeq) return;
+      if (signal?.aborted && !isUnanswered(signal.reason)) return;
       this.failure = error instanceof ApiError ? '500' : 'offline';
       this.status = 'error';
     }

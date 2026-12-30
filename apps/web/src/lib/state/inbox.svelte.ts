@@ -30,10 +30,11 @@ export class Inbox {
   constructor() {
     this.#follow();
     notifications.listen((change) => {
-      const before = this.failure;
+      const { view, failure } = this;
       this.#follow();
-      const refused = this.failure !== before && !!this.failure?.status;
-      const signedOut = !!change.list && this.view.kind === 'signed-out';
+      const refused = this.failure !== failure && !!this.failure?.status;
+      // Every answer brings its own; what goes back here after a change was refused shows the one there is.
+      const signedOut = this.view !== view && this.view.kind === 'signed-out';
       if (change.fresh || refused || signedOut) network.record(location.origin, true);
     });
   }

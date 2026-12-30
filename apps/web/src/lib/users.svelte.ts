@@ -645,6 +645,8 @@ export class UsersPage {
   /** Leave the page: late responses write nothing any more; failed actions still show their toast. */
   dispose(): void {
     this.#disposed = true;
+    this.#mail.dispose();
+    this.#apps.dispose();
     this.inviteLock.stop();
     this.pwKept = null;
   }

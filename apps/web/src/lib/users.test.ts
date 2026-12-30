@@ -450,6 +450,22 @@ describe('List', () => {
     expect(p.status).toBe('loading');
   });
 
+  it('asks for nothing once more after leaving the page, also if the connection returned while it was on its way', async () => {
+    const [users, mail, apps] = [held(), held(), held()];
+    const { calls } = mockApi({
+      'GET users': [users.reply],
+      'GET admin/system-mail': [mail.reply],
+      'GET admin/apps': [apps.reply],
+    });
+    const p = new UsersPage();
+    p.start();
+    p.reload();
+    p.dispose();
+    for (const request of [users, mail, apps]) request.release({ status: 500, body: { error: 'internal' } });
+    await tick();
+    expect(sent(calls)).toEqual(['GET users', 'GET admin/system-mail', 'GET admin/apps']);
+  });
+
   it('loads again when the connection returns, after a failure with the card\'s busy "Try again"', async () => {
     const { calls } = mockApi({
       'GET users': [{ status: 500, body: { error: 'internal' } }, { body: { users: USERS } }],

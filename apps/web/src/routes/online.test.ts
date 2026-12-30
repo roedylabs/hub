@@ -2,8 +2,8 @@
 // began without the connection and may hang for up to ten seconds. A new one takes its place at once. What each page
 // asks for again then is in its own tests.
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ui } from '@roedy/ui';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { NET_PROBE_MS, ui } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
@@ -66,5 +66,52 @@ describe('No connection, with an attempt on its way as the browser is back onlin
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(calls.filter(({ path }) => path === 'public/config')).toHaveLength(2);
     expect(session.status).toBe('ready');
+  });
+
+  describe('that loads the session, as the setup is done by now', () => {
+    /** The setup, its first attempt waiting for the session, and what the hub says to the next `public/config`. */
+    async function waiting(next: () => Promise<{ body: unknown }>) {
+      const { calls } = mockApi({
+        'GET public/config': [config(false), config(false), next, config(false)],
+        'GET session': [never, { status: 401, body: { error: 'unauthorized' } }],
+      });
+      // A request that is ended early fails, as in a browser.
+      const send = globalThis.fetch;
+      vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+        const ended = new Promise<never>((_, reject) => {
+          init.signal?.addEventListener('abort', () => reject(init.signal!.reason as Error));
+        });
+        return Promise.race([send(input, init), ended]);
+      });
+      session.config = config(true).body;
+      session.status = 'ready';
+      render(Setup);
+      await fireEvent(window, new Event('offline'));
+      await fireEvent.click(await screen.findByRole('button', { name: 'Try now' }));
+      const asked = (path: string) => calls.filter((call) => call.path === path).length;
+      await vi.waitFor(() => expect(asked('session')).toBe(1));
+      return asked;
+    }
+
+    it('leaves the session alone, or the frame would take the setup and the new attempt away', async () => {
+      let answer = () => {};
+      const asked = await waiting(() => new Promise((resolve) => (answer = () => resolve(config(false)))));
+      await fireEvent(window, new Event('online'));
+      await vi.waitFor(() => expect(asked('public/config')).toBe(3));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect([session.status, session.failure, session.setupRequired]).toEqual(['ready', null, true]);
+      answer();
+      await vi.waitFor(() => expect(session.setupRequired).toBe(false));
+      expect(session.status).toBe('ready');
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('counts as offline at its deadline', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      onTestFinished(() => void vi.useRealTimers());
+      await waiting(never);
+      await vi.advanceTimersByTimeAsync(NET_PROBE_MS);
+      await vi.waitFor(() => expect([session.status, session.failure]).toEqual(['error', 'offline']));
+    });
   });
 });
