@@ -142,9 +142,14 @@ jobs:
 
       - name: Advisories, bans and sources (cargo deny)
         run: cargo deny --locked check advisories bans sources
-      # License policy of the crates (about.toml); the same list ships in the image (Settings › About).
+      # License policy of the crates (about.toml). `just dist` makes the same
+      # list for the image, where the hub shows it (Administration › Updates).
       - name: License list
         run: pnpm licenses:server
+      - name: Every crate of the binary is in it, with its license texts
+        env:
+          ROEDY_SERVER_LICENSES: ${{ github.workspace }}/target/licenses-server.json
+        run: pnpm --filter @roedy/hub-web test vite/licenses
 
   # The shared packages and crates as their releases publish them
   # (release-packages.yml, release.yml; scripts/packages.sh): the npm tarballs
