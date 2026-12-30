@@ -11,11 +11,13 @@
  * newest ones, as many as the one who shows the most needs. It is fetched
  * again when a count comes while someone shows it or one that has grown
  * (something new to announce; at a full bell it need not grow for that), when
- * the tab is visible again or the connection is back with data older than
- * 30 s, and on `refresh`; otherwise a count only marks it stale (`freshen`).
- * A fetch that fails keeps the list there is, and that mark with it. It
- * belongs to the account: the hub's web app forgets it when that changes
- * (`reset`); an app's page is loaded anew after a sign-in.
+ * the tab is visible again or the connection is back with a list that is out
+ * of date or older than 30 s, and on `refresh`; otherwise a count only marks
+ * it as out of date (`freshen`). So does a fetch that fails, which keeps the
+ * list there is: while someone looks at it, one more follows by itself after
+ * a moment, then it waits for the next occasion. It belongs to the account:
+ * the hub's web app forgets it when that changes (`reset`); an app's page is
+ * loaded anew after a sign-in.
  *
  * Reading and removing show at once and are taken back when the hub refuses
  * them. A count or a list from the hub that came meanwhile holds: which of
@@ -44,6 +46,8 @@ export const PAGE = 30;
 export const ALL = 200;
 /** Data older than this is fetched again when someone looks at it. */
 export const STALE_MS = 30_000;
+/** How long after a fetch that failed the one more follows. */
+export const ONCE_MORE_MS = 5_000;
 
 /** The app that sent a notification (`null`: the hub). */
 export interface NotificationApp {
@@ -243,6 +247,8 @@ export class Notifications {
   #stale = false;
   #loading: Promise<void> | null = null;
   #again = false;
+  /** The one more fetch after one that failed, until it is due. */
+  #onceMore: ReturnType<typeof setTimeout> | undefined;
   /** How many the latest fetch asked for. */
   #asked = 0;
   /** Counts from the server so far (stream, list, read answers): an optimistic change before the latest one is in it. */
@@ -327,6 +333,7 @@ export class Notifications {
     this.#stale = false;
     this.#loading = null;
     this.#again = false;
+    clearTimeout(this.#onceMore);
     this.#asked = 0;
     this.#removing.clear();
     this.#seen = null;
@@ -339,10 +346,16 @@ export class Notifications {
 
   /** Fetches the newest ones again (a call during a fetch fetches once more after it). */
   refresh(): Promise<void> {
+    return this.#fetch();
+  }
+
+  /** `last`: no other follows by itself if this one fails. */
+  #fetch(last = false): Promise<void> {
     if (this.#loading) {
       this.#again = true;
       return this.#loading;
     }
+    clearTimeout(this.#onceMore);
     const [answered, counted, generation] = [this.#answered, this.#counted, this.#generation];
     const limit = this.#rows();
     this.#asked = limit;
@@ -365,8 +378,8 @@ export class Notifications {
       // A count came meanwhile: the list may be from before it.
       const overtaken = this.#counted !== counted;
       const change: NotificationsChange = {};
-      // Everyone has left meanwhile: nobody hears of the counts after it. A failed refresh changes nothing about it.
-      if (loaded.kind !== 'failed') this.#stale = overtaken || this.#needs.size === 0;
+      // Everyone has left meanwhile: nobody hears of the counts after it.
+      this.#stale = loaded.kind === 'failed' || overtaken || this.#needs.size === 0;
       if (loaded.kind === 'ready') {
         const { items, more, session, account } = loaded;
         this.#list = { kind: 'ready', items, more, limit, session, account };
@@ -388,6 +401,9 @@ export class Notifications {
         this.#again = false;
         return this.refresh();
       }
+      // The number goes on by itself, and nothing else may ask for a while: the rows would no longer go with it.
+      if (loaded.kind === 'failed' && this.#list.kind === 'ready' && !last)
+        this.#onceMore = setTimeout(() => this.#inSight() && void this.#fetch(true), ONCE_MORE_MS);
     });
     return this.#loading;
   }
@@ -515,9 +531,13 @@ export class Notifications {
     if (list.kind === 'ready' && row) this.#list = { ...list, items: list.items.filter((n) => n !== row) };
     // That the number held a row which the list ends before was only likely (`#takeNumber`).
     if (read || (without && row)) return;
-    // The server's state decides; if that fetch fails, the next look at the list asks again.
-    this.#stale = true;
+    // The server's state decides.
     void this.refresh();
+  }
+
+  /** Whether someone shows the list right now. */
+  #inSight(): boolean {
+    return [...this.#needs].some((need) => need.shown?.());
   }
 
   /** How many the one who shows the most needs. */
@@ -605,7 +625,7 @@ export class Notifications {
   };
 
   readonly #onVisible = () => {
-    if (document.visibilityState === 'visible' && Date.now() - this.#loadedAt > STALE_MS) void this.refresh();
+    if (document.visibilityState === 'visible') this.freshen();
   };
 
   /**
@@ -627,7 +647,7 @@ export class Notifications {
     this.#emit({ count: this.#setUnread(unread) });
     this.#stale = true;
     // Shown, or with something new to announce: fetch now.
-    if (grew || [...this.#needs].some((need) => need.shown?.())) void this.refresh();
+    if (grew || this.#inSight()) void this.refresh();
   };
 }
 
