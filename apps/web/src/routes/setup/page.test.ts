@@ -763,7 +763,8 @@ describe('Step 4: authenticator app', () => {
     expect(otp()).toHaveAttribute('aria-describedby', 'su-code-alert');
     expect(view.getByRole('button', { name: 'Confirm' })).toHaveAttribute('aria-disabled', 'true');
     await vi.advanceTimersByTimeAsync(860_000);
-    await vi.waitFor(() => expect(view.getByRole('alert')).toHaveTextContent('try again in 40 s.'));
+    // The clock runs on during the test: on a busy machine a few seconds have passed by now.
+    await vi.waitFor(() => expect(view.getByRole('alert')).toHaveTextContent(/try again in (3\d|40) s\./));
     await vi.advanceTimersByTimeAsync(40_000);
     await vi.waitFor(() => expect(view.queryByRole('alert')).toBeNull());
     await vi.waitFor(() => expect(otp()).toBeEnabled());

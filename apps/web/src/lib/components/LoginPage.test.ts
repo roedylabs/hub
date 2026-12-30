@@ -683,9 +683,14 @@ describe('page sign-in, password', () => {
   });
 });
 
-/** The account's authenticator apps: the phone used 34 days ago, the tablet yesterday. */
+/** The account's authenticator apps: the phone used 34 days ago, the tablet yesterday, whatever the time is now. */
 function apps() {
-  const ago = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000).toISOString();
+  const ago = (days: number) => {
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    noon.setDate(noon.getDate() - days);
+    return noon.toISOString();
+  };
   return [
     { id: 'd1', name: 'Phone', last_used_at: ago(34) },
     { id: 'd2', name: 'Tablet', last_used_at: ago(1) },
