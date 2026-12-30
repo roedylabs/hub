@@ -30,19 +30,30 @@
   import { tick } from 'svelte';
   import Icon from '../Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
+  import { texts } from '../../i18n.ts';
   import {
     settingsStacks,
     type SettingsAction,
     type SettingsBottomBar,
     type SettingsCardSlot,
   } from '../../settings-frame.ts';
-  import { ui } from '../../state/ui.svelte.ts';
+  import { SKELETON_DELAY, ui } from '../../state/ui.svelte.ts';
+
+  const t = texts({
+    en: { loading: 'Loading data …' },
+    de: { loading: 'Daten werden geladen …' },
+  });
 
   interface Props {
     title: string;
     /** What the page is for, under the title; a page with a hero has none. */
     lead?: string | undefined;
     cards: SettingsCardSlot[];
+    /**
+     * The cards are on their way, and nothing shows in their place: screen readers hear it once it takes a moment. A
+     * page with a `Skeleton` leaves this out, as that says so itself.
+     */
+    loading?: boolean | undefined;
     crumb?: ({ label: string; href: string; onclick?: (event: MouseEvent) => void } | null) | undefined;
     /** The heading takes the focus (opened from the sidebar). */
     focusTitle?: boolean | undefined;
@@ -63,6 +74,7 @@
     title,
     lead = '',
     cards,
+    loading = false,
     crumb = null,
     focusTitle = false,
     action = null,
@@ -80,6 +92,17 @@
   let h1 = $state<HTMLElement | undefined>();
   $effect(() => {
     if (focusTitle && h1 && !isMobile) h1.focus({ preventScroll: true });
+  });
+
+  /** Loading, for longer than a skeleton would wait. */
+  let slow = $state(false);
+  $effect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => (slow = true), SKELETON_DELAY);
+    return () => {
+      clearTimeout(timer);
+      slow = false;
+    };
   });
 
   const stacks = $derived(isMobile || single ? [{ span: '1 / -1', cards }] : settingsStacks(cards));
@@ -154,6 +177,8 @@
       </div>
     {/if}
   </div>
+  <!-- There before its text: some screen readers miss what comes together with its region. -->
+  <div class="sr-only" aria-live="polite">{slow ? t.loading() : ''}</div>
   <div class="grid" bind:this={grid}>
     {#each stacks as stack, i (i)}
       <div class="stack" style:grid-column={stack.span}>

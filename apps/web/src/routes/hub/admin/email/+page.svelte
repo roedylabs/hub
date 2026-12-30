@@ -345,6 +345,7 @@
   title={m.nav_email()}
   lead={m.nav_email_desc()}
   cards={slots}
+  loading={p.status === 'loading'}
   {action}
   bar={dirty ? 'unsaved' : null}
   {isMobile}

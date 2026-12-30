@@ -885,7 +885,13 @@
   </SettingsCard>
 {/snippet}
 
-<SettingsPage title={m.nav_notifications()} lead={m.nav_notifications_desc()} cards={slots} {isMobile} />
+<SettingsPage
+  title={m.nav_notifications()}
+  lead={m.nav_notifications_desc()}
+  cards={slots}
+  loading={topics.status === 'loading'}
+  {isMobile}
+/>
 
 <style>
   .btns {

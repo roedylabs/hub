@@ -86,6 +86,8 @@ function later() {
 
 type View = ReturnType<typeof renderPage>;
 const loaded = (view: View) => view.findByText('Sign-in blocked');
+/** Where screen readers hear that the page loads. */
+const said = (view: View) => view.container.querySelector<HTMLElement>('.page > [aria-live="polite"]')!;
 const chip = (view: View, name: string) => view.getByRole('checkbox', { name });
 const helpCard = (view: View) => view.getByRole('region', { name: 'Something unfamiliar?' });
 /** Opens the confirmation of "Sign out other devices" once the devices are known. */
@@ -253,15 +255,23 @@ describe('Account › Log', () => {
     expect(within(view.getByRole('region', { name: 'Last 7 days' })).queryByText(/newest 1000/)).toBeNull();
   });
 
-  it('waits for the entries without calling the log empty', async () => {
+  it('waits for the entries without calling the log empty, and says so once that takes a moment', async () => {
     const { answer, reply } = later();
     const view = renderPage({ 'GET auth/log': [reply] });
     expect(titles(view)).toEqual([]);
     expect(view.queryByRole('region', { name: 'No entries' })).toBeNull();
     expect(view.queryByRole('alert')).toBeNull();
+    // The region is there before its text, and nothing around it is busy: so screen readers say it.
+    const region = said(view);
+    expect(region.textContent).toBe('');
+    expect(region.closest('[aria-busy]')).toBeNull();
+    await vi.waitFor(() => expect(region).toHaveTextContent('Loading data …'));
+    expect(titles(view)).toEqual([]);
     answer({ body: { days: 90, more: false, entries: ENTRIES } });
     await loaded(view);
     expect(titles(view)).toEqual(ALL);
+    expect(said(view)).toBe(region);
+    expect(region.textContent).toBe('');
   });
 
   it('says that loading failed and tries again', async () => {

@@ -507,7 +507,14 @@
   {/if}
 {/snippet}
 
-<SettingsPage {title} cards={slots} crumb={{ label: m.nav_users(), href: LIST }} titleHidden {isMobile} />
+<SettingsPage
+  {title}
+  cards={slots}
+  loading={v.state === 'loading'}
+  crumb={{ label: m.nav_users(), href: LIST }}
+  titleHidden
+  {isMobile}
+/>
 
 <style>
   /* An entry the role doesn't open: its logo greyed, its text legible. */
