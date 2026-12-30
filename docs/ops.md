@@ -156,7 +156,7 @@ cosign verify ghcr.io/roedylabs/hub:0.1.0 \
 ```
 
 **Licences:** the hub is free software under the [AGPL-3.0](../LICENSE). It carries the licence texts of everything in it
-that others wrote; read them under Administration › Updates, or fetch them without signing in from
+that others wrote; read them under Administration › Apps › Roedy Hub, or fetch them without signing in from
 `https://<your host>/_hub/licenses.json`. The archives of a release have the hub's licence and that list next to the
 binary.
 

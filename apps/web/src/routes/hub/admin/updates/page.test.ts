@@ -1,17 +1,15 @@
 // Administration › Updates, state by state; what counts as an update, the requests and their races are in
-// `#lib/admin-updates.test.ts`. `DialogHost` renders the dialog of the licenses as the layout does; what is in it is
-// tested in `@roedy/ui`.
+// `#lib/admin-updates.test.ts`.
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { network, ui } from '@roedy/ui';
 import { updatesBadge, type UpdatesView } from '#lib/admin-updates.svelte.ts';
-import { licenses } from '#lib/licenses.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
-import { app, HUB, HUB_BEHIND, LICENSES, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
-import DialogHost from './DialogHost.svelte';
+import { app, HUB, HUB_BEHIND, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
+import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/state', () => ({ page }));
@@ -39,11 +37,10 @@ afterEach(() => {
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   resetSignedIn();
   updatesBadge.count = 0;
-  licenses.reset();
 });
 
 function open(view: UpdatesView = updatesView(), routes: ApiRoutes = {}, path = '/hub/admin/updates') {
-  return renderSignedIn(DialogHost, { path, api: { 'GET admin/updates': [{ body: view }], ...routes } });
+  return renderSignedIn(Page, { path, api: { 'GET admin/updates': [{ body: view }], ...routes } });
 }
 
 /** Given at the end of the test, if not before: the requests for the updates wait for one another. */
@@ -266,7 +263,7 @@ describe('Administration › Updates', () => {
     expect(button()).toBeNull();
   });
 
-  it('a failed first load: its card, busy until "Try again" has its answer', async () => {
+  it('a failed first load: the card alone, busy until "Try again" has its answer', async () => {
     const again = later();
     const view = open(undefined, { 'GET admin/updates': [DOWN, again.reply] });
     const card = await view.findByRole('alert');
@@ -369,85 +366,5 @@ describe('Administration › Updates: what its controls do', () => {
     ]);
     const steps = rowsOf(view.getByRole('region', { name: m.up_how_title({}, german) }));
     expect(steps.at(-1)).toEqual([m.up_how_then({}, german), m.up_how_then_one({ names: 'Mail' }, german)]);
-  });
-});
-
-describe('Administration › Updates: about the hub', () => {
-  const about = () => screen.findByRole('region', { name: 'About Roedy Hub' });
-  const cards = () => screen.getAllByRole('region').map((card) => within(card).queryByRole('heading')?.textContent);
-  const LIST = 'GET /_hub/licenses.json';
-  const row = () => screen.findByRole('link', { name: 'Licenses of all packages' });
-  /** The dialog opened from its row, which has the focus as after Enter or a click. */
-  async function openLicenses() {
-    const link = await row();
-    link.focus();
-    // The row leads nowhere: its address must not change the page's.
-    expect(await fireEvent.click(link)).toBe(false);
-    return screen.findByRole('dialog', { name: 'All licenses' });
-  }
-
-  it('at the end: its source code, and the licenses of what it ships', async () => {
-    open(updatesView({ items: [HUB_BEHIND] }));
-    const card = await about();
-    expect(cards()).toEqual(['Status', 'How to update', 'About Roedy Hub']);
-    expect(rowsOf(card)).toEqual([
-      ['Source code', 'Under the AGPL-3.0 license, on GitHub.'],
-      ['Licenses', 'All packages that Roedy Hub ships, with their license texts.'],
-    ]);
-    const source = within(card).getByRole('link', { name: /^Source code of Roedy Hub/ });
-    expect(source).toHaveAttribute('href', 'https://github.com/roedylabs/hub');
-    expect(source).toHaveAttribute('target', '_blank');
-    expect(source).toHaveAttribute('rel', 'noopener noreferrer');
-  });
-
-  it('is there although the versions could not be loaded', async () => {
-    open(undefined, { 'GET admin/updates': [DOWN], [LIST]: [{ body: LICENSES }] });
-    await screen.findByRole('alert');
-    expect(cards().at(-1)).toBe('About Roedy Hub');
-    await within(await openLicenses()).findByText('2 packages that Roedy Hub ships');
-  });
-
-  it('opens the licenses in a dialog, loaded only then and once; closed, the row has the focus again', async () => {
-    const view = open(undefined, { [LIST]: [{ body: LICENSES }] });
-    await row();
-    const asked = () => view.calls.filter((c) => c.path === '/_hub/licenses.json').length;
-    expect(asked()).toBe(0);
-    const dialog = await openLicenses();
-    await within(dialog).findByText('2 packages that Roedy Hub ships');
-    expect([...dialog.querySelectorAll('.name')].map(text)).toEqual(['little-helper', 'net-core']);
-    await fireEvent.click(within(dialog).getByRole('button', { name: /^net-core/ }));
-    expect(within(dialog).getByRole('region', { name: 'License text of net-core' })).toHaveTextContent(
-      'Apache License',
-    );
-    await fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await row()).toHaveFocus();
-    // Opened again: from the start, without asking for the list once more.
-    const again = await openLicenses();
-    expect(within(again).queryByRole('region')).toBeNull();
-    expect(again).toHaveTextContent('2 packages that Roedy Hub ships');
-    expect(asked()).toBe(1);
-  });
-
-  it('on the phone in a sheet that keeps its height; the dialog goes with the page', async () => {
-    setPhone(true);
-    const view = open(undefined, { [LIST]: [{ body: LICENSES }] });
-    const sheet = await openLicenses();
-    expect(sheet).toHaveClass('sheet', 'tall');
-    expect(ui.pageDialog?.()).toMatchObject({ title: 'All licenses', tall: true });
-    view.unmount();
-    expect(ui.pageDialog).toBeNull();
-  });
-
-  it('speaks German', async () => {
-    prefs.set({ lang: 'de' });
-    open();
-    const card = await screen.findByRole('region', { name: m.up_about_title({}, german) });
-    expect(rowsOf(card)).toEqual([
-      [m.up_about_source({}, german), m.up_about_source_desc({}, german)],
-      [m.up_about_licenses({}, german), m.up_about_licenses_desc({}, german)],
-    ]);
-    const names = [m.up_about_source_open({}, german), m.up_about_licenses_open({}, german)];
-    for (const name of names) expect(within(card).getByRole('link', { name: new RegExp(`^${name}`) })).toBeVisible();
   });
 });

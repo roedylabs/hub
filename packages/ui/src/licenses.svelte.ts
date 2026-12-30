@@ -1,7 +1,8 @@
 /**
  * All licenses: the third-party packages from the app's `licenses.json` (built
  * per app, the hub's by its plugin `apps/web/vite/licenses.ts`) with their
- * license texts, opened from a row (the hub's Administration › Updates).
+ * license texts, opened from a row (the hub's on its page in Administration ›
+ * Apps).
  *
  * `LicenseStore` loads the list on the first open and keeps it; only after an
  * error does the next open or "Try again" reload it. `LicenseDialogState`

@@ -1,23 +1,21 @@
 /**
  * axe-core over Administration › Updates in every state (loading, updates of
  * the hub and of apps, of an app alone, up to date, a source without an
- * answer, not checked yet, checking, switched off, loading failed, with the
- * dialog of the licenses), desktop and phone, light and dark, English and
- * German. The colour contrast is left to the browser audit
- * (`scripts/a11y/scenarios/updates.mjs` and `licenses.mjs`).
+ * answer, not checked yet, checking, switched off, loading failed), desktop
+ * and phone, light and dark, English and German. The colour contrast is left
+ * to the browser audit (`scripts/a11y/scenarios/updates.mjs`).
  */
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ui } from '@roedy/ui';
 import { violations } from '@roedy/ui/testing';
 import { updatesBadge, type UpdatesView } from '#lib/admin-updates.svelte.ts';
-import { licenses } from '#lib/licenses.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone } from '#lib/test/signed-in.ts';
-import { app, HUB, HUB_BEHIND, LICENSES, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
-import DialogHost from './DialogHost.svelte';
+import { app, HUB, HUB_BEHIND, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
+import Page from './+page.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 vi.mock('$app/state', () => ({ page }));
@@ -31,7 +29,6 @@ afterEach(() => {
   delete document.documentElement.dataset.mode;
   resetSignedIn();
   updatesBadge.count = 0;
-  licenses.reset();
 });
 
 type View = ReturnType<typeof renderSignedIn>;
@@ -84,14 +81,6 @@ const STATES: State[] = [
   },
   { name: 'switched off', updates: updatesView({ enabled: false, next_at: null }), ready: loaded },
   { name: 'loading failed', failed: true, ready: (view) => view.findByRole('alert') },
-  {
-    name: 'licenses',
-    updates: updatesView(),
-    ready: async (view) => {
-      await fireEvent.click(await view.findByRole('link', { name: m.up_about_licenses_open() }));
-      await fireEvent.click(await view.findByRole('button', { name: /^net-core/ }));
-    },
-  },
 ];
 
 describe('Administration › Updates has no axe violations', () => {
@@ -103,7 +92,7 @@ describe('Administration › Updates has no axe violations', () => {
             setPhone(mobile);
             document.documentElement.dataset.mode = mode;
             prefs.set({ mode, lang });
-            const view = renderSignedIn(DialogHost, {
+            const view = renderSignedIn(Page, {
               path: '/hub/admin/updates',
               api: {
                 'GET admin/updates': [
@@ -114,7 +103,6 @@ describe('Administration › Updates has no axe violations', () => {
                       : never,
                 ],
                 'POST admin/updates/check': [never],
-                'GET /_hub/licenses.json': [{ body: LICENSES }],
               },
             });
             await state.ready(view);

@@ -185,7 +185,7 @@ sight instead.
 ## The licences of an app
 
 `LicensesDialog` shows the packages of others that an app ships, with their
-licence texts, as the hub's Administration › Updates does. The app's build
+licence texts, as the hub's page in Administration › Apps does. The app's build
 writes the list, its server serves the file with the web app, and one store per
 session loads it when the dialog opens for the first time:
 

@@ -1,12 +1,13 @@
-// "All licenses" over Administration › Updates, opened from its row at the end of the page: the list with all packages,
-// those of the web app, a package opened with two texts, a search and one without a match, a list without the server's
-// packages, while it loads, and failed: with an error of the hub's and without a connection; "Check now" that says what
-// it found over the dialog. On the desktop, the narrow desktop and the phone, the list also in German and at the least
-// width; the row itself under the page's failed first load. In windows too low for the head and the search above the
-// list (a phone on its side, with its keyboard) everything scrolls: the search field is in sight when the keyboard
-// opens and while one types, the list stays where it is when the keyboard closes, and the last package can be reached.
-// A toast lies over the dialog and clear of the field, there too.
-export default ({ mock }) => {
+// "All licenses" over the hub's page in Administration › Apps, opened from its row: the list with all packages, those of
+// the web app, a package opened with two texts, a search and one without a match, a list without the server's packages,
+// while it loads, and failed: with an error of the hub's and without a connection. On the desktop, the narrow desktop and
+// the phone, the list also in German and at the least width. In windows too low for the head and the search above the
+// list (a phone on its side, with its keyboard) everything scrolls: the search field is in sight when the keyboard opens
+// and while one types, the list stays where it is when the keyboard closes, and the last package can be reached. A toast
+// (the new order of the apps, which could not be saved) lies over the dialog and clear of the field, there too.
+import { ADMIN_APPS, ICONS } from '../apps-data.mjs';
+
+export default ({ mock, USER }) => {
   const MIT = (n) =>
     `MIT License\n\nCopyright (c) 2020-2026 The authors of package ${n}\n\n` +
     'Permission is hereby granted, free of charge, to any person obtaining a copy of this software.\n'.repeat(12);
@@ -44,25 +45,26 @@ export default ({ mock }) => {
   };
   const ONLY_WEB = { ...LIST, packages: WEB };
 
-  const CHECKED = new Date(Date.now() - 7_200_000).toISOString();
-  const UPDATES = {
-    enabled: true,
-    interval_hours: 24,
-    checked_at: CHECKED,
-    next_at: new Date(Date.now() + 79_200_000).toISOString(),
-    available: 0,
-    items: [],
+  /** What the hub's page and the list of the apps ask for. */
+  const PAGE = {
+    ...ICONS,
+    'GET users': { body: { users: [USER] } },
+    'GET admin/updates': { body: { enabled: true, items: [] } },
+    'GET admin/apps': { body: { apps: ADMIN_APPS } },
   };
   const GERMAN = { 'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } } };
   const never = () => new Promise(() => {});
 
   const row = (page) => page.getByRole('link', { name: /^(Licenses of all packages|Lizenzen aller Pakete)$/ });
-  /** The page with the dialog open; `answer` is what the list's address says: a list, a status, `null` for silence. */
-  const over = (id, answer, prepare, { views = ['desktop', 'narrow', 'mobile'], routes = {} } = {}) => ({
+  /**
+   * The page with the dialog open; `answer` is what the list's address says: a list, a status, `null` for silence.
+   * `from`: the page before it, and the way to it.
+   */
+  const over = (id, answer, prepare, { views = ['desktop', 'narrow', 'mobile'], routes = {}, from } = {}) => ({
     id: `licenses ${id}`,
-    path: '/hub/admin/updates',
+    path: from?.path ?? '/hub/admin/apps/hub',
     views,
-    opts: mock({ signedIn: true, routes: { 'GET admin/updates': { body: UPDATES }, ...routes } }),
+    opts: mock({ signedIn: true, routes: { ...PAGE, ...routes } }),
     before: (page) =>
       page.route('**/_hub/licenses.json', (route) => {
         if (answer === never) return never();
@@ -71,6 +73,7 @@ export default ({ mock }) => {
         return route.fulfill({ json: answer });
       }),
     prepare: async (page) => {
+      await from?.go(page);
       await row(page).click({ timeout: 10_000 });
       await page.getByRole('dialog').waitFor();
       await prepare(page);
@@ -142,8 +145,6 @@ export default ({ mock }) => {
       LIST,
       async (page) => {
         await listed(page);
-        // The dialog covers the button.
-        await page.getByRole('button', { name: 'Check now' }).first().dispatchEvent('click');
         const toast = page.locator('.toast');
         await toast.waitFor();
         await field(page).focus();
@@ -162,7 +163,22 @@ export default ({ mock }) => {
         }
         await page.setViewportSize(size);
       },
-      { routes: { 'POST admin/updates/check': { body: UPDATES } } },
+      {
+        from: {
+          path: '/hub/admin/apps',
+          go: async (page) => {
+            await page.getByRole('button', { name: 'Move Mail down' }).click();
+            await page.getByRole('link', { name: /^Roedy Hub/ }).click();
+          },
+        },
+        routes: {
+          // Answered only once the dialog is open.
+          'PATCH admin/apps': async (request) => {
+            await request.frame().getByRole('dialog').waitFor();
+            return { status: 500, body: { error: 'internal' } };
+          },
+        },
+      },
     ),
     over(
       'in a low window',
@@ -197,12 +213,5 @@ export default ({ mock }) => {
       },
       { views: ['desktop', 'mobile'] },
     ),
-    {
-      id: 'licenses under a failed load',
-      path: '/hub/admin/updates',
-      views: ['desktop', 'mobile'],
-      opts: mock({ signedIn: true, routes: { 'GET admin/updates': { status: 500, body: { error: 'internal' } } } }),
-      prepare: (page) => row(page).scrollIntoViewIfNeeded(),
-    },
   ];
 };

@@ -143,7 +143,8 @@ jobs:
       - name: Advisories, bans and sources (cargo deny)
         run: cargo deny --locked check advisories bans sources
       # License policy of the crates (about.toml). `just dist` makes the same
-      # list for the image, where the hub shows it (Administration › Updates).
+      # list for the image, where the hub shows it on its page in
+      # Administration › Apps.
       - name: License list
         run: pnpm licenses:server
       - name: Every crate of the binary is in it, with its license texts

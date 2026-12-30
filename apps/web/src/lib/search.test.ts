@@ -282,7 +282,7 @@ describe('search across apps', () => {
     overwriteGetLocale(locale);
   });
 
-  it('finds Updates by what its card about the hub leads to as well, which its row does not show', () => {
+  it('finds Apps by the source code and the licenses on an app’s page as well, which its row does not show', () => {
     const s = make();
     const found = (q: string, hub = ADMIN) => {
       s.setQuery(q);
@@ -291,9 +291,9 @@ describe('search across apps', () => {
     const locale = getLocale;
     for (const lang of ['en', 'de'] as const) {
       overwriteGetLocale(() => lang);
-      const updates = [[m.switcher_admin(), [m.nav_updates(), m.search_page_updates()]]];
-      for (const q of [m.up_about_licenses(), m.up_about_source(), 'open source', 'Open-Source', 'agpl'])
-        expect(found(q), q).toEqual(updates);
+      const apps = [[m.switcher_admin(), [m.nav_apps(), m.search_page_apps()]]];
+      for (const q of [m.apps_licenses(), m.apps_source(), 'open source', 'Open-Source', 'agpl'])
+        expect(found(q), q).toEqual(apps);
     }
     overwriteGetLocale(locale);
     expect(found('licence')).toEqual(found('license'));

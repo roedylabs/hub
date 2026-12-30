@@ -1691,7 +1691,7 @@ describe('shell of settings and administration (mobile)', () => {
   });
 
   it('shows a page’s dialog in a sheet, as high as it may get where the page says so', async () => {
-    const { view } = await shellAt('/hub/admin/updates', 'admin', true);
+    const { view } = await shellAt('/hub/admin/apps/hub', 'admin', true);
     const close = vi.fn();
     const dialog = createRawSnippet((mobile: () => boolean) => ({ render: () => `<p>${mobile() ? 'sheet' : ''}</p>` }));
     ui.pageDialog = () => ({ title: 'All licenses', close, content: dialog, tall: true });
