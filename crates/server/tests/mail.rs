@@ -494,8 +494,6 @@ async fn email_change_in_two_steps_with_confirmation() {
     );
 }
 
-/// Changing the password and "Sign out all others" discard open links from
-/// mails (the steps `security_email` advises).
 /// With GeoIP the notice names the place of the request: in the mail and at
 /// the bell.
 #[tokio::test]
@@ -545,6 +543,8 @@ async fn email_change_notice_with_the_place() {
     );
 }
 
+/// Changing the password and "Sign out all others" discard open links from
+/// mails (the steps `security_email` advises).
 #[tokio::test]
 async fn open_links_end_with_password_change_and_sign_out() {
     let (env, fake) = with_mail().await;
