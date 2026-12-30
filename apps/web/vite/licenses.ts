@@ -158,6 +158,9 @@ function furtherTexts(root: string): string[] {
     .map((file) => tidy(readFileSync(file, 'utf8')));
 }
 
+/** A crate can be in the binary in more than one version. */
+const versionOf = ({ name, version }: Pick<Crate, 'name' | 'version'>) => `${name}@${version}`;
+
 const copiedText = (file: string) => tidy(readFileSync(join(import.meta.dirname, 'license-texts', file), 'utf8'));
 
 /** The crates from the output of `cargo about generate --format json`, without the hub's own. */
@@ -168,12 +171,18 @@ export function readCargoAbout(json: string): CollectedPackage[] {
     // It also takes a short source file with a notice at its top for a license text. And where it finds no file, it
     // gives the license's template, which only Apache-2.0 can do with: in the others the copyright line is missing.
     if (file ? SOURCE_FILE.test(file) : id !== 'Apache-2.0') continue;
-    for (const { crate } of used_by) found.set(crate.name, [...(found.get(crate.name) ?? []), tidy(text)]);
+    for (const { crate } of used_by) {
+      found.set(versionOf(crate), [...(found.get(versionOf(crate)) ?? []), tidy(text)]);
+    }
   }
   return about.crates.flatMap(({ package: crate }) => {
     const { name, version, license, repository, homepage } = crate;
     if (OWN.test(name)) return [];
     const url = repository ?? homepage;
+    // Only what belongs to this version: with the texts of another one, nobody would notice that it has none.
+    const holder = LICENSED_BY[name]
+      ? about.crates.find((other) => other.package.name === LICENSED_BY[name])?.package
+      : crate;
     return {
       name,
       version,
@@ -181,7 +190,7 @@ export function readCargoAbout(json: string): CollectedPackage[] {
       ...(url ? { url: url.replace(/\.git$/, '') } : {}),
       origin: 'server',
       licenseTexts: [
-        ...(found.get(LICENSED_BY[name] ?? name) ?? []),
+        ...((holder && found.get(versionOf(holder))) ?? []),
         ...furtherTexts(dirname(crate.manifest_path)),
         ...(CRATE_TEXTS[name] ?? []).map(copiedText),
       ],
@@ -282,7 +291,9 @@ export function licenses({ fileName, include = [], server, append = false }: Lic
       }
       if (server) fromServer ??= [...readCargoAbout(readFileSync(server, 'utf8')), ...fixedParts()];
       const packages = [...before, ...[...roots].flatMap((dir) => readPackage(dir) ?? []), ...(fromServer ?? [])];
-      const bare = packages.filter(({ licenseTexts }) => !licenseTexts.length).map(({ name }) => name);
+      const bare = packages
+        .filter(({ licenseTexts }) => !licenseTexts.length)
+        .map(({ name, version }) => `${name} ${version}`.trimEnd());
       if (bare.length) this.error(`no license text found for ${bare.join(', ')} (see vite/license-parts.ts)`);
       this.emitFile({ type: 'asset', fileName, source: `${JSON.stringify(buildLicenseList(packages))}\n` });
     },

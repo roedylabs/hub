@@ -116,7 +116,10 @@ describe('readPackage', () => {
 });
 
 describe('readCargoAbout', () => {
-  /** Output of `cargo about` for crates in a folder of their own: name → files, and the texts found by it. */
+  /**
+   * Output of `cargo about` for crates in a folder of their own: name → files, and the texts found by it. A name is for
+   * version 1.0.0, `a@2.0.0` for another one.
+   */
   function about(
     crates: Record<string, Record<string, string>>,
     texts: { id?: string; text: string; file?: string; of: string[] }[],
@@ -128,13 +131,16 @@ describe('readCargoAbout', () => {
         ),
       ),
     );
-    const crate = (name: string) => ({
-      name,
-      version: '1.0.0',
-      license: 'MIT',
-      repository: `https://example.com/${name}.git`,
-      manifest_path: join(root, name, 'Cargo.toml'),
-    });
+    const crate = (id: string) => {
+      const [name, version = '1.0.0'] = id.split('@');
+      return {
+        name,
+        version,
+        license: 'MIT',
+        repository: `https://example.com/${name}.git`,
+        manifest_path: join(root, id, 'Cargo.toml'),
+      };
+    };
     return readCargoAbout(
       JSON.stringify({
         crates: Object.keys(crates).map((name) => ({ package: crate(name) })),
@@ -169,6 +175,18 @@ describe('readCargoAbout', () => {
     ]);
   });
 
+  it('gives each version of a crate its own texts, so that one without any stands out', () => {
+    const list = about({ a: {}, 'a@2.0.0': {}, 'a@3.0.0': {} }, [
+      { text: 'MIT, 2025 by A', file: 'a/LICENSE', of: ['a'] },
+      { text: 'MIT, 2026 by A', file: 'a@2.0.0/LICENSE', of: ['a@2.0.0'] },
+    ]);
+    expect(list.map(({ name, version, licenseTexts }) => [name, version, licenseTexts])).toEqual([
+      ['a', '1.0.0', ['MIT, 2025 by A']],
+      ['a', '2.0.0', ['MIT, 2026 by A']],
+      ['a', '3.0.0', []],
+    ]);
+  });
+
   it('adds the licenses of code taken over from others, and a NOTICE', () => {
     const files = {
       LICENSE: 'MIT, by A',
@@ -193,9 +211,10 @@ describe('readCargoAbout', () => {
   });
 
   it('gives mimalloc the license that comes with its C sources, and ring the notices in its sources', () => {
-    const list = about({ mimalloc: {}, 'libmimalloc-sys': {}, ring: {} }, [
+    // The two do not have the same version.
+    const list = about({ mimalloc: {}, 'libmimalloc-sys@3.0.0': {}, ring: {} }, [
       { text: 'Copyright (c) <year> <copyright holders>', of: ['mimalloc'] },
-      { text: 'MIT, by M', file: 'libmimalloc-sys/mimalloc/LICENSE', of: ['libmimalloc-sys'] },
+      { text: 'MIT, by M', file: 'libmimalloc-sys@3.0.0/mimalloc/LICENSE', of: ['libmimalloc-sys@3.0.0'] },
       { text: 'ISC', file: 'ring/LICENSE-other-bits', of: ['ring'] },
     ]);
     expect(textsOf(list)).toEqual({
@@ -353,8 +372,10 @@ describe('licenses (plugin)', () => {
     const parts = fixedParts().map(({ name }) => name);
     expect(names(await bundle('console.log(1);', { server })).sort()).toEqual(['a', ...parts].sort());
 
-    writeFileSync(server, JSON.stringify({ ...about, licenses: [] }));
-    await expect(bundle('console.log(1);', { server })).rejects.toThrow('no license text found for a ');
+    // One version without a text is enough, and it is named.
+    const second = { package: { ...crate, version: '2.0.0' } };
+    writeFileSync(server, JSON.stringify({ ...about, crates: [...about.crates, second] }));
+    await expect(bundle('console.log(1);', { server })).rejects.toThrow('no license text found for a 2.0.0 (');
   });
 
   it('stops when the server’s list is not there', async () => {
