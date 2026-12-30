@@ -43,7 +43,7 @@
     /** Document title of the screen ("Setup token · Setup"). */
     docTitle: string;
     title?: string | undefined;
-    /** Largest heading size in `cqi` of the left column (default 13.7, see `StepHead`). */
+    /** Largest heading size in `cqi` of the left column (default 13.7; a long word that must not break needs less). */
     titleCqi?: number | undefined;
     /** Intro under the heading: a text, or a snippet that gets `short` at the denser levels. */
     intro?: string | Snippet<[short: boolean]> | undefined;
@@ -202,7 +202,7 @@
           {#each heads as h, i (i)}
             {@const parts = look.introShort ? h.short : h.long}
             <div class="head-ghost" aria-hidden="true">
-              <div class="ghost-h1" data-text={h.title} style:--cqi={h.cqi ? `${h.cqi}cqi` : undefined}></div>
+              <div class="ghost-h1" data-text={h.title}></div>
               {#if intro && look.intro}
                 <div class="intro">
                   <span data-text={parts[0]}></span><b data-text={parts[1]}></b><span data-text={parts[2]}></span>

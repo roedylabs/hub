@@ -41,9 +41,9 @@ describe('invitationHeads', () => {
   });
 
   it('keeps the same room for the multi-factor heading as the setup: the common size, with soft hyphens', () => {
-    const mfa = (heads: { title: string; cqi?: number | undefined }[]) =>
-      heads.filter((h) => h.title.startsWith('Multi')).map((h) => [h.title, h.cqi]);
-    expect(mfa(invitationHeads('Roedy Hub', null))).toEqual(mfa(setupHeads('Roedy Hub')));
-    expect(mfa(invitationHeads('Roedy Hub', null)).map(([, cqi]) => cqi)).toEqual([undefined, undefined]);
+    const mfa = (heads: { title: string }[]) => heads.map((h) => h.title).filter((title) => title.startsWith('Multi'));
+    const room = mfa(invitationHeads('Roedy Hub', null));
+    expect(room).toEqual(mfa(setupHeads('Roedy Hub')));
+    expect(room.map((title) => title.includes('\u00ad'))).toEqual([true, true]);
   });
 });

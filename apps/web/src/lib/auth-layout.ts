@@ -25,8 +25,6 @@ export interface StepHead {
   title: string;
   long: IntroParts;
   short: IntroParts;
-  /** Largest heading size in `cqi` of its column (default 13.7; a long word that must not break needs less). */
-  cqi?: number;
 }
 
 export const MOBILE_MAX = 520;
