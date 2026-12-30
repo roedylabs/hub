@@ -203,7 +203,7 @@
 <svelte:document onvisibilitychange={() => (now = Date.now())} />
 
 {#snippet filters()}
-  <div class="filters no-scrollbar" role="radiogroup" use:radiogroup aria-label={m.nav_notifications()}>
+  <div class="filters no-scrollbar" role="radiogroup" {@attach radiogroup()} aria-label={m.nav_notifications()}>
     {#each choices as choice (choice.id)}
       {@const on = choice.id === inbox.filter}
       <button type="button" class="chip" class:on role="radio" aria-checked={on} onclick={() => filterBy(choice.id)}>
@@ -215,7 +215,7 @@
 
 {#snippet settings()}
   <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- `href` comes from resolve() -->
-  <a class="icon-btn" href={settingsHref} aria-label={m.bell_settings()} use:tooltip={m.bell_settings()}>
+  <a class="icon-btn" href={settingsHref} aria-label={m.bell_settings()} {@attach tooltip(() => m.bell_settings())}>
     <Icon name="ti-settings" />
   </a>
 {/snippet}
@@ -257,7 +257,7 @@
               class="icon-btn"
               aria-label={m.bell_mark_all()}
               aria-disabled={inbox.unread === 0}
-              use:tooltip={m.bell_mark_all()}
+              {@attach tooltip(() => m.bell_mark_all())}
               onclick={readAll}
             >
               <Icon name="ti-checks" />
@@ -323,7 +323,7 @@
                   type="button"
                   class="icon-btn remove"
                   aria-label="{m.bell_remove()}: {n.title}"
-                  use:tooltip={m.bell_remove()}
+                  {@attach tooltip(() => m.bell_remove())}
                   onclick={() => act(() => void inbox.remove(n.id))}
                 >
                   <Icon name="ti-x" />

@@ -9,7 +9,7 @@
 <script lang="ts">
   import { focustrap } from '../actions/focustrap.ts';
   import { scrollbar } from '../actions/scrollbar.ts';
-  import { tooltip } from '../actions/tooltip.ts';
+  import { tooltip } from '../actions/tooltip.svelte.ts';
   import { dialogDrag } from '../dialog-drag.ts';
   import { texts } from '../i18n.ts';
   import type { ShortcutsDialogValues } from '../shell.ts';
@@ -39,14 +39,14 @@
     class="dialog"
     role="dialog"
     aria-modal="true"
-    use:focustrap
+    {@attach focustrap}
     {@attach dialogDrag()}
     aria-label={t.title()}
     tabindex="-1"
   >
     <div class="head">
       <span class="title">{t.title()}</span>
-      <button class="close" onclick={closeHelp} aria-label={t.close()} use:tooltip={t.close()}>
+      <button class="close" onclick={closeHelp} aria-label={t.close()} {@attach tooltip(() => t.close())}>
         <Icon name="ti-x" />
       </button>
     </div>

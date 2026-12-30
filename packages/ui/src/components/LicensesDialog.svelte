@@ -22,7 +22,7 @@
   import { focustrap } from '../actions/focustrap.ts';
   import { radiogroup } from '../actions/radiogroup.ts';
   import { scrollbar } from '../actions/scrollbar.ts';
-  import { tooltip } from '../actions/tooltip.ts';
+  import { tooltip } from '../actions/tooltip.svelte.ts';
   import { texts } from '../i18n.ts';
   import type { IconName } from '../icons.ts';
   import type { LicenseValues } from '../licenses.svelte.ts';
@@ -111,21 +111,27 @@
 </script>
 
 {#snippet head()}
-  <div class="head" class:m={mobile}>
+  <div class={['head', { m: mobile }]}>
     <div class="head-text">
       {#if mobile}
         <h2 class="title m" tabindex="-1" bind:this={heading}>{lic.title}</h2>
       {:else}
         <h2 id="{uid}-t" class="title">{lic.title}</h2>
       {/if}
-      <div class="sub" class:m={mobile}>{lic.sub}</div>
+      <div class={['sub', { m: mobile }]}>{lic.sub}</div>
     </div>
     {#if mobile}
       <button type="button" class="close m" aria-label={t.close()} onclick={() => (glide ?? lic.close)()}>
         <Icon name="ti-x" />
       </button>
     {:else}
-      <button type="button" class="close" aria-label={t.close()} use:tooltip={t.close_tip()} onclick={lic.close}>
+      <button
+        type="button"
+        class="close"
+        aria-label={t.close()}
+        {@attach tooltip(() => t.close_tip())}
+        onclick={lic.close}
+      >
         <Icon name="ti-x" />
       </button>
     {/if}
@@ -133,7 +139,7 @@
 {/snippet}
 
 {#snippet tools()}
-  <div class="search" class:m={mobile}>
+  <div class={['search', { m: mobile }]}>
     <input
       bind:this={search}
       value={lic.q}
@@ -150,12 +156,17 @@
     />
     <span class="search-icon"><Icon name="ti-search" /></span>
   </div>
-  <div bind:this={sections} class="segs" class:m={mobile} role="radiogroup" aria-label={t.origin()} use:radiogroup>
+  <div
+    bind:this={sections}
+    class={['segs', { m: mobile }]}
+    role="radiogroup"
+    aria-label={t.origin()}
+    {@attach radiogroup()}
+  >
     {#each lic.segs as g (g.id)}
       <button
         type="button"
-        class="seg"
-        class:on={g.on === 'true'}
+        class={['seg', { on: g.on === 'true' }]}
         role="radio"
         aria-checked={g.on}
         onclick={() => {
@@ -170,7 +181,7 @@
 {/snippet}
 
 {#snippet card(alert: boolean, icon: IconName, title: string, text: string)}
-  <div class="card" class:m={mobile} class:fail={alert} role={alert ? 'alert' : 'status'}>
+  <div class={['card', { m: mobile, fail: alert }]} role={alert ? 'alert' : 'status'}>
     <span class="tile" aria-hidden="true"><Icon name={icon} /></span>
     <div class="card-title">{title}</div>
     <div class="card-text">{text}</div>
@@ -193,7 +204,7 @@
   {#if lic.fail}{@render card(true, 'ti-cloud-off', lic.failTitle, lic.failText)}{/if}
   {#if lic.note}{@render card(false, lic.noteIcon, lic.noteTitle, lic.noteText)}{/if}
   {#each lic.rows as r (r.key)}
-    <div class="row" class:on={r.on}>
+    <div class={['row', { on: r.on }]}>
       <button type="button" class="toggle" aria-expanded={r.exp} onclick={r.toggle}>
         <span class="pkg">
           <span class="name">{r.name}</span>
@@ -240,7 +251,7 @@
       class="dialog"
       role="dialog"
       aria-modal="true"
-      use:focustrap
+      {@attach focustrap}
       aria-labelledby="{uid}-t"
       tabindex="-1"
     >

@@ -143,13 +143,10 @@
 
 <!-- No `aria-busy` while the cards load: screen readers may keep back what is said in them, that they load and why not. -->
 <div
-  class="page"
-  class:mob={isMobile}
-  class:single
-  class:narrow
-  class:hero={titleHidden && !isMobile}
-  class:bar={!!bar}
-  class:sel={bar === 'selection'}
+  class={[
+    'page',
+    { mob: isMobile, single, narrow, hero: titleHidden && !isMobile, bar: !!bar, sel: bar === 'selection' },
+  ]}
 >
   {#if crumb && !isMobile}
     <a class="crumb" href={crumb.href} onclick={crumb.onclick}>
@@ -158,7 +155,7 @@
   {/if}
   <div class="head">
     <div class="titles">
-      <h1 bind:this={h1} id="st-h1" tabindex="-1" class:sr-only={isMobile || titleHidden}>{title}</h1>
+      <h1 bind:this={h1} id="st-h1" tabindex="-1" class={{ 'sr-only': isMobile || titleHidden }}>{title}</h1>
       {#if lead}<p class="lead">{lead}</p>{/if}
     </div>
     {#if action && !isMobile}

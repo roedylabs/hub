@@ -150,7 +150,7 @@
 </script>
 
 {#snippet bar()}
-  <div role="region" aria-label={t.unsaved()} class="dirty" class:pill class:mobile={isMobile} {@attach unsavedBar}>
+  <div role="region" aria-label={t.unsaved()} class={['dirty', { pill, mobile: isMobile }]} {@attach unsavedBar}>
     {#if !isMobile}
       <span class="dirty-text">
         {#if pill}<span class="dirty-tile" aria-hidden="true"><Icon name="ti-pencil" /></span>{/if}
@@ -167,7 +167,7 @@
 {/snippet}
 
 {#if pill}
-  <div class="dock" class:mobile={isMobile} {@attach keepClear}>{@render bar()}</div>
+  <div class={['dock', { mobile: isMobile }]} {@attach keepClear}>{@render bar()}</div>
 {:else}
   {@render bar()}
 {/if}

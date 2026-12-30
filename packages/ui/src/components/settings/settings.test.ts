@@ -696,7 +696,7 @@ describe('SettingsIndex', () => {
     expect(links[1]!.querySelector('.mark')).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('shows every text in full: an address as a whole on its line, with places to break at for a short one', () => {
+  it('shows every text in full: an address as a whole on its line, with places to break at for a short one', async () => {
     for (const text of ['.name', '.mail', '.sub']) {
       expect(styleOf('SettingsIndex.svelte', text)).not.toMatch(/nowrap|ellipsis/);
     }
@@ -714,6 +714,11 @@ describe('SettingsIndex', () => {
     expect(breaks(profile!.querySelector('.sub .addr'))).toBe(2);
     expect(apps!.querySelector('.addr')).toBeNull();
     expect(breaks(apps)).toBe(0);
+
+    // Another name: the address is found again.
+    const renamed = [navRow('profile', 'Profile', { sub: 'Ada · ada@example.com' })];
+    await view.rerender({ groups: [{ rows: renamed }] });
+    expect(profile!.querySelector('.sub .addr')).toHaveTextContent(/^ada@example\.com$/);
   });
 
   it('lets a long word break at its soft hyphens on a phone with less room than drawn', async () => {
@@ -1474,6 +1479,26 @@ describe('SettingsCard as a radio group', () => {
     await fireEvent.keyDown(user, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(admin);
     expect(picked).not.toHaveBeenCalled();
+  });
+
+  it('follows its options without setting the group up anew', async () => {
+    const view = card(two(), { radio: true });
+    const admin = view.getByRole('radio', { name: 'Administrator' });
+    const user = view.getByRole('radio', { name: 'User' });
+    const picked = vi.fn();
+    admin.addEventListener('click', picked);
+    const removed = vi.spyOn(view.getByRole('radiogroup'), 'removeEventListener');
+    for (const [radio, times] of [
+      [{ select: false }, 0],
+      [true, 1],
+    ] as const) {
+      await view.rerender({ radio });
+      user.focus();
+      await fireEvent.keyDown(user, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(admin);
+      expect(picked).toHaveBeenCalledTimes(times);
+    }
+    expect(removed).not.toHaveBeenCalled();
   });
 
   it('leaves locked options out of the keyboard: a locked group has no tab stop', () => {

@@ -1,5 +1,5 @@
 /**
- * Tabs with the keyboard (pattern "Tabs" of the WAI-ARIA Authoring
+ * `{@attach tablist}`: tabs with the keyboard (pattern "Tabs" of the WAI-ARIA Authoring
  * Practices, horizontal): one tab stop per list on the chosen tab
  * (roving `tabindex`), ← and → switch (wrapping at the end), Home and End
  * jump to the first or last tab. Disabled tabs (`disabled`,
@@ -10,12 +10,14 @@
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/actions/tablist.ts`).
  */
+import { untrack } from 'svelte';
+import type { Attachment } from 'svelte/attachments';
 
 function enabled(el: HTMLElement): boolean {
   return !el.matches(':disabled') && el.getAttribute('aria-disabled') !== 'true';
 }
 
-export function tablist(node: HTMLElement): { destroy: () => void } {
+function setUp(node: HTMLElement): () => void {
   // Only the own tabs, none of a nested list.
   const tabs = () =>
     [...node.querySelectorAll<HTMLElement>('[role="tab"]')].filter((el) => el.closest('[role="tablist"]') === node);
@@ -73,10 +75,10 @@ export function tablist(node: HTMLElement): { destroy: () => void } {
   node.addEventListener('keydown', onkeydown);
   sync();
 
-  return {
-    destroy() {
-      observer.disconnect();
-      node.removeEventListener('keydown', onkeydown);
-    },
+  return () => {
+    observer.disconnect();
+    node.removeEventListener('keydown', onkeydown);
   };
 }
+
+export const tablist: Attachment<HTMLElement> = (node) => untrack(() => setUp(node));

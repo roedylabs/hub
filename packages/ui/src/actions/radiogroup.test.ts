@@ -1,9 +1,10 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/actions/radiogroup.test.ts`).
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { attach, Stateful } from './attached.test.svelte.ts';
 import { radiogroup, type RadioGroupOptions } from './radiogroup.ts';
 
-let open: { destroy: () => void }[] = [];
+let open: (() => void)[] = [];
 
 function $(id: string): HTMLElement {
   const el = document.getElementById(id);
@@ -16,7 +17,7 @@ function $(id: string): HTMLElement {
  * `~` one disabled via `aria-disabled`. A click selects like the
  * component (`aria-checked` moves).
  */
-function group(spec: string[], options?: RadioGroupOptions) {
+function group(spec: string[], options?: Parameters<typeof radiogroup>[0]) {
   const node = document.createElement('div');
   node.id = 'group';
   node.setAttribute('role', 'radiogroup');
@@ -38,9 +39,9 @@ function group(spec: string[], options?: RadioGroupOptions) {
     for (const el of node.querySelectorAll('[role="radio"]')) el.setAttribute('aria-checked', String(el === target));
   });
   document.body.append(node);
-  const handle = radiogroup(node, options);
-  open.push(handle);
-  return { node, handle, clicks };
+  const detach = attach(node, radiogroup(options));
+  open.push(detach);
+  return { node, detach, clicks };
 }
 
 function tabStops(node: HTMLElement): Record<string, string | null> {
@@ -53,12 +54,12 @@ function tabStops(node: HTMLElement): Record<string, string | null> {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
-  for (const handle of open) handle.destroy();
+  for (const detach of open) detach();
   open = [];
   document.body.innerHTML = '';
 });
 
-describe('use:radiogroup', () => {
+describe('radiogroup', () => {
   describe('tab stop', () => {
     it('lies on the chosen option', () => {
       const { node } = group(['a', 'b*', 'c']);
@@ -114,7 +115,8 @@ describe('use:radiogroup', () => {
 
   describe('arrow keys', () => {
     it('move by a row with ↑/↓ in a grid of `cols` columns, stopping at the ends', async () => {
-      const { handle, clicks } = group(['a*', 'b', 'c', 'd', 'e', 'f', 'g'], { cols: 3 });
+      const options = { cols: 3 };
+      const { clicks } = group(['a*', 'b', 'c', 'd', 'e', 'f', 'g'], () => options);
       $('a').focus();
       await fireEvent.keyDown($('a'), { key: 'ArrowDown' });
       expect(document.activeElement).toBe($('d'));
@@ -134,7 +136,7 @@ describe('use:radiogroup', () => {
       expect(document.activeElement).toBe($('a'));
       expect(clicks).toEqual(['d', 'g', 'd', 'c', 'a']);
       // The column count follows the layout.
-      handle.update({ cols: 2 });
+      options.cols = 2;
       await fireEvent.keyDown($('a'), { key: 'ArrowDown' });
       expect(document.activeElement).toBe($('c'));
     });
@@ -256,16 +258,17 @@ describe('use:radiogroup', () => {
       expect(tabStops(node)).toEqual({ a: '0', b: '-1', c: '-1' });
     });
 
-    it('can be switched via update', async () => {
-      const { handle, clicks } = group(['a*', 'b', 'c']);
-      handle.update({ select: false });
+    it('can be switched where the options come as a function', async () => {
+      let options: RadioGroupOptions | undefined;
+      const { clicks } = group(['a*', 'b', 'c'], () => options);
+      options = { select: false };
       $('a').focus();
       await fireEvent.keyDown($('a'), { key: 'ArrowRight' });
       expect(document.activeElement).toBe($('b'));
       expect(clicks).toEqual([]);
 
       // Without a value the default applies again: arrows also select.
-      handle.update();
+      options = undefined;
       await fireEvent.keyDown($('b'), { key: 'ArrowRight' });
       expect(document.activeElement).toBe($('c'));
       expect(clicks).toEqual(['c']);
@@ -293,10 +296,10 @@ describe('use:radiogroup', () => {
     });
   });
 
-  describe('destroy', () => {
+  describe('its end', () => {
     it('removes listeners and observers', async () => {
-      const { node, handle, clicks } = group(['a*', 'b']);
-      handle.destroy();
+      const { node, detach, clicks } = group(['a*', 'b']);
+      detach();
       $('a').focus();
       expect(await fireEvent.keyDown($('a'), { key: 'ArrowRight' })).toBe(true);
       expect(document.activeElement).toBe($('a'));
@@ -316,7 +319,7 @@ describe('use:radiogroup', () => {
         '<button id="b" role="radio" aria-checked="true" tabindex="-1"></button>' +
         '<button id="c" role="radio" aria-checked="false" tabindex="0"></button>';
       document.body.append(node);
-      const handle = radiogroup(node);
+      const detach = attach(node, radiogroup());
       expect(tabStops(node)).toEqual({ a: '-1', b: '0', c: '-1' });
 
       // An option that joins later is taken over, and given back, as well.
@@ -330,18 +333,30 @@ describe('use:radiogroup', () => {
 
       // Also when the roles are gone by then (a card that stops being a group).
       node.removeAttribute('role');
-      handle.destroy();
+      detach();
       expect(tabStops(node)).toEqual({ a: null, b: '-1', c: '0', d: null });
     });
 
     it('leaves the tab stops of a nested group alone', () => {
-      const { node, handle } = group(['a*', 'b']);
+      const { node, detach } = group(['a*', 'b']);
       const inner = document.createElement('div');
       inner.setAttribute('role', 'radiogroup');
       inner.innerHTML = '<button id="x" role="radio" aria-checked="true" tabindex="-1"></button>';
       node.append(inner);
-      handle.destroy();
+      detach();
       expect(tabStops(node)).toEqual({ a: null, b: null, x: '-1' });
+    });
+
+    it('does not come while the group is there: not with state that an option reads with its tab stop', () => {
+      const { node } = group(['a*']);
+      const option = new Stateful();
+      option.setAttribute('role', 'radio');
+      node.replaceChildren(option);
+      open.push(attach(node, radiogroup()));
+      expect(option).toHaveAttribute('tabindex', '0');
+      const removed = vi.spyOn(node, 'removeEventListener');
+      option.change();
+      expect(removed).not.toHaveBeenCalled();
     });
   });
 });

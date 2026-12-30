@@ -1,5 +1,5 @@
 /**
- * Focus trap for modal dialogs and the mobile sheet (pattern "Dialog
+ * `{@attach focustrap}`: focus trap for modal dialogs and the mobile sheet (pattern "Dialog
  * (Modal)" of the WAI-ARIA Authoring Practices):
  *
  * - Everything next to the dialog becomes `inert` – not operable and invisible
@@ -24,6 +24,8 @@
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/actions/focustrap.ts`).
  */
+import { untrack } from 'svelte';
+import type { Attachment } from 'svelte/attachments';
 
 interface Trap {
   node: HTMLElement;
@@ -61,7 +63,7 @@ let sealed: HTMLElement[] = [];
 /**
  * Where the focus last came from (`relatedTarget` of `focusin`, `null` from
  * `body`): the opener, in case a component moves focus into the dialog
- * before the action.
+ * before the trap is there.
  */
 let cameFrom: Element | null = null;
 
@@ -219,7 +221,7 @@ function restore(trap: Trap): void {
   if (document.activeElement !== opener) queueMicrotask(() => free() && go());
 }
 
-export function focustrap(node: HTMLElement): { destroy: () => void } {
+function setUp(node: HTMLElement): () => void {
   const active = document.activeElement;
   const before = active && node.contains(active) ? cameFrom : active;
   const opener = before instanceof HTMLElement && before !== document.body && !node.contains(before) ? before : null;
@@ -238,14 +240,15 @@ export function focustrap(node: HTMLElement): { destroy: () => void } {
   stack.push(trap);
   refresh();
 
-  return {
-    destroy() {
-      observer.disconnect();
-      const i = stack.indexOf(trap);
-      if (i >= 0) stack.splice(i, 1);
-      if (!stack.length) document.removeEventListener('keydown', onKey);
-      refresh();
-      restore(trap);
-    },
+  return () => {
+    observer.disconnect();
+    const i = stack.indexOf(trap);
+    if (i >= 0) stack.splice(i, 1);
+    if (!stack.length) document.removeEventListener('keydown', onKey);
+    refresh();
+    restore(trap);
   };
 }
+
+/** Untracked, so that it never runs again while the dialog is open: its end hands the focus back to the opener. */
+export const focustrap: Attachment<HTMLElement> = (node) => untrack(() => setUp(node));

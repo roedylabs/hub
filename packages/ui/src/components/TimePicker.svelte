@@ -95,8 +95,7 @@
       role={isMobile ? 'option' : undefined}
       aria-selected={isMobile ? o.on : undefined}
       tabindex={isMobile ? undefined : -1}
-      class="cell"
-      class:on={o.on}
+      class={['cell', { on: o.on }]}
       style:font-weight={o.fw}
       onclick={o.onClick}
     >
@@ -105,7 +104,7 @@
   {/each}
 {/snippet}
 
-<div class="time-pick" class:mobile={isMobile}>
+<div class={['time-pick', { mobile: isMobile }]}>
   {#if isMobile}
     <div class="head">
       <span class="title">{timePick.title}</span>

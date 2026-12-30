@@ -29,7 +29,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { tooltip } from '../actions/tooltip.ts';
+  import { tooltip } from '../actions/tooltip.svelte.ts';
   import { beside } from '../beside.ts';
   import AppIcon from './AppIcon.svelte';
   import AppsMenu from './AppsMenu.svelte';
@@ -111,21 +111,19 @@
   {#if props.brand.href}
     <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the app resolves its brand's address itself -->
     <a
-      class="brand {size}"
-      class:plate-only={plateOnly}
+      class={['brand', size, { 'plate-only': plateOnly }]}
       href={props.brand.href}
       onclick={plainClick(props.brand.open)}
-      use:tooltip={plateOnly ? props.brand.name : undefined}
+      {@attach tooltip(() => (plateOnly ? props.brand.name : undefined))}
     >
       {@render plate()}
     </a>
   {:else}
     <button
       type="button"
-      class="brand {size}"
-      class:plate-only={plateOnly}
+      class={['brand', size, { 'plate-only': plateOnly }]}
       onclick={props.brand.open}
-      use:tooltip={plateOnly ? props.brand.name : undefined}
+      {@attach tooltip(() => (plateOnly ? props.brand.name : undefined))}
     >
       {@render plate()}
     </button>
@@ -134,14 +132,14 @@
 
 {#snippet plate()}
   <span class="logo plate"><AppIcon logo={props.brand.logo} fill /></span>
-  <span class="name" class:sr-only={plateOnly}>{props.brand.name}</span>
+  <span class={['name', { 'sr-only': plateOnly }]}>{props.brand.name}</span>
 {/snippet}
 
 {#if !props.isMobile}
-  <header class="desk" class:tablet={props.isTablet}>
+  <header class={['desk', { tablet: props.isTablet }]}>
     <div class="start">
       {#if props.toggleSidebar}
-        {@const sidebarName = props.sidebarExpanded ? t.collapse() : t.expand()}
+        {const sidebarName = $derived(props.sidebarExpanded ? t.collapse() : t.expand())}
         <button
           type="button"
           class="sb-toggle"
@@ -151,7 +149,7 @@
           aria-controls={props.sidebarId}
           aria-keyshortcuts="["
           aria-label={sidebarName}
-          use:tooltip={sidebarName}
+          {@attach tooltip(() => sidebarName)}
         >
           <Icon name="ti-menu-2" />
         </button>
@@ -166,14 +164,13 @@
         {@render props.tools?.()}
         {#if props.settingsHref}
           <a
-            class="tool"
-            class:on={props.settingsOn}
+            class={['tool', { on: props.settingsOn }]}
             href={props.settingsHref}
             onclick={plainClick(props.openSettingsBtn)}
             aria-label={t.settings()}
             aria-current={props.settingsOn ? 'page' : undefined}
             aria-keyshortcuts=","
-            use:tooltip={t.settings()}
+            {@attach tooltip(() => t.settings())}
           >
             <Icon name="ti-settings" />
           </a>
@@ -188,8 +185,7 @@
           >
             <button
               type="button"
-              class="tool"
-              class:on={props.appsOpen}
+              class={['tool', { on: props.appsOpen }]}
               data-pop="1"
               bind:this={appsButton}
               onclick={props.toggleApps}
@@ -197,7 +193,7 @@
               aria-haspopup="menu"
               aria-expanded={!!props.appsOpen}
               aria-controls={props.appsOpen ? appsId : undefined}
-              use:tooltip={t.apps()}
+              {@attach tooltip(() => t.apps())}
             >
               <Icon name="ti-grid-dots" />
             </button>
@@ -226,15 +222,14 @@
       >
         <button
           type="button"
-          class="avatar"
-          class:ring={props.accountOpen}
+          class={['avatar', { ring: props.accountOpen }]}
           style:background={props.avatarSoft}
           style:color={props.avatarSoftFg}
           data-pop="1"
           onclick={props.toggleAccount}
           aria-expanded={props.accountOpen}
           aria-controls={props.accountOpen ? accountId : undefined}
-          use:tooltip={props.userName}
+          {@attach tooltip(() => props.userName)}
         >
           {@render avatarText()}
         </button>

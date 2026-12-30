@@ -25,15 +25,14 @@
   let { id, label, options, value, onchange }: Props = $props();
 </script>
 
-<div class="group" role="radiogroup" aria-labelledby={id} use:radiogroup>
+<div class="group" role="radiogroup" aria-labelledby={id} {@attach radiogroup()}>
   <span {id} class="lbl">{label}</span>
   <div class="opts">
     {#each options as o (o.value)}
       <button
         type="button"
         id="{id}-{o.value}"
-        class="opt"
-        class:on={o.value === value}
+        class={['opt', { on: o.value === value }]}
         role="radio"
         aria-checked={o.value === value}
         tabindex={o.value === value ? 0 : -1}

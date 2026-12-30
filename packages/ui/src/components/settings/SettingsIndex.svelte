@@ -44,7 +44,7 @@
   {#each emailParts(value) as part, i (i)}{#if i}<wbr aria-hidden="true" />{/if}{part}{/each}
 {/snippet}
 
-<div class="index" class:tight={ui.isTight}>
+<div class={['index', { tight: ui.isTight }]}>
   <h1 class="sr-only">{label}</h1>
   {#if account}
     <a class="acct" href={account.href} onclick={account.onclick}>
@@ -59,7 +59,7 @@
     </a>
   {/if}
   {#each groups as group, gi (gi)}
-    <div class="group" class:plain={!group.label}>
+    <div class={['group', { plain: !group.label }]}>
       {#if group.label}<span class="glabel">{group.label}</span>{/if}
       <div class="box">
         {#each group.rows as row (row.id)}
@@ -69,7 +69,7 @@
               <span class="lbl">{row.label}</span>
               {#if row.sub}
                 <!-- "Alex Example · alex@example.com" -->
-                {@const at = row.sub.search(/\S+@/)}
+                {const at = $derived(row.sub.search(/\S+@/))}
                 <span class="sub">
                   {#if at < 0}{row.sub}{:else}{row.sub.slice(0, at)}<span class="addr">
                       {@render address(row.sub.slice(at))}

@@ -28,15 +28,14 @@
 </script>
 
 <span
-  class="slots {tone}"
-  class:low={red}
+  class={['slots', tone, { low: red }]}
   role="img"
   aria-label={label}
   style:grid-template-columns="repeat({total}, minmax(0, 1fr))"
   style:max-width="{total * 30}px"
 >
   {#each slots as i (i)}
-    <span class="slot" class:on={i < left}></span>
+    <span class={['slot', { on: i < left }]}></span>
   {/each}
 </span>
 

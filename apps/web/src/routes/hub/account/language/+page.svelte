@@ -128,7 +128,7 @@
       class:mob={isMobile}
       role="radiogroup"
       aria-labelledby="st-g-lang"
-      use:radiogroup={{ select: false }}
+      {@attach radiogroup(() => ({ select: false }))}
     >
       {#each langs as l (l.id)}
         <button

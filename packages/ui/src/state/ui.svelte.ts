@@ -18,7 +18,7 @@ import { COLS2, MIN_PHONE, MOBILE_BP, NARROW, SMALL_DESKTOP, SMALL_PHONE, ZOOM }
 import type { Snippet } from 'svelte';
 import { MediaQuery } from 'svelte/reactivity';
 import { innerHeight, innerWidth } from 'svelte/reactivity/window';
-import type { TipState } from '../actions/tooltip.ts';
+import type { TipState } from '../actions/tooltip.svelte.ts';
 import type { IconName } from '../icons.ts';
 import type { PickerValues } from '../shell.ts';
 import { typedWord, type SettingsAction } from '../settings-frame.ts';
@@ -227,7 +227,7 @@ export class Ui {
     },
     { undoMs: () => this.undoMs },
   );
-  /** Displayed tooltip (`use:tooltip`, `actions/tooltip.ts`). */
+  /** Displayed tooltip (`{@attach tooltip(…)}`, `actions/tooltip.svelte.ts`). */
   tip = $state<TipState | null>(null);
 
   toggleMenu(key: MenuKey): void {

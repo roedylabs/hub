@@ -34,7 +34,7 @@
   whose click closes it – and leaving the narrow desktop close it again.
 -->
 <script lang="ts">
-  import { tooltip } from '../../actions/tooltip.ts';
+  import { tooltip } from '../../actions/tooltip.svelte.ts';
   import type { SettingsNavGroup, SettingsNavRow } from '../../settings-frame.ts';
   import { ui } from '../../state/ui.svelte.ts';
   import Icon from '../Icon.svelte';
@@ -105,17 +105,16 @@
 
 {#snippet item(row: SettingsNavRow)}
   <a
-    class="item"
-    class:on={row.current}
+    class={['item', { on: row.current }]}
     href={row.href}
     aria-current={row.current ? 'page' : undefined}
     onclick={(event) => choose(row, event)}
-    use:tooltip={rail ? { text: tipOf(row), side: 'right' } : undefined}
+    {@attach tooltip(() => (rail ? { text: tipOf(row), side: 'right' } : undefined))}
   >
     <span class="tile" aria-hidden="true"><Icon name={row.icon} /></span>
-    <span class="text" class:sr-only={rail}>
+    <span class={['text', { 'sr-only': rail }]}>
       <span class="lbl">{row.label}</span>
-      {#if row.hint}<span class="hint" class:warn={row.warn}>{row.hint}</span>{/if}
+      {#if row.hint}<span class={['hint', { warn: row.warn }]}>{row.hint}</span>{/if}
     </span>
     {#if row.badge}
       <span class="badge" aria-hidden="true">{row.badge.count}</span><span class="sr-only">{row.badge.label}</span>
@@ -130,20 +129,18 @@
   </a>
 {/snippet}
 
-<div class="slot" class:narrow class:folded class:open>
+<div class={['slot', { narrow, folded, open }]}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape anywhere in it closes the sidebar laid over the page) -->
   <nav
     id={navId}
-    class="nav no-scrollbar"
-    class:rail
-    class:open
+    class={['nav no-scrollbar', { rail, open }]}
     aria-label={label}
     onkeydown={keydown}
     onfocusout={focusout}
   >
     {#each groups as group, gi (gi)}
       {#if group.label}
-        <span class="glabel" class:first={gi === 0} class:tight={group.tight}>{group.label}</span>
+        <span class={['glabel', { first: gi === 0, tight: group.tight }]}>{group.label}</span>
       {/if}
       <div class="rows">
         {#each group.rows as row (row.id)}{@render item(row)}{/each}

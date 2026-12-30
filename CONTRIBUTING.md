@@ -212,7 +212,7 @@ A maintainer sets up, once (no workflow creates any of this):
 | `apps/web` | Web app of the hub (Svelte 5, SvelteKit as an SPA) |
 | `apps/e2e` | End-to-end suite (Playwright with axe) against the hub and the example app, and the Compose setup it shares with the smoke test: `compose.test.yml` on top of `deploy/compose.yml`, the example app's image |
 | `packages/tokens` | `@roedy/tokens`: design tokens as CSS and TypeScript constants, the source for all Roedy apps ([README](packages/tokens/README.md)) |
-| `packages/ui` | `@roedy/ui`: Svelte 5 components, actions and helpers that every Roedy app shares, with their own English and German texts ([README](packages/ui/README.md)) |
+| `packages/ui` | `@roedy/ui`: Svelte 5 components, attachments and helpers that every Roedy app shares, with their own English and German texts ([README](packages/ui/README.md)) |
 | `docs/` | App contract, operator documentation ([`ops.md`](docs/ops.md)) |
 | `deploy/` | What an operator needs to run the hub with Docker Compose, nothing else: `compose.yml`, `.env.example` and `restore.sh` for backups. Every app brings a Compose file of its own |
 | `Dockerfile` | The image: packages `dist/<arch>/roedy-hub` on `scratch` |

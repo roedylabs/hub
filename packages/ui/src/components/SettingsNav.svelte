@@ -35,8 +35,7 @@
           {#each g.items as it (it.id)}
             <button
               type="button"
-              class="item"
-              class:on={it.on}
+              class={['item', { on: it.on }]}
               style:font-weight={it.fw}
               aria-current={it.on ? 'page' : undefined}
               onclick={it.onClick}

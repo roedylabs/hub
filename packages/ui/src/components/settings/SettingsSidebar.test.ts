@@ -3,7 +3,7 @@
 // NARROW on (canvas note of 2026-12-10, as in Roedy Mail), the page moving with it.
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hideTooltip, TIP_DELAY } from '../../actions/tooltip.ts';
+import { hideTooltip, TIP_DELAY } from '../../actions/tooltip.svelte.ts';
 import { connectSettings } from '../../settings.svelte.ts';
 import type { SettingsNavGroup } from '../../settings-frame.ts';
 import { ui } from '../../state/ui.svelte.ts';
@@ -167,6 +167,20 @@ describe('SettingsSidebar on the narrow desktop', () => {
     await fireEvent.pointerEnter(view.getByRole('link', { name: 'Notifications 3 unread' }), { pointerType: 'mouse' });
     vi.advanceTimersByTime(TIP_DELAY);
     expect(ui.tip?.text).toBe('Notifications · 3 unread');
+  });
+
+  it('keeps the tooltip while the pages are listed anew, and takes it away once it says something else', async () => {
+    vi.useFakeTimers();
+    const view = sidebar();
+    await fireEvent.pointerEnter(view.getByRole('link', { name: 'Profile' }), { pointerType: 'mouse' });
+    vi.advanceTimersByTime(TIP_DELAY);
+    ui.tip = { ...ui.tip!, phase: 'show' };
+    await view.rerender({ groups: settingsGroups() });
+    expect(ui.tip).toMatchObject({ text: 'Profile', phase: 'show' });
+    const [personal] = settingsGroups();
+    personal!.rows[0]!.hint = 'Name missing';
+    await view.rerender({ groups: [personal!] });
+    expect(ui.tip).toMatchObject({ text: 'Profile', phase: 'hide' });
   });
 
   it('lies whole over the page by ≡, and Escape in it puts the focus back on ≡', async () => {

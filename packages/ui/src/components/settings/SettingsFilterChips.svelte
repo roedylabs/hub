@@ -17,7 +17,6 @@
 -->
 <script lang="ts" generics="T extends string">
   import { onDestroy, tick } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
   import Icon from '../Icon.svelte';
   import { radiogroup } from '../../actions/radiogroup.ts';
   import { formatNumber } from '../../date.ts';
@@ -110,19 +109,12 @@
     const next = value.includes(chip) ? value.filter((v) => v !== chip) : [...value, chip];
     onchange(chips.every((c) => next.includes(c.value)) ? [] : next);
   }
-
-  /** The keyboard of the radio group. */
-  const keys = $derived.by((): Attachment<HTMLElement> | undefined =>
-    single ? (group) => radiogroup(group).destroy : undefined,
-  );
 </script>
 
 {#snippet pill(chip: Omit<SettingsFilterChip, 'value'>, on: boolean, choose: () => void)}
   <button
     type="button"
-    class="chip"
-    class:on
-    class:bare={chip.count === null}
+    class={['chip', { on, bare: chip.count === null }]}
     role={single ? 'radio' : 'checkbox'}
     aria-checked={on}
     aria-label={[chip.label, chip.countLabel].filter(Boolean).join(', ')}
@@ -136,16 +128,13 @@
 {/snippet}
 
 <div
-  class="chips"
-  class:mob={isMobile}
-  class:single
-  class:scrolls
+  class={['chips', { mob: isMobile, single, scrolls }]}
   bind:this={strip}
   onscroll={moved}
   role={single ? 'radiogroup' : 'group'}
   aria-labelledby={labelledby}
   aria-label={labelledby ? undefined : label}
-  {@attach keys}
+  {@attach single && radiogroup()}
 >
   {@render pill(all, value.length === 0, () => onchange([]))}
   {#each chips as chip (chip.value)}

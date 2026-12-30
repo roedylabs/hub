@@ -16,7 +16,7 @@
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
-  import { tooltip } from '../../actions/tooltip.ts';
+  import { tooltip } from '../../actions/tooltip.svelte.ts';
   import type { IconName } from '../../icons.ts';
   import type { SettingsButtonTone } from '../../settings-frame.ts';
 
@@ -90,7 +90,7 @@
 </script>
 
 {#snippet inner()}
-  {#if glyph}<span class="ico" class:spin={busy}><Icon name={glyph} /></span>{/if}
+  {#if glyph}<span class={['ico', { spin: busy }]}><Icon name={glyph} /></span>{/if}
   <span class={iconOnly ? 'sr-only' : 'lbl'}>{shown}</span>
 {/snippet}
 
@@ -101,21 +101,14 @@
     target={external ? '_blank' : undefined}
     rel={external ? 'noopener noreferrer' : undefined}
     {id}
-    class="b {tone}"
-    class:mob={isMobile}
-    class:io={iconOnly}
-    class:grow
-    class:main
-    class:small
-    class:off={disabled}
-    class:busy
+    class={['b', tone, { mob: isMobile, io: iconOnly, grow, main, small, off: disabled, busy }]}
     style:height="{h}px"
     style:width={iconOnly ? `${h}px` : undefined}
     style:font-size={fontSize ? `${fontSize}px` : undefined}
     aria-disabled={off ? 'true' : undefined}
     aria-busy={busy ? 'true' : undefined}
     aria-label={iconOnly ? label : name}
-    use:tooltip={iconOnly ? label : undefined}
+    {@attach tooltip(() => (iconOnly ? label : undefined))}
     onclick={click}
   >
     {@render inner()}
@@ -124,21 +117,14 @@
   <button
     type="button"
     {id}
-    class="b {tone}"
-    class:mob={isMobile}
-    class:io={iconOnly}
-    class:grow
-    class:main
-    class:small
-    class:off={disabled}
-    class:busy
+    class={['b', tone, { mob: isMobile, io: iconOnly, grow, main, small, off: disabled, busy }]}
     style:height="{h}px"
     style:width={iconOnly ? `${h}px` : undefined}
     style:font-size={fontSize ? `${fontSize}px` : undefined}
     aria-disabled={off ? 'true' : undefined}
     aria-busy={busy ? 'true' : undefined}
     aria-label={iconOnly ? label : name}
-    use:tooltip={iconOnly ? label : undefined}
+    {@attach tooltip(() => (iconOnly ? label : undefined))}
     onclick={click}
   >
     {@render inner()}

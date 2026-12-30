@@ -94,7 +94,7 @@
   }
 </script>
 
-<div class="dock" class:mob={isMobile} class:compact bind:this={dock}>
+<div class={['dock', { mob: isMobile, compact }]} bind:this={dock}>
   <div class="bar" role="toolbar" tabindex="-1" aria-label={t.label()} onkeydown={keydown} {@attach bottomBar}>
     <div class="sum">
       <span class="count" role="status">
@@ -105,12 +105,11 @@
     {#if !compact}<span class="rule" aria-hidden="true"></span>{/if}
     <div class="acts" bind:this={row}>
       {#each actions as action (action.id ?? action.label)}
-        {@const short = compact ? action.short || undefined : undefined}
+        {const short = $derived(compact ? action.short || undefined : undefined)}
         <button
           type="button"
           id={action.id}
-          class="sb act"
-          class:open={action.expanded}
+          class={['sb act', { open: action.expanded }]}
           aria-label={short ? nameOf(action, short) : undefined}
           aria-haspopup={action.popup}
           aria-expanded={action.popup ? !!action.expanded : undefined}

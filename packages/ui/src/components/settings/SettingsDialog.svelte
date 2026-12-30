@@ -120,7 +120,7 @@
   }
 </script>
 
-<div class="layer" class:mob={isMobile} class:accent={tone === 'accent'}>
+<div class={['layer', { mob: isMobile, accent: tone === 'accent' }]}>
   <!-- A press keeps the focus in the dialog. -->
   <button
     bind:this={scrim}
@@ -144,13 +144,13 @@
       if (event.target === box && !(word && ready)) first()?.focus({ preventScroll: true });
     }}
     onkeydown={keydown}
-    use:focustrap
+    {@attach focustrap}
     {@attach dragSheet(() =>
       isMobile && !busy ? { animations: ui.motion, scrim: scrim ?? null, close: oncancel } : null,
     )}
   >
     {#if isMobile}<span class="grip" aria-hidden="true"><span></span></span>{/if}
-    <div class="scroll" class:tight={low.tight} {@attach low.room}>
+    <div class={['scroll', { tight: low.tight }]} {@attach low.room}>
       <div class="all">
         <span class="tile" aria-hidden="true"><Icon name={icon} /></span>
         <h2 id="st-dlg-t">{title}</h2>

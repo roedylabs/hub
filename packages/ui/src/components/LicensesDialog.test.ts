@@ -2,7 +2,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { createRawSnippet, getAllContexts, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { hideTooltip, TIP_DELAY, TIP_FADE } from '../actions/tooltip.ts';
+import { hideTooltip, TIP_DELAY, TIP_FADE } from '../actions/tooltip.svelte.ts';
 import { licenseValues, parseLicenseList, type LicenseInput, type LicenseList } from '../licenses.svelte.ts';
 import { connectSettings } from '../settings.svelte.ts';
 import { network } from '../state/network.svelte.ts';

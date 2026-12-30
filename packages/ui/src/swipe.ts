@@ -7,7 +7,7 @@
  * opacity of the backdrop), not via Svelte state. One gesture at a time.
  * Plain DOM without Svelte at runtime, so that the hub's frame (`frame.js`)
  * uses it too (`@roedy/ui/swipe`); a gesture that starts hides the tooltip
- * through `onGestureStart` (`tooltip.ts`).
+ * through `onGestureStart` (`tooltip.svelte.ts`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/swipe.ts`), trimmed to
  * dragging sheets and dialogs and swiping the toast (no swiping of list rows,

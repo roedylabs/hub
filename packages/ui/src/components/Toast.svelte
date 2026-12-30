@@ -67,8 +67,7 @@
 </script>
 
 <div
-  class="toast"
-  class:mobile={isMobile}
+  class={['toast', { mobile: isMobile }]}
   role={toast.error ? 'alert' : 'status'}
   data-g="toast"
   style:bottom={lift === null ? undefined : `${lift}px`}

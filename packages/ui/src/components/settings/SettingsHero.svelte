@@ -92,14 +92,14 @@
   const parts = $derived(title.includes('@') ? emailParts(title) : [title]);
 </script>
 
-<div class="hero" class:mob={isMobile}>
-  <div class="av" class:cam={!!camera}>
+<div class={['hero', { mob: isMobile }]}>
+  <div class={['av', { cam: !!camera }]}>
     {#if avatar}
       <span class="plate" aria-hidden="true" style:background={avatar.bg} style:color={avatar.fg}>
         {#if avatar.photo}<img src={avatar.photo} alt="" />{:else}<span>{avatar.initials}</span>{/if}
       </span>
     {:else if app}
-      <span class="plate app" class:logo={!!app.logo} class:grey={app.grey} aria-hidden="true">
+      <span class={['plate app', { logo: !!app.logo, grey: app.grey }]} aria-hidden="true">
         {#if app.logo}<AppIcon logo={app.logo} fill />{:else if app.src}<img src={app.src} alt="" />{:else}<Icon
             name="ti-plug"
           />{/if}

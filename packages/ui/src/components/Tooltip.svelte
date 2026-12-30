@@ -1,11 +1,11 @@
 <!--
-  The app's one tooltip from `ui.tip` (`use:tooltip`, `actions/tooltip.ts`).
+  The app's one tooltip from `ui.tip` (`{@attach tooltip(…)}`, `actions/tooltip.svelte.ts`).
   First measure invisibly, then place next to the element in the window.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Tooltip.svelte`).
 -->
 <script lang="ts">
-  import { hideTooltip, placeTip, TIP_ID, tipValues, type TipState } from '../actions/tooltip.ts';
+  import { hideTooltip, placeTip, TIP_ID, tipValues, type TipState } from '../actions/tooltip.svelte.ts';
   import { settings } from '../settings.svelte.ts';
   import { zoomOf } from '../zoom.ts';
 
