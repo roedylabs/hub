@@ -19,13 +19,15 @@
   Not into the field once the word is typed: Enter confirms there, and may
   have been meant for what was in front (a toast's "Undo"). It then stays on
   the dialog, and Tab leads into the field. An Enter still held from elsewhere
-  does not confirm either.
+  does not confirm either. In a window too low for it everything scrolls but
+  the buttons (`DialogRoom`).
   The page renders it through `ui.pageDialog` (`bare`), above the header.
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
   import SettingsButton from './SettingsButton.svelte';
   import { focustrap } from '../../actions/focustrap.ts';
+  import { DialogRoom } from '../../dialog-room.svelte.ts';
   import { texts } from '../../i18n.ts';
   import type { IconName } from '../../icons.ts';
   import { typedWord, type SettingsDialogTone } from '../../settings-frame.ts';
@@ -76,7 +78,14 @@
   let field = $state<HTMLInputElement | undefined>();
   let box = $state<HTMLElement | undefined>();
   let scrim = $state<HTMLElement | undefined>();
+  const low = new DialogRoom();
   const ready = $derived(!word || typedWord(typed, word.word));
+
+  /**
+   * The sheet has the action on top: a toast at its usual place covers Cancel only. On the desktop it sits above all of
+   * the field and the buttons where it would touch one of them, in a low window above the buttons.
+   */
+  const toastRow = $derived(isMobile ? sheetButtons(false) : dialogButtons);
 
   /** Where the focus starts: the word's field, otherwise Cancel. */
   const first = (): HTMLElement | null | undefined => field ?? box?.querySelector<HTMLElement>('#st-dlg-c');
@@ -140,60 +149,61 @@
     )}
   >
     {#if isMobile}<span class="grip" aria-hidden="true"><span></span></span>{/if}
-    <span class="tile" aria-hidden="true"><Icon name={icon} /></span>
-    <h2 id="st-dlg-t">{title}</h2>
-    <p id="st-dlg-d">{text}</p>
-    <!--
-      The sheet has the action on top: a toast at its usual place covers Cancel only. On the desktop it sits above all of
-      it where it would touch one of the buttons or the field.
-    -->
-    <div class="foot" class:typing={word} {@attach isMobile ? sheetButtons(false) : dialogButtons}>
-      {#if word}
-        <div class="field">
-          <label for="st-dlg-f">{word.label}</label>
-          <input
-            bind:this={field}
-            id="st-dlg-f"
-            type="text"
-            bind:value={typed}
-            readonly={busy}
-            autocomplete="off"
-            autocapitalize="characters"
-            spellcheck="false"
-          />
-        </div>
-      {/if}
-      <div class="btns">
-        {#snippet cancel()}
-          <span class="cwrap">
+    <div class="scroll" class:tight={low.tight} {@attach low.room}>
+      <div class="all">
+        <span class="tile" aria-hidden="true"><Icon name={icon} /></span>
+        <h2 id="st-dlg-t">{title}</h2>
+        <p id="st-dlg-d">{text}</p>
+        <div class="foot" {@attach low.tight ? undefined : toastRow}>
+          {#if word}
+            <div class="field">
+              <label for="st-dlg-f">{word.label}</label>
+              <input
+                bind:this={field}
+                id="st-dlg-f"
+                type="text"
+                bind:value={typed}
+                readonly={busy}
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                {@attach low.field}
+              />
+            </div>
+          {/if}
+          <div class="btns" {@attach low.buttons} {@attach low.tight ? toastRow : undefined}>
+            {#snippet cancel()}
+              <span class="cwrap">
+                <SettingsButton
+                  id="st-dlg-c"
+                  label={t.cancel()}
+                  tone="quiet"
+                  grow={!isMobile}
+                  height={isMobile ? 52 : 48}
+                  fontSize={15}
+                  {isMobile}
+                  disabled={busy}
+                  onclick={dismiss}
+                />
+              </span>
+            {/snippet}
+            {#if !isMobile}{@render cancel()}{/if}
             <SettingsButton
-              id="st-dlg-c"
-              label={t.cancel()}
-              tone="quiet"
+              label={ok}
+              tone={tone === 'accent' ? 'primary' : 'danger'}
+              {icon}
               grow={!isMobile}
               height={isMobile ? 52 : 48}
               fontSize={15}
+              disabled={!ready}
+              {busy}
+              busyLabel={busyLabel ?? t.working()}
               {isMobile}
-              disabled={busy}
-              onclick={dismiss}
+              onclick={onconfirm}
             />
-          </span>
-        {/snippet}
-        {#if !isMobile}{@render cancel()}{/if}
-        <SettingsButton
-          label={ok}
-          tone={tone === 'accent' ? 'primary' : 'danger'}
-          {icon}
-          grow={!isMobile}
-          height={isMobile ? 52 : 48}
-          fontSize={15}
-          disabled={!ready}
-          {busy}
-          busyLabel={busyLabel ?? t.working()}
-          {isMobile}
-          onclick={onconfirm}
-        />
-        {#if isMobile}{@render cancel()}{/if}
+            {#if isMobile}{@render cancel()}{/if}
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -223,12 +233,14 @@
   }
 
   .dlg {
+    --dlg-x: 28px;
+    --dlg-end: 26px;
     position: relative;
     width: 100%;
     max-width: 460px;
+    max-height: 100%;
     display: flex;
     flex-direction: column;
-    padding: 28px 28px 26px;
     border-radius: 30px;
     /* It can have the focus itself. */
     outline: none;
@@ -242,8 +254,10 @@
 
   /* More room under the buttons than at the sides. */
   .mob .dlg {
+    --dlg-x: 20px;
+    --dlg-end: calc(34px + var(--sab, 0px));
     max-width: none;
-    padding: 22px 20px calc(34px + var(--sab, 0px));
+    max-height: 94%;
     border-radius: 28px 28px 0 0;
     box-shadow: var(--sheet-sh);
     touch-action: pan-y;
@@ -251,9 +265,9 @@
   }
 
   .grip {
-    align-self: stretch;
+    flex-shrink: 0;
     height: 24px;
-    margin: -14px -20px 8px;
+    margin-top: 8px;
     display: grid;
     place-items: center;
     touch-action: none;
@@ -265,6 +279,69 @@
     height: 5px;
     border-radius: 9999px;
     background: var(--grab);
+  }
+
+  .scroll {
+    min-height: 0;
+  }
+
+  .all {
+    padding: 28px var(--dlg-x) var(--dlg-end);
+  }
+
+  .mob .all {
+    padding-top: 8px;
+  }
+
+  /* In a low window everything scrolls, the text and the word's field under the buttons, which stay. */
+  .scroll.tight {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .tight .all {
+    padding-bottom: 0;
+  }
+
+  /* No box of its own: the buttons could not leave it to stay at the lower edge. */
+  .tight .foot {
+    display: contents;
+  }
+
+  /*
+   * The strip above them is a shadow, so that everything stays exactly as high as otherwise: it would fit again because
+   * of this.
+   */
+  .tight .btns {
+    position: sticky;
+    bottom: 0;
+    margin-inline: calc(-1 * var(--dlg-x));
+    padding: 0 var(--dlg-x) var(--dlg-end);
+    border-radius: 0 0 30px 30px;
+    background: var(--pop);
+    box-shadow:
+      0 -11px 0 var(--pop),
+      0 -12px 0 var(--bd),
+      0 -12px 0 var(--pop);
+  }
+
+  .mob .tight .btns {
+    border-radius: 0;
+  }
+
+  /* So low that the word's field would not show above them (a phone held sideways, with its keyboard): they scroll too. */
+  @media (max-height: 219px) {
+    .tight .btns {
+      position: static;
+    }
+  }
+
+  /* One above the other on the phone. */
+  @media (max-height: 299px) {
+    .mob .tight .btns {
+      position: static;
+    }
   }
 
   .tile {
@@ -304,16 +381,8 @@
     overflow-wrap: anywhere;
   }
 
-  .foot {
-    margin-top: 24px;
-  }
-
-  .foot.typing {
-    margin-top: 18px;
-  }
-
   .field {
-    margin-bottom: 24px;
+    margin-top: 18px;
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -354,6 +423,7 @@
   }
 
   .btns {
+    margin-top: 24px;
     display: flex;
     flex-wrap: wrap;
     gap: 10px;

@@ -274,9 +274,10 @@ describe('toastLift', () => {
      * A form 640 px wide and `high` px high, less where the window has less room, in the middle of a window 1440 px wide
      * and `innerHeight` high: its foot is 76 px high, with the buttons 4 px under its upper and 26 px above its lower
      * edge. With a `word` to type it is 172 px high: the field ends 24 px above the buttons. On the screen the dialog
-     * still pops up, `scale` as large and 10 px too low.
+     * still pops up, `scale` as large and 10 px too low. In a window too low for it the foot stays at the lower edge of
+     * what is `scrolled` that far: its `offsetTop` counts that too.
      */
-    function dialog(high: number, buttons: Side[], { scale = 1, word = false } = {}): HTMLElement {
+    function dialog(high: number, buttons: Side[], { scale = 1, word = false, scrolled = 0 } = {}): HTMLElement {
       const height = Math.min(high, innerHeight - 48);
       const top = (innerHeight - height) / 2;
       const end = top + height;
@@ -299,9 +300,10 @@ describe('toastLift', () => {
       Object.defineProperties(box, { offsetLeft: { value: 400 }, offsetTop: { value: Math.round(top) } });
       if (scale !== 1) box.style.transform = `matrix(${scale}, 0, 0, ${scale}, 0, 10)`;
       lay(foot, box, [400, 1040], end - (word ? 172 : 76), end);
+      Object.defineProperties(foot, { offsetLeft: { value: 0 }, offsetTop: { value: height - 76 + scrolled } });
       if (word) lay(foot.appendChild(document.createElement('input')), box, [426, 1014], end - 146, end - 96);
       for (const side of buttons)
-        lay(foot.appendChild(document.createElement('button')), box, side, end - 72, end - 26);
+        lay(foot.appendChild(document.createElement('button')), scrolled ? foot : box, side, end - 72, end - 26);
       return foot;
     }
 
@@ -337,6 +339,15 @@ describe('toastLift', () => {
       expect([700, 800, 911, 917, 975, 981].map((window) => at(window, 863))).toEqual([112, 112, 112, 115, 144, null]);
       gone();
       expect(at(700, 799)).toBeNull();
+    });
+
+    it('stays above them while everything over them is scrolled', () => {
+      vi.stubGlobal('innerHeight', 700);
+      const gone = toast(ERROR);
+      const done = dialogButtons(dialog(799, INVITE, { scrolled: 130 }));
+      expect(toastLift.bottom).toBe(112);
+      leave(done);
+      gone();
     });
 
     it('counts Cancel too, and leaves a short toast beside a single button', () => {

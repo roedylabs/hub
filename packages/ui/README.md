@@ -99,7 +99,9 @@ A component styles `:focus-visible` only where it differs:
   `outline: var(--ring-w-l) solid var(--ring)`.
 - A field shows the focus with its border in `--deep` instead.
 - A bar that floats over the page says how much of its foot it takes, so that
-  what gets the focus stays clear of it: `scroll-padding-bottom`.
+  what gets the focus stays clear of it: `scroll-padding-bottom`. One that comes
+  later can cover the field that has the focus already: it scrolls it clear, as
+  `DirtyBar` does.
 
 What is off or busy (`aria-disabled`, `aria-busy`) has a ring in the text's
 colour, `--fg`, which stands out even where the control fades to half its
@@ -147,7 +149,35 @@ being cut off or broken in the middle of a word:
   keeps to one line elsewhere takes a second one there.
 - `emailParts()` gives the parts of an address or a link between which it may
   go on in the next line, after "@", ".", "-" and "_". Put
-  `<wbr aria-hidden="true" />` between them.
+  `<wbr aria-hidden="true" />` between them. Without Svelte it also comes from
+  `@roedy/ui/email`.
+
+## Room for a dialog
+
+In a window too low for them – a phone on its side or with its keyboard open, a
+small window, large text – the package's dialogs scroll, and their buttons stay
+at the lower edge. `DialogRoom` does that for a dialog of your own:
+
+```svelte
+<script lang="ts">
+  import { DialogRoom } from '@roedy/ui';
+
+  const low = new DialogRoom();
+</script>
+
+<!-- `.dialog`: a flex column with a `max-height`, in a layer as high as the window. -->
+<div class="scroll" class:tight={low.tight} {@attach low.room}>
+  <div>
+    <label>Name <input {@attach low.field} /></label>
+    <div class="buttons" {@attach low.buttons}>…</div>
+  </div>
+</div>
+```
+
+While it is `tight`, `.scroll` scrolls (`overflow-y: auto`) and the buttons are
+`position: sticky; bottom: 0` on the dialog's ground. Neither may change how
+high everything in it is, or it would fit again because of that. A field that
+has the focus stays in sight above the buttons, also while the keyboard opens.
 
 ## Texts
 

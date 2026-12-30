@@ -89,9 +89,8 @@ function laidOut(el: Element | null, side: 'offsetLeft' | 'offsetTop'): number {
  * the toast a pixel off. So would the noise of rectangles in motion
  * (474.50003), hence the thousandths.
  */
-function placeOf(el: HTMLElement): Place & Pick<DOMRect, 'left' | 'right'> {
+function placeOf(el: HTMLElement, dialog = el.offsetParent): Place & Pick<DOMRect, 'left' | 'right'> {
   const shown = rectOf(el);
-  const dialog = el.offsetParent;
   if (!dialog) return shown;
   const around = rectOf(dialog);
   // `matrix(0.94, 0, 0, 0.94, 0, 10)`; without a transform, or one that only moves it, 1.
@@ -171,7 +170,8 @@ class ToastLift {
     const left = laidOut(toast, 'offsetLeft') - toast.offsetWidth / 2;
     const right = left + toast.offsetWidth;
     return [...row.querySelectorAll<HTMLElement>('button, input')].some((control) => {
-      const at = placeOf(control);
+      // In the dialog, not in the row: one that stays while the dialog scrolls (`DialogRoom`) counts that in its own place.
+      const at = placeOf(control, row.offsetParent);
       return at.top < bottom && at.bottom > top && at.left < right && at.right > left;
     });
   }

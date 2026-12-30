@@ -1,0 +1,80 @@
+/**
+ * A dialog in a window too low for it: a phone held sideways or with its
+ * keyboard open, a small window, large text. It is then as high as the window
+ * lets it, all of it scrolls (`tight`), and its buttons stay at its lower edge.
+ * As long as it fits, nothing scrolls and nothing is cut off at its edges:
+ * shadows and focus rings reach over them.
+ *
+ * The component gives the dialog its largest height and marks its parts; how
+ * they look while it is `tight` is in its styles (`SettingsDialog`,
+ * `ConfirmDialog`, the hub's "No connection"):
+ *
+ * - `{@attach low.room}` on what scrolls, with one child that holds everything.
+ *   The buttons are in there too, so that the arrow keys scroll it from them.
+ * - `{@attach low.buttons}` on the buttons at its end, `position: sticky` while
+ *   it is `tight`.
+ * - `{@attach low.field}` on a field above them, which gets the focus without
+ *   scrolling (a sheet still lies below the window then): while it has it, it
+ *   shows.
+ */
+import { tick, untrack } from 'svelte';
+import type { Attachment } from 'svelte/attachments';
+
+/** What a field keeps free under it when it is scrolled into view: its ring, and the strip above the buttons. */
+const GAP = 24;
+
+export class DialogRoom {
+  /** The window is too low for all of the dialog. */
+  tight = $state(false);
+
+  #room: HTMLElement | null = null;
+  #buttons: HTMLElement | null = null;
+  #field: HTMLElement | null = null;
+
+  readonly room: Attachment<HTMLElement> = (room) => {
+    this.#room = room;
+    const all = room.firstElementChild;
+    if (!(all instanceof HTMLElement) || typeof ResizeObserver !== 'function') return;
+    const measure = () => {
+      const tight = all.offsetHeight > room.clientHeight + 1;
+      this.tight = tight;
+      // The keyboard has just opened: the field it is for goes on showing, once the room scrolls.
+      if (tight && this.#field?.matches(':focus')) void tick().then(this.#show);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(room);
+    // With its padding, which goes to the buttons while it is `tight`: what is measured stays the same then.
+    observer.observe(all, { box: 'border-box' });
+    measure();
+    return () => observer.disconnect();
+  };
+
+  readonly buttons: Attachment<HTMLElement> = (buttons) => {
+    this.#buttons = buttons;
+  };
+
+  readonly field: Attachment<HTMLElement> = (field) => {
+    this.#field = field;
+    field.addEventListener('focus', this.#show);
+    // Typed in again after it was scrolled away: the browser does not know that the buttons cover it.
+    field.addEventListener('input', this.#show);
+    return () => {
+      this.#field = null;
+      field.removeEventListener('focus', this.#show);
+      field.removeEventListener('input', this.#show);
+    };
+  };
+
+  /**
+   * Scrolls the room, and nothing else, as little as it takes to show the field above the buttons: by the layout alone,
+   * since the dialog may still pop up or glide in. An effect that puts the focus into the field runs it as well, and is
+   * not to run again, focus and all, when `tight` changes.
+   */
+  readonly #show = (): void => {
+    const [room, field, buttons] = [this.#room, this.#field, this.#buttons];
+    if (!untrack(() => this.tight) || !room || !field) return;
+    const covered = buttons && getComputedStyle(buttons).position === 'sticky' ? buttons.offsetHeight : 0;
+    const end = field.offsetTop + field.offsetHeight + GAP - room.offsetTop;
+    room.scrollTop = Math.max(room.scrollTop, end - (room.clientHeight - covered));
+  };
+}
