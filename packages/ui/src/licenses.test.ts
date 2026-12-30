@@ -11,6 +11,7 @@ import {
   type LicenseSection,
 } from './licenses.svelte.ts';
 import { connectSettings } from './settings.svelte.ts';
+import { network } from './state/network.svelte.ts';
 
 /** Like `licenses.json` (format `vite/licenses.ts`), packages made up for the test. */
 const FILE = {
@@ -299,6 +300,37 @@ describe('LicenseStore', () => {
     const cut = new LicenseStore({ fetch: () => Promise.resolve(broken) });
     await cut.load();
     expect(cut.status).toBe('offline');
+  });
+
+  it('loads once more if the connection came back while the body was on its way, unless it is lost again', async () => {
+    for (const [lostAgain, status, asked] of [
+      [false, 'ok', 2],
+      [true, 'offline', 1],
+    ] as const) {
+      let cut: () => void = () => {};
+      const hanging = new Response(
+        new ReadableStream({
+          start(controller) {
+            cut = () => controller.error(new TypeError('network error'));
+          },
+        }),
+      );
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(hanging)
+        .mockResolvedValueOnce(response(JSON.stringify(FILE)));
+      const store = new LicenseStore({ fetch: fetcher });
+      const pending = store.load();
+      network.simulate(true);
+      network.simulate(false);
+      network.simulate(lostAgain);
+      expect(store.status).toBe('busy');
+      cut();
+      await pending;
+      expect(store.status).toBe(status);
+      expect(fetcher).toHaveBeenCalledTimes(asked);
+      network.simulate(false);
+    }
   });
 
   it('calls fetch as a function with a timeout and forgets the list with reset()', async () => {

@@ -16,6 +16,7 @@
  */
 import { texts } from './i18n.ts';
 import type { IconName } from './icons.ts';
+import { network } from './state/network.svelte.ts';
 
 const t = texts({
   en: {
@@ -181,12 +182,14 @@ export class LicenseStore {
   /**
    * Loads while there is no list and no load is running. Without a response –
    * also if the body aborts or the timeout hits – "offline", a
-   * response without a valid list "fail".
+   * response without a valid list "fail". If the connection came back
+   * meanwhile, it loads once more instead: nobody will say so again.
    */
   async load(): Promise<void> {
     if (this.status === 'ok' || this.status === 'busy') return;
     this.status = 'busy';
     const generation = this.generation;
+    const { returns } = network;
     // As a function, not as a method: the native `fetch` requires `this` = window.
     const run = this.fetcher;
     let res: Response;
@@ -199,7 +202,9 @@ export class LicenseStore {
       });
       body = res.ok ? await res.text() : '';
     } catch {
-      if (generation === this.generation) this.status = 'offline';
+      if (generation !== this.generation) return;
+      this.status = 'offline';
+      if (network.returns !== returns && !network.offline) await this.load();
       return;
     }
     let list: LicenseList | null;
