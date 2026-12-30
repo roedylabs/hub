@@ -221,7 +221,11 @@ export class Session {
     const avatars = this.#avatars;
     const info = await this.#fetch();
     if (seq !== this.#meSeq) return;
-    if (info && this.user?.id === info.user.id && avatars !== this.#avatars) info.user.avatar = this.user.avatar;
+    if (info && this.user?.id === info.user.id && avatars !== this.#avatars) {
+      // One was set here meanwhile. An answer with another one is older than that, or newer, from another tab: once more.
+      const { photo, color } = info.user.avatar;
+      if (photo !== this.user.avatar.photo || color !== this.user.avatar.color) return this.loadUser();
+    }
     this.#settle(info);
   }
 

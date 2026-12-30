@@ -361,6 +361,20 @@ describe('the account changed on Profile in one tab', () => {
     expect(asked).toEqual(['A PUT auth/me/avatar/color', ...heard('B'), 'B GET auth/me']);
   });
 
+  it('shows in another one also when that has just set the colour from before it', async () => {
+    const mock = hub();
+    const [a, b] = [await openTab('A'), await openTab('B')];
+    await a.run(() => a.profile.load());
+    mock.asked.length = 0;
+    // What Profile there has read of a change just before arrives while the tab asks for its session.
+    mock.after['GET session'] = () => b.session.setAvatar({ photo: null, color: 'rose' });
+    await a.run(() => a.profile.setColor('sage'));
+    await rest();
+    expect(b.session.avatar.color).toBe('sage');
+    // Which of the two is the newer one, only another answer tells.
+    expect(mock.asked).toEqual(['A PUT auth/me/avatar/color', ...heard('B'), 'B GET session']);
+  });
+
   it('keeps the account and its session here when reading it fails', async () => {
     hub();
     const [a, b] = [await openTab('A'), await openTab('B')];
@@ -1074,7 +1088,8 @@ describe('a connection that was lost and is back', () => {
     expect([a.session.avatar.color, a.profile.me?.avatar.color]).toEqual(['sky', 'sky']);
     expect(a.prefs.values).toMatchObject({ mode: 'dark', density: 'compact' });
     expect(mock.settings()).toMatchObject({ mode: 'dark', density: 'compact' });
-    expect(mock.asked.filter((what) => what.includes(' GET '))).toEqual(heard('A'));
+    // The session once more: its answer still named the colour before.
+    expect(mock.asked.filter((what) => what.includes(' GET '))).toEqual(['A GET session', ...heard('A')]);
   });
 
   it('has nobody read beside a sign-in that reads both itself, whose answer may be the one that brings it back', async () => {
