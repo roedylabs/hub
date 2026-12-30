@@ -33,7 +33,9 @@
  *
  * In a window too low for a dialog the field scrolls, and goes under the
  * buttons (`DialogRoom`): there the toast sits above the buttons alone, and
- * above the field as well while some of it shows, on the phone too.
+ * above the field as well while some of it shows, on the phone too. Where
+ * that leaves it no room, as on a phone held sideways with its keyboard, it
+ * covers as little of them as it can.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.svelte.ts`).
  */
@@ -154,7 +156,7 @@ class ToastLift {
   /**
    * Measures all registered bars, the highest one counts; while a sheet is open only its buttons. Where the toast would
    * then touch a button of a dialog, or the field above them, the dialog's count: all of its row, or of the row's parts
-   * the first from below over which it touches neither.
+   * the first from below over which it touches neither. If there is none, it goes where it covers least of them.
    */
   measure(): void {
     let best: number | null = null;
@@ -172,46 +174,54 @@ class ToastLift {
     } else if (sheet && buttons) best = liftOf(placeOf(buttons), windowHeight(buttons));
 
     if (buttons && toast) {
-      // Where it stays at its usual place over a sheet, it is meant to cover Cancel.
-      const controls = sheet === false ? 'input' : 'button, input';
-      const free = (lift: number) => !this.#touches(parts, toast, lift, controls);
-      if (!free(best ?? (sheet === undefined ? TOAST_BOTTOM : SHEET_TOAST_BOTTOM) + edge)) {
-        // Up to the window's upper edge: in the lowest windows it covers the field's label there.
-        const most = Math.floor(windowHeight(toast) - toast.offsetHeight);
+      const covered = (lift: number, controls = 'button, input') => this.#covered(parts, toast, lift, controls);
+      // No further up than the window, where it covers the field's label in low ones.
+      const most = Math.floor(windowHeight(toast) - toast.offsetHeight);
+      if (best !== null) best = Math.min(best, most);
+      const usual = best ?? (sheet === undefined ? TOAST_BOTTOM : SHEET_TOAST_BOTTOM) + edge;
+      // Where it stays at its usual place over a sheet, it is meant to cover Cancel there.
+      if (covered(usual, sheet === false ? 'input' : undefined)) {
         const lifts = parts.flatMap((part) => {
           const { top, height } = placeOf(part);
           // Its upper edge will do: where all of a dialog scrolls, the lower one may be out of the window.
           return above({ top, bottom: top, height }, windowHeight(part)) ?? [];
         });
-        best = lifts.map((lift) => Math.min(lift, most)).find(free) ?? lifts[0] ?? best;
+        // The first that is free. In the lowest windows, on a phone held sideways with its keyboard, there may be none,
+        // at the window's lower edge neither: then the one where it covers least.
+        best = [...lifts, edge]
+          .map((lift) => Math.min(lift, most))
+          .reduce((first, lift) => (covered(lift) < covered(first) ? lift : first));
       }
     }
     this.bottom = best === null ? null : Math.round(best - edge);
   }
 
   /**
-   * Whether `toast`, `lift` px above the window's bottom edge, would touch one of these controls in the parts of a
-   * dialog, the buttons and the field above them: over a page's bar it can be past the buttons of a dialog that fills a
-   * low window.
+   * How much `toast`, `lift` px above the window's bottom edge, would cover of these controls in the parts of a dialog,
+   * the buttons and the field above them, in px of their height: over a page's bar it can be past the buttons of a dialog
+   * that fills a low window.
    */
-  #touches(parts: HTMLElement[], toast: HTMLElement, lift: number, controls: string): boolean {
+  #covered(parts: HTMLElement[], toast: HTMLElement, lift: number, controls: string): number {
     const bottom = windowHeight(toast) - lift;
     const top = bottom - toast.offsetHeight;
     // It is laid out from the middle of the shell and moved to the left by half its width.
     const left = laidOut(toast, 'offsetLeft') - toast.offsetWidth / 2;
     const right = left + toast.offsetWidth;
     // All in the dialog, not in the part: buttons that stay while the dialog scrolls count that in their own place.
-    const dialog = parts[0]?.offsetParent;
-    // What has scrolled under the part below it does not show.
-    let floor = Infinity;
-    return parts.some((part) => {
-      const shown = Math.min(bottom, floor);
-      floor = placeOf(part, dialog).top;
-      return [...part.querySelectorAll<HTMLElement>(controls)].some((control) => {
+    const dialog = parts[0]?.offsetParent as HTMLElement | null;
+    const box = dialog && placeOf(dialog, dialog);
+    // What has scrolled out of the dialog or under the part below it does not show.
+    let floor = box?.bottom ?? Infinity;
+    let sum = 0;
+    for (const part of parts) {
+      const [from, to] = [Math.max(top, box?.top ?? 0), Math.min(bottom, floor)];
+      floor = Math.min(floor, placeOf(part, dialog).top);
+      for (const control of part.querySelectorAll<HTMLElement>(controls)) {
         const at = placeOf(control, dialog);
-        return Math.max(at.top, top) < Math.min(at.bottom, shown) && at.left < right && at.right > left;
-      });
-    });
+        if (at.left < right && at.right > left) sum += Math.max(0, Math.min(at.bottom, to) - Math.max(at.top, from));
+      }
+    }
+    return sum;
   }
 
   /** Registers a bar; the return value unregisters it. */

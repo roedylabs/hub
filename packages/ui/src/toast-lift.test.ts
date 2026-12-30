@@ -494,16 +494,31 @@ describe('toastLift', () => {
         gone();
       });
 
-      it('goes no further up than the window, over the label if need be, and otherwise leaves the buttons free', () => {
+      it('goes no further up than the window, over the label if need be, and then over the field’s edge', () => {
         const gone = toast(ERROR);
         // The label starts 63 px from the upper edge, the field 27 px further down.
         vi.stubGlobal('innerHeight', 262);
         expect(liftOver(low(24))).toBe(262 - 52);
         vi.stubGlobal('innerHeight', 224.5);
         expect(liftOver(low(24))).toBe(172);
-        // 51 px over the field are too few for the toast.
+        // 51 px over the field are too few for the toast: above the buttons it would cover 38 px of it.
         vi.stubGlobal('innerHeight', 223);
-        expect(liftOver(low(24))).toBe(110);
+        expect(liftOver(low(24))).toBe(171);
+        gone();
+      });
+
+      it('covers as little as it can where no place is free, on a phone held sideways with its keyboard', () => {
+        const gone = toast(ERROR);
+        // The dialog from 24 to 106 px, the field in its middle from 40 px on, the buttons under it: 12 px of the field
+        // instead of 40.
+        vi.stubGlobal('innerHeight', 130);
+        expect(liftOver(low(24, { down: 82 }))).toBe(130 - 52);
+        // Scrolled to its end, the buttons go from 24 to 60 px: 2 px of them, at the window's lower edge.
+        vi.stubGlobal('innerHeight', 110);
+        expect(liftOver(low(24))).toBe(0);
+        // The field from 24 to 74 px, the buttons from 98 px on, of which 18 px show in the dialog.
+        vi.stubGlobal('innerHeight', 140);
+        expect(liftOver(low(24, { down: 56 }))).toBe(0);
         gone();
       });
 
@@ -520,6 +535,13 @@ describe('toastLift', () => {
         for (const down of [80, 100, 123])
           expect(liftOver(low(24, { phone, down }), sheetButtons(false)), `${down} px`).toBe(74 + 24 + 77 + 12 - down);
         expect(liftOver(low(24, { phone, down: 124 }), sheetButtons(false))).toBeNull();
+        // Where it has to leave its usual place, it does not go over the buttons either: 7 px of the field instead.
+        vi.stubGlobal('innerHeight', 150);
+        expect(liftOver(low(24, { phone, down: 43 }), sheetButtons(false))).toBe(150 - 52);
+        // 12 px above the buttons it would be out of the window.
+        vi.stubGlobal('innerHeight', 110);
+        expect(liftOver(low(24, { phone }), sheetButtons(true))).toBe(110 - 52);
+        vi.stubGlobal('innerHeight', 420);
         gone();
         expect(liftOver(low(24, { phone, down: 80 }), sheetButtons(false))).toBeNull();
       });

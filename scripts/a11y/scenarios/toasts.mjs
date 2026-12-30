@@ -5,7 +5,8 @@
 // main button stays free, on the desktop Cancel too, and neither a press on the toast nor its "Undo" closes the dialog or
 // takes the focus out of it; on the desktop Tab leads from the dialog to "Undo", and Enter presses it: held, it does not
 // go on to answer the question, whose word is typed. In a window too low for that question the word's field scrolls, down
-// to the toast on a phone: it stays clear of the field there too.
+// to the toast on a phone: it stays clear of the field there too, and of its middle on a phone held sideways, which with
+// its keyboard has no room for both.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
 export default ({ mock, button, USER }) => {
@@ -60,8 +61,14 @@ export default ({ mock, button, USER }) => {
     for (const control of [field, ...(await dialog.getByRole('button').all())])
       if (y + height > (await control.boundingBox()).y)
         throw new Error('the toast covers the field or a button in a low window');
-    // A press would reach the field.
+    // A press would reach the field, in its middle.
     await field.click({ trial: true, timeout: 3000 });
+    if (size.width >= 640) {
+      // A phone held sideways, with its keyboard.
+      await page.setViewportSize({ width: 740, height: 130 });
+      await field.click({ trial: true, timeout: 3000 });
+      if ((await toast.boundingBox()).y < 0) throw new Error('the toast is outside the lowest window');
+    }
     await page.setViewportSize(size);
   };
 
