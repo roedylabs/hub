@@ -4,10 +4,10 @@
 //   through until every text and every control was in view once (`rollThrough`), and axe runs again at each stop. What
 //   never comes out from under something is a finding, unless that is an open menu or dialog or a toast: the state
 //   without it shows the text.
-// - axe leaves a contrast open where something lies over the text (the link that fills a row), for a placeholder and
-//   for single characters. Those are measured in two pictures of the page (`judge`): one without the letters, one with
-//   the letters filled out, so that a thin stroke's pale edge does not count as its colour. Left out is what WCAG leaves
-//   out: a control that is out of use, with its description.
+// - axe leaves a contrast open where something lies over the text (the link that fills a row) and for single characters,
+//   and passes over a placeholder and a text of signs alone. Those are measured in two pictures of the page (`judge`):
+//   one without the letters, one with the letters filled out, so that a thin stroke's pale edge does not count as its
+//   colour. Left out is what WCAG leaves out: a control that is out of use, with its description.
 // - What other rules leave open is decided here, rule by rule (`FINE`), or is a finding.
 //
 // Everything runs in the page (`eyes`), in the frame's elements (open shadow roots), too. Not looked at: a text that
@@ -26,14 +26,22 @@ export async function judge(page, tags) {
   const { findings, clip } = await page.evaluate((tags) => window.__audit.judge(tags), tags);
   if (!clip) return findings;
   const cdp = await page.context().newCDPSession(page);
-  const options = { format: 'png', optimizeForSpeed: true, clip: { ...clip, scale: 1 } };
-  const picture = async () => (await cdp.send('Page.captureScreenshot', options)).data;
-  const ground = await picture();
-  await page.evaluate(() => window.__audit.fillLetters());
-  const letters = await picture();
+  // What is too pale is measured once more: where something goes between the two pictures, such as a toast, its edge
+  // passes for letters.
+  let at = clip;
+  for (const last of [false, true]) {
+    const options = { format: 'png', optimizeForSpeed: true, clip: { ...at, scale: 1 } };
+    const picture = async () => (await cdp.send('Page.captureScreenshot', options)).data;
+    const ground = await picture();
+    await page.evaluate(() => window.__audit.fillLetters());
+    const pictures = [ground, await picture()];
+    const found = await page.evaluate(([pictures, last]) => window.__audit.measure(pictures, last), [pictures, last]);
+    if (found.pale) findings.push(found.pale);
+    if (!found.clip) break;
+    at = found.clip;
+  }
   await cdp.detach();
-  const pale = await page.evaluate((pictures) => window.__audit.measure(pictures), [ground, letters]);
-  return pale ? [...findings, pale] : findings;
+  return findings;
 }
 
 /**
@@ -68,7 +76,7 @@ function eyes() {
   const tries = new Map();
   /** What was reported, per rule: at the next stop axe finds it again. */
   const told = new Map();
-  /** The texts whose contrast axe left open at this stop, and the part of the window that shows them all. */
+  /** The texts whose contrast is left to measure at this stop, and the part of the window that shows them all. */
   let open = [];
   let clip = null;
   let stops = 0;
@@ -380,7 +388,7 @@ function eyes() {
     impact,
     help: stop ? `${help} (rolled to “${stop}”)` : help,
     nodes: nodes.map(({ target, failureSummary, any }) => {
-      const ratio = any.find((check) => check.id === 'color-contrast')?.data?.contrastRatio;
+      const ratio = any.find((check) => check.id === CONTRAST.id)?.data?.contrastRatio;
       return { target: target.join(' ') + (ratio ? ` (${ratio.toFixed(2)}:1)` : ''), summary: failureSummary };
     }),
   });
@@ -390,7 +398,24 @@ function eyes() {
     const controls = id ? [...el.getRootNode().querySelectorAll(`[aria-describedby~="${CSS.escape(id)}"]`)] : [];
     return controls.length > 0 && controls.every((at) => at.matches(':disabled, [aria-disabled="true"]'));
   };
-  let contrastRule;
+  /**
+   * A text that axe passes over: the placeholder of a field, which it judges by the colour of the value, and signs
+   * without a letter or a digit, such as a dash. An emoji is a picture.
+   */
+  const passedOver = (el) => {
+    const own = [...el.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.data);
+    const signs = /^[^\p{L}\p{N}\p{Extended_Pictographic}]+$/u.test(own.join('').trim());
+    return (
+      (field(el) ? el.matches(':placeholder-shown') : signs) &&
+      !inside(el, ':disabled, [aria-disabled="true"], [inert]')
+    );
+  };
+  /** The rule of axe whose findings the measured ones join. */
+  const CONTRAST = {
+    id: 'color-contrast',
+    impact: 'serious',
+    help: 'Elements must meet minimum color contrast ratio thresholds',
+  };
 
   async function judge(tags) {
     const inView = (el) => {
@@ -404,12 +429,17 @@ function eyes() {
     const include = [...fresh, ...all.filter((el) => !known.has(el) && known.has(parent(el)))];
     for (const el of all) known.add(el);
     if (stop && !include.length) return { findings: [], clip: null };
+    // The bar the app draws lies over all of the area it scrolls, clear but for the bar itself (`scrollbar.ts`): axe
+    // would leave every text there open.
+    const bars = all.filter((el) => el.matches('[data-scrollbar]'));
+    for (const bar of bars) bar.style.visibility = 'hidden';
     const result = await window.axe.run(stop ? { include } : document, {
       runOnly: { type: 'tag', values: tags },
       resultTypes: ['violations', 'incomplete'],
       elementRef: true,
     });
-    const undecided = result.incomplete.filter(({ id }) => id !== 'color-contrast');
+    for (const bar of bars) bar.style.visibility = '';
+    const undecided = result.incomplete.filter(({ id }) => id !== CONTRAST.id);
     const faults = ({ id, nodes }) => nodes.filter(({ element }) => !FINE[id]?.(element));
     const findings = [
       // What rolling brought under a bar is the audit's own doing.
@@ -419,17 +449,28 @@ function eyes() {
       .map((v) => ({ ...v, nodes: news(v.id, v.nodes) }))
       .filter(({ nodes }) => nodes.length);
 
-    contrastRule = result.incomplete.find(({ id }) => id === 'color-contrast');
-    const left = new Map(contrastRule?.nodes.map((node) => [node.element, node]));
+    const left = new Map(result.incomplete.find(({ id }) => id === CONTRAST.id)?.nodes.map((n) => [n.element, n]));
+    const doubts = [];
+    for (const el of fresh) {
+      const node = left.get(el) ?? (passedOver(el) && { element: el, target: [selector(el)] });
+      if (node && !outOfUse(el)) doubts.push([el, node]);
+      else seen.add(el);
+    }
+    return { findings: findings.map(report), clip: toMeasure(doubts) };
+  }
+
+  // --- Measuring ---------------------------------------------------------------------------------------------------
+
+  /**
+   * Takes the letters of these texts (`[el, node]`, as axe reports it) off the page for the first picture, as far as
+   * nothing lies over them: the part of the window to take it of, `null` without any.
+   */
+  function toMeasure(texts) {
     open = [];
+    if (!texts.length) return null;
     dress(TOUCHABLE);
     const shades = shadows();
-    for (const el of fresh) {
-      const node = left.get(el);
-      if (!node || outOfUse(el)) {
-        seen.add(el);
-        continue;
-      }
+    for (const [el, node] of texts) {
       const { free, whole, behind } = look(el, shades);
       if (whole || behind) seen.add(el);
       if (behind || !free.length || !lines(el).length) continue;
@@ -437,20 +478,16 @@ function eyes() {
       open.push({ node, free });
     }
     dress(null);
-    clip = null;
-    if (open.length) {
-      for (const { node } of open) node.element.dataset.audit = '';
-      dress(letters('-webkit-text-fill-color: transparent !important;'));
-      const pieces = open.flatMap(({ free }) => free);
-      const edge = (side, of) => of(...pieces.map((piece) => piece[side]));
-      const [x, y] = [edge('left', Math.min), edge('top', Math.min)].map((v) => Math.max(0, Math.floor(v) - 2));
-      const [right, bottom] = [edge('right', Math.max), edge('bottom', Math.max)].map((v) => Math.ceil(v) + 2);
-      clip = { x, y, width: Math.min(innerWidth, right) - x, height: Math.min(innerHeight, bottom) - y };
-    }
-    return { findings: findings.map(report), clip };
+    if (!open.length) return null;
+    for (const { node } of open) node.element.dataset.audit = '';
+    dress(letters('-webkit-text-fill-color: transparent !important;'));
+    const pieces = open.flatMap(({ free }) => free);
+    const edge = (side, of) => of(...pieces.map((piece) => piece[side]));
+    const [x, y] = [edge('left', Math.min), edge('top', Math.min)].map((v) => Math.max(0, Math.floor(v) - 2));
+    const [right, bottom] = [edge('right', Math.max), edge('bottom', Math.max)].map((v) => Math.ceil(v) + 2);
+    clip = { x, y, width: Math.min(innerWidth, right) - x, height: Math.min(innerHeight, bottom) - y };
+    return clip;
   }
-
-  // --- Measuring ---------------------------------------------------------------------------------------------------
 
   const fillLetters = () =>
     dress(
@@ -512,8 +549,11 @@ function eyes() {
     return lowest;
   };
 
-  /** The texts left open that are too pale, from the pictures without the letters and with them filled out. */
-  async function measure(pictures) {
+  /**
+   * The texts left open that are too pale, from the pictures without the letters and with them filled out: as a finding
+   * (`pale`) or, unless this is the `last` time, to be measured again (`clip`).
+   */
+  async function measure(pictures, last) {
     // First back to the page's own colours, then to its transitions: none of them starts.
     for (const { node } of open) delete node.element.dataset.audit;
     dress('');
@@ -535,11 +575,12 @@ function eyes() {
       // No letter in either picture: they have the colour of their ground.
       const ratio = found.length ? Math.min(...found) : 1;
       if (ratio >= need) continue;
-      const any = [{ id: 'color-contrast', data: { contrastRatio: ratio } }];
+      const any = [{ id: CONTRAST.id, data: { contrastRatio: ratio } }];
       pale.push({ ...node, any, failureSummary: `Measured in a picture; ${need}:1 is needed` });
     }
-    const nodes = news('color-contrast', pale);
-    return nodes.length ? report({ ...contrastRule, nodes }) : null;
+    if (!last) return { clip: toMeasure(pale.map((node) => [node.element, node])) };
+    const nodes = news(CONTRAST.id, pale);
+    return { pale: nodes.length ? report({ ...CONTRAST, nodes }) : null };
   }
 
   // --- Rolling -----------------------------------------------------------------------------------------------------
@@ -561,20 +602,22 @@ function eyes() {
   };
 
   /**
-   * What was not in view yet, with the areas to roll for it (`null`: nobody can); without what is out of use, and what a
-   * sheet holds that the finger drags (`swipe.ts`): it showed that before.
+   * What was not in view yet and somebody can bring there, with the areas to roll for it; without what is out of use, and
+   * what a sheet holds that the finger drags (`swipe.ts`): it showed that before.
    */
   const unseen = () =>
     [...every()]
       .filter((el) => !seen.has(el) && parts(el).length && shown(el) && !inside(el, '[inert], [style*="translate:"]'))
       .map((el) => ({ el, around: areas(el) }))
-      .filter(({ around }) => around && !around.some(behindCurtain));
+      .filter(({ around }) => around);
 
   function rollOn() {
+    const left = unseen().filter(({ around }) => around.length);
+    if (!left.length) return 0;
     dress(TOUCHABLE);
     // A layer closes when the page rolls: its content comes first.
-    const waiting = unseen()
-      .filter(({ around }) => around.length)
+    const waiting = left
+      .filter(({ around }) => !around.some(behindCurtain))
       .map((one) => ({ ...one, layer: inside(one.el, LAYER) }))
       .sort((a, b) => b.layer - a.layer);
     // To the start of its area, as far as something sticks there below that, otherwise further down.
@@ -596,10 +639,12 @@ function eyes() {
 
   /** The texts and controls that were free nowhere, though nothing that lies there for a while is to blame. */
   function covered() {
+    const left = unseen();
+    if (!left.length) return [];
     dress(TOUCHABLE);
     const shades = shadows();
-    const nodes = unseen()
-      .filter(({ el }) => !look(el, shades).behind && !enough.has(el))
+    const nodes = left
+      .filter(({ el, around }) => !around.some(behindCurtain) && !look(el, shades).behind && !enough.has(el))
       .map(({ el }) => ({ target: selector(el), summary: 'Covered wherever it is rolled to' }));
     dress(null);
     return nodes.length

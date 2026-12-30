@@ -4,8 +4,9 @@ import users from './users.mjs';
 
 // The audit on itself: faults planted in the hub's pages where only rolling and measuring find them (`whole-page.mjs`)
 // – far down a page, under the link that fills a row, in a row that scrolls sideways and in the sheet of the hub's frame.
-// Each place gets a text a little too pale (`light` and `dark`, 4.3:1) and the same with enough contrast (4.6:1). A
-// state passes if just the faults are found (`finds`: rule, id and contrast).
+// Each place gets a text a little too pale (`light` and `dark`, 4.3:1) and the same with enough contrast (4.6:1), the
+// first one also what axe passes over, placeholders and dashes. A state passes if just the faults are found (`finds`:
+// rule, id and contrast).
 export default (helpers) => {
   const pick = (list, id) => {
     const found = list.find((s) => s.id === id);
@@ -61,10 +62,17 @@ export default (helpers) => {
 
   return [
     planted('far down a page', 'mobile', pick(log(helpers), 'log'), 'main section', {
-      more: `<button id="named" aria-label="Store" style="padding: 8px">Save now</button>
+      more: `<style>#empty::placeholder { color: #7a7a7a } #fine-empty::placeholder { color: #757575 }</style>
+        <input id="empty" aria-label="Name" placeholder="Planted text" style="padding: 8px; color: #000000; background: #ffffff">
+        <input id="fine-empty" aria-label="Name" placeholder="Planted text" style="padding: 8px; color: #000000; background: #ffffff">
+        <p style="margin: 0; background: #ffffff"><span id="signs" style="color: #7a7a7a">––</span>
+        <span id="fine-signs" style="color: #757575">––</span></p>
+        <button id="named" aria-label="Store" style="padding: 8px">Save now</button>
         <p style="position: relative; margin: 0"><span id="covered">Never seen</span>
         <span style="position: absolute; inset: 0; background: #ffffff"></span></p>`,
       finds: [
+        ['color-contrast', 'empty', 4.29],
+        ['color-contrast', 'signs', 4.29],
         ['label-content-name-mismatch', 'named'],
         ['covered', 'covered'],
       ],

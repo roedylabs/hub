@@ -5,11 +5,11 @@
 // 360 × 780, the narrowest one 320 × 640), each in the light and the dark theme.
 // The API is answered with made-up data (`mock` below); nothing reaches a server.
 //
-// axe judges only what is on the screen and leaves some contrasts open. So every
+// axe judges only what is on the screen, and not every contrast there. So every
 // state is rolled through afterwards, with the same checks at each stop, and what
-// axe leaves open is measured in pictures or decided (`whole-page.mjs`): without
-// findings, every text of a page has 4.5:1, a large one 3:1. Not checked is what
-// the pointer changes. `scenarios/planted.mjs` tries the audit on planted faults.
+// axe leaves open or out is measured in pictures or decided (`whole-page.mjs`):
+// without findings, every text of a page has 4.5:1, a large one 3:1. Not checked is
+// what the pointer changes. `scenarios/planted.mjs` tries the audit on planted faults.
 //
 // Usage (starts the Vite dev server for the run):
 //   scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> [--only <part-of-id>[,…]] [--no-shots]
@@ -21,7 +21,9 @@
 //
 // Taken over from Roedy Mail (scripts/a11y/audit.mjs) and trimmed to the axe
 // run over the hub's pages before and around the sign-in.
-import axe from 'axe-core';
+
+// Minified, as its source goes into the page of every state: the full one is more than twice as long.
+import axe from 'axe-core/axe.min.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
@@ -551,8 +553,8 @@ function errorPages() {
     ...extra,
   });
   /**
-   * "Try again" spins until the page has loaded again: the reload gets 204, so the browser stays on the page. The
-   * router has dropped the address's trailing slash by then (`/mail/` → `/mail`).
+   * "Try again" spins until the page has loaded again: the reload, half a second later, gets 204, so the browser stays
+   * on the page. The router has dropped the address's trailing slash by then (`/mail/` → `/mail`).
    */
   const retrying = (label, at) => async (page) => {
     const bare = (path) => path.replace(/(.)\/$/, '$1');
@@ -560,8 +562,11 @@ function errorPages() {
       (url) => bare(url.pathname) === bare(at),
       (req) => req.fulfill({ status: 204 }),
     );
+    const reload = page.waitForResponse((res) => res.status() === 204);
     await button(page, label);
     await page.locator('button.pill[aria-busy="true"]').filter({ visible: true }).waitFor();
+    // Asked for its title during the reload, Playwright names none.
+    await reload;
   };
   const states = [
     { id: 'not found', path: '/does-not-exist/', opts: mock() },
@@ -927,7 +932,8 @@ if (!chosen.length) {
   console.error(`--only ${only.join(',')} matches no scenario; known: ${SCENARIOS.map((s) => s.id).join(', ')}`);
   process.exit(2);
 }
-const browser = await chromium.launch();
+// A state's page is gone after two seconds: the code V8 would optimize for it in the background never pays off.
+const browser = await chromium.launch({ args: ['--js-flags=--no-maglev --no-opt'] });
 const runs = chosen.flatMap((s) => viewsOf(s).flatMap((view) => THEMES.map((theme) => [s, view, theme])));
 const results = [];
 const queue = [...runs];

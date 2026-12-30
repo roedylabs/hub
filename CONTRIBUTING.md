@@ -96,8 +96,8 @@ the example above for the sign-out).
 
 [`scripts/a11y/audit.mjs`](scripts/a11y/audit.mjs) opens every state of the web app's pages in Chromium, with made-up
 data in place of the server, in light and dark and at every width it is drawn for. axe-core checks it, and the audit the
-title, the headings and the ring of the focus. axe judges only what is on the screen and leaves some contrasts open: the
-audit rolls through whatever hides a part of itself and measures those in pictures of the page
+title, the headings and the ring of the focus. axe judges only what is on the screen, and not every contrast there: the
+audit rolls through whatever hides a part of itself and measures what axe leaves open or out in pictures of the page
 ([`whole-page.mjs`](scripts/a11y/whole-page.mjs)). Without findings, every text of a page has a contrast of at least
 4.5:1, a large one of 3:1. Faults planted in some pages show that the audit still finds them.
 
