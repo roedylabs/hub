@@ -325,8 +325,3 @@ export function envRows(env: ErrorEnv): [label: string, value: string][] {
 export function envText(title: string, env: ErrorEnv): string {
   return [title, ...envRows(env).map(([k, v]) => `${k}: ${v}`)].join('\n');
 }
-
-/** Text of "Copy details" on an error page: kicker and environment. */
-export function errorDetails(code: ErrorCode, env: ErrorEnv): string {
-  return envText(ERRS[code].kicker(), env);
-}
