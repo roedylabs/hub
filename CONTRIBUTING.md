@@ -139,9 +139,11 @@ What the Roedy apps share: `@roedy/tokens` and `@roedy/ui` on npm with provenanc
   "Crates" of `release.yml`): `roedy-hub-contract` is the contract as that very hub implements it.
 - **Compatibility:** there are no promises before the first release.
 - **Packing:** in the workspace the packages export their TypeScript sources; `pnpm pack` builds `dist/` (`prepack`:
-  `svelte-package` for `@roedy/ui`, which keeps the components as Svelte source with declarations, `tsc` for the
-  others), switches the exports to it (`publishConfig.exports`), turns `workspace:*` into the exact version and adds
-  the licence. Relative imports keep their `.ts` extension in the sources; the build rewrites them to `.js`.
+  `svelte-package` for `@roedy/ui`, which keeps the components as Svelte source and writes what runs to `dist/src` and
+  the declarations to `dist/types`, `tsc` for the others), switches the exports to it (`publishConfig.exports`), turns
+  `workspace:*` into the exact version and adds the licence. Relative imports keep their `.ts` extension in the
+  sources; the build rewrites them to `.js`. `svelte-package` notes that `exports` should point to declarations; it
+  means the workspace's, so that is expected.
 - **Checks:** the CI job "Packages" packs them on every pull request, installs the tarballs with npm into a throwaway
   SvelteKit app outside the workspace (`scripts/packages/consumer`: type check against the published declarations,
   build, a rendered component, Node), runs `npm publish --dry-run` and `cargo package` (which builds the crates from
