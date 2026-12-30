@@ -1089,7 +1089,7 @@
       {#if pageDialog?.bare}
         {@render pageDialog.content(true)}
       {:else if pageDialog}
-        <Sheet label={pageDialog.title} onclose={pageDialog.close}>
+        <Sheet label={pageDialog.title} onclose={pageDialog.close} tall={pageDialog.tall}>
           {@render pageDialog.content(true)}
         </Sheet>
       {/if}

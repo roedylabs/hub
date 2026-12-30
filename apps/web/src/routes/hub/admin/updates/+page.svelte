@@ -1,6 +1,7 @@
 <!--
-  Administration › Updates: what the last check for new versions found, and
-  how to update. Two cards, one below the other at every width:
+  Administration › Updates: what the last check for new versions found, how to
+  update, and what the hub is made of. Its cards, one below the other at every
+  width:
 
   - "Status": the state of the check in its colours, when it ran last and
     runs next, and a row that names the apps with an update and leads to
@@ -13,6 +14,10 @@
     commands can be copied. The page of an app leads here
     (`#how-to-update`): once the card is there, its title comes to the top
     and takes the focus.
+  - "About Roedy Hub", at the end: its source code, and the licenses of
+    everything it ships, in a dialog over the page (`ui.pageDialog`) with the
+    list that its build wrote (`#lib/licenses.ts`). It is there after a
+    failed load too.
 
   "Check now" is the page's main action (`ui.pageAction`) while the check is
   on; a toast says what it found. A slow first load shows the skeleton, a
@@ -23,11 +28,13 @@
   without the schedule, the source's token and the display setting.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import {
     ago,
+    LicenseDialogState,
+    LicensesDialog,
     network,
     SettingsButton,
     SettingsCard,
@@ -54,7 +61,9 @@
   import { listText } from '#lib/apps.ts';
   import { copyText } from '#lib/clipboard.svelte.ts';
   import { cardTime } from '#lib/datetime-input.ts';
+  import { licenses, SOURCE_URL } from '#lib/licenses.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { session } from '#lib/state/session.svelte.ts';
 
   /** Colours of the status: its row's tile (ground and symbol), then the card's. */
   interface Tone {
@@ -153,18 +162,38 @@
     });
   });
 
+  /** The dialog behind "Licenses", over the page. */
+  const packages = new LicenseDialogState(licenses);
+  $effect(() => {
+    if (!packages.open) return;
+    untrack(() => {
+      ui.pageDialog = () => ({
+        title: packages.values(session.appName).title,
+        close: packages.close,
+        content: licensesDialog,
+        tall: true,
+      });
+    });
+    return () => {
+      ui.pageDialog = null;
+    };
+  });
+
   async function copy(command: string) {
     if (await copyText(command)) ui.toasts.show(m.users_copied(), 'ti-copy');
     else ui.toasts.error(m.error_copy());
   }
 
   const slots = $derived.by((): SettingsCardSlot[] => {
-    if (failed) return [{ key: 'err', col: 'full', card: failedCard }];
+    // About the hub: not from the server's answer, so it stays when that fails.
+    const about: SettingsCardSlot = { key: 'uabout', col: 'full', card: aboutCard };
+    if (failed) return [{ key: 'err', col: 'full', card: failedCard }, about];
     // The skeleton only once the first load takes longer than its delay.
     if (p.status !== 'ready') return p.loading.slow ? [{ key: 'load', col: 'full', card: skeleton }] : [];
     return [
       { key: 'ustatus', col: 'full', card: statusCard },
       ...(how ? [{ key: 'uhow', col: 'full' as const, card: howCard }] : []),
+      about,
     ];
   });
 </script>
@@ -289,6 +318,45 @@
       {/if}
     </SettingsCard>
   {/if}
+{/snippet}
+
+{#snippet aboutCard()}
+  <SettingsCard
+    id="uabout"
+    title={m.up_about_title()}
+    desc={m.up_about_desc()}
+    tile={{ icon: 'ti-info-circle', bg: 'var(--surface)', fg: 'var(--fg)' }}
+    {isMobile}
+  >
+    <SettingsRow
+      id="up-source"
+      first
+      label={m.up_about_source()}
+      desc={m.up_about_source_desc()}
+      tile={{ icon: 'ti-code' }}
+      nav={{ href: SOURCE_URL, label: m.up_about_source_open(), icon: 'ti-arrow-up-right', external: true }}
+      {isMobile}
+    />
+    <SettingsRow
+      id="up-licenses"
+      label={m.up_about_licenses()}
+      desc={m.up_about_licenses_desc()}
+      tile={{ icon: 'ti-license' }}
+      nav={{
+        href: '#',
+        label: m.up_about_licenses_open(),
+        onclick: (event: MouseEvent) => {
+          event.preventDefault();
+          packages.show();
+        },
+      }}
+      {isMobile}
+    />
+  </SettingsCard>
+{/snippet}
+
+{#snippet licensesDialog(mobile: boolean)}
+  <LicensesDialog lic={packages.values(session.appName)} {mobile} />
 {/snippet}
 
 {#snippet skeleton()}

@@ -282,6 +282,24 @@ describe('search across apps', () => {
     overwriteGetLocale(locale);
   });
 
+  it('finds Updates by what its card about the hub leads to as well, which its row does not show', () => {
+    const s = make();
+    const found = (q: string, hub = ADMIN) => {
+      s.setQuery(q);
+      return values(s, hub).groups.map((g) => [g.title, ...g.rows.map((r) => [r.pre + r.hit + r.post, r.meta])]);
+    };
+    const locale = getLocale;
+    for (const lang of ['en', 'de'] as const) {
+      overwriteGetLocale(() => lang);
+      const updates = [[m.switcher_admin(), [m.nav_updates(), m.search_page_updates()]]];
+      for (const q of [m.up_about_licenses(), m.up_about_source(), 'open source', 'Open-Source', 'agpl'])
+        expect(found(q), q).toEqual(updates);
+    }
+    overwriteGetLocale(locale);
+    expect(found('licence')).toEqual(found('license'));
+    expect(found('license', USER)).toEqual([]);
+  });
+
   it('finds Account and Admin by their longer names too, after what is found by name', () => {
     const board = app('board', 'Settings board', false);
     const s = make();

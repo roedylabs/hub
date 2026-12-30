@@ -461,6 +461,11 @@ const PAGE_WORDS: Readonly<Record<PanelRoute, () => string>> = {
   '/hub/admin/audit-log': m.search_page_audit,
 };
 
+/** Further words a page is found by, which its row does not show. */
+const ALSO: Readonly<Partial<Record<PanelRoute, () => string>>> = {
+  '/hub/admin/updates': m.search_also_updates,
+};
+
 /** A page the search finds by its name and by what is on it (`words`). */
 interface FoundPage {
   route: Parameters<HubLinks['pageHref']>[0];
@@ -468,7 +473,7 @@ interface FoundPage {
   icon: IconName;
   words: string;
   /** Further words it is found by, which its row does not show. */
-  also?: string;
+  also?: string | undefined;
 }
 
 /**
@@ -479,7 +484,7 @@ function pagesOf(entry: HubScope): FoundPage[] {
   if (entry !== 'hub')
     return panelGroups(entry)
       .flatMap((g) => g.pages)
-      .map((p) => ({ ...p, words: PAGE_WORDS[p.route]() }));
+      .map((p) => ({ ...p, words: PAGE_WORDS[p.route](), also: ALSO[p.route]?.() }));
   return [
     {
       route: NOTIFICATIONS_PATH,

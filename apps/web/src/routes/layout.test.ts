@@ -1690,6 +1690,18 @@ describe('shell of settings and administration (mobile)', () => {
     await vi.waitFor(() => expect(document.title).toBe('Administration · Roedy Hub'));
   });
 
+  it('shows a page’s dialog in a sheet, as high as it may get where the page says so', async () => {
+    const { view } = await shellAt('/hub/admin/updates', 'admin', true);
+    const close = vi.fn();
+    const dialog = createRawSnippet((mobile: () => boolean) => ({ render: () => `<p>${mobile() ? 'sheet' : ''}</p>` }));
+    ui.pageDialog = () => ({ title: 'All licenses', close, content: dialog, tall: true });
+    const sheet = await view.findByRole('dialog', { name: 'All licenses' });
+    expect(sheet).toHaveTextContent('sheet');
+    expect(sheet).toHaveClass('tall');
+    ui.pageDialog = () => ({ title: 'Add app', close, content: dialog });
+    expect(await view.findByRole('dialog', { name: 'Add app' })).not.toHaveClass('tall');
+  });
+
   it('shows a page as its own screen, with Back named after the list it leads to', async () => {
     const { view } = await shellAt('/hub/admin/audit-log', 'admin', true);
     expect(within(view.getByRole('main')).getByText('Page heading')).toBeInTheDocument();
