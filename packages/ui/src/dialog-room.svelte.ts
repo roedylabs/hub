@@ -20,7 +20,10 @@
 import { tick, untrack } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
 
-/** What a field keeps free under it when it is scrolled into view: its ring, and the strip above the buttons. */
+/**
+ * What a field keeps free above and under it when it is scrolled into view, as far as there is room: its ring, its
+ * label, and the strip above the buttons.
+ */
 const GAP = 24;
 
 export class DialogRoom {
@@ -66,15 +69,18 @@ export class DialogRoom {
   };
 
   /**
-   * Scrolls the room, and nothing else, as little as it takes to show the field above the buttons: by the layout alone,
-   * since the dialog may still pop up or glide in. An effect that puts the focus into the field runs it as well, and is
-   * not to run again, focus and all, when `tight` changes.
+   * Scrolls the room, and nothing else, as little as it takes to show the field above the buttons, wherever it was
+   * scrolled to: by the layout alone, since the dialog may still pop up or glide in. An effect that puts the focus into
+   * the field runs it as well, and is not to run again, focus and all, when `tight` changes.
    */
   readonly #show = (): void => {
     const [room, field, buttons] = [this.#room, this.#field, this.#buttons];
     if (!untrack(() => this.tight) || !room || !field) return;
     const covered = buttons && getComputedStyle(buttons).position === 'sticky' ? buttons.offsetHeight : 0;
-    const end = field.offsetTop + field.offsetHeight + GAP - room.offsetTop;
-    room.scrollTop = Math.max(room.scrollTop, end - (room.clientHeight - covered));
+    const height = room.clientHeight - covered;
+    const gap = Math.min(GAP, Math.max(0, (height - field.offsetHeight) / 2));
+    const top = field.offsetTop - room.offsetTop;
+    const [first, last] = [top + field.offsetHeight + gap - height, top - gap];
+    room.scrollTop = Math.max(first, Math.min(room.scrollTop, last));
   };
 }

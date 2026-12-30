@@ -124,6 +124,26 @@ describe.each(questions)('$name in a window too low for it', ({ row, show }) => 
     expect(room.scrollTop).toBe(230);
   });
 
+  it('brings the field back down from over the upper edge, as when a dialog in front gives the focus back', async () => {
+    const { room, buttons, field, leave } = open();
+    await leave(300);
+    buttons.querySelector('button')!.focus();
+    // It stands at 368 to 418 px of what scrolls, with 24 px free over it.
+    room.scrollTop = 440;
+    field.focus({ preventScroll: true });
+    expect(room.scrollTop).toBe(344);
+    room.scrollTop = 343;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(room.scrollTop).toBe(343);
+    // In a room hardly higher than itself it stands in the middle, all of it to be seen.
+    buttons.style.position = 'static';
+    for (const from of [0, 440]) {
+      room.scrollTop = from;
+      await leave(60);
+      expect(room.scrollTop, `from ${from} px`).toBe(363);
+    }
+  });
+
   it("goes on showing the field when the phone's keyboard takes the room, also when the buttons scroll too", async () => {
     const { room, buttons, field, leave } = open(true);
     field.focus();
@@ -137,18 +157,15 @@ describe.each(questions)('$name in a window too low for it', ({ row, show }) => 
     expect(room.scrollTop).toBe(342);
   });
 
-  it.each([true, false])('keeps a toast clear of the buttons alone while it scrolls (phone: %s)', async (isMobile) => {
+  it.each([true, false])('keeps a toast clear of the field and the buttons, in this order (phone: %s)', (isMobile) => {
     const add = vi.spyOn(toastLift, isMobile ? 'addSheet' : 'addDialog');
     try {
-      const { foot, buttons, field, leave } = open(isMobile);
-      const last = () => add.mock.lastCall![0];
-      expect(last()).toBe(foot);
-      expect(foot).toContainElement(field);
-      await leave(300);
-      expect(last()).toBe(buttons);
-      expect(buttons).not.toContainElement(field);
-      await leave(600);
-      expect(last()).toBe(foot);
+      const { foot, buttons, field } = open(isMobile);
+      expect(add.mock.lastCall![0]).toBe(foot);
+      // While it scrolls the row has no box, and each of these counts by itself (`toast-lift.test.ts`).
+      expect(foot.children).toHaveLength(2);
+      expect(foot.children[0]).toContainElement(field);
+      expect(foot.children[1]).toBe(buttons);
     } finally {
       add.mockRestore();
     }

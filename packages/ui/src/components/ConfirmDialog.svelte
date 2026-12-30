@@ -56,7 +56,8 @@
 
   /**
    * On the phone a toast sits above all of the word's field and the buttons: they are side by side, the word is typed
-   * right above them. On the desktop only where it would touch one of them. In a low window above the buttons alone.
+   * right above them. On the desktop only where it would touch one of them. In a low window, where the field scrolls,
+   * above the buttons and what shows of it.
    */
   const toastRow = $derived(isMobile ? sheetButtons(true) : dialogButtons);
 
@@ -139,7 +140,7 @@
         <span class="tile" class:danger={cf.danger}><Icon name={cf.icon} /></span>
         <div id="{uid}-t" class="title">{cf.title}</div>
         <div id="{uid}-d" class="text">{cf.text}</div>
-        <div class="foot" {@attach low.tight ? undefined : toastRow}>
+        <div class="foot" {@attach toastRow}>
           {#if cf.hasWord}
             <label class="word">
               <span>{t.word({ word: cf.word })}</span>
@@ -155,7 +156,7 @@
               />
             </label>
           {/if}
-          <div class="buttons" {@attach low.buttons} {@attach low.tight ? toastRow : undefined}>
+          <div class="buttons" {@attach low.buttons}>
             {#if cf.hasCancel}<button class="cancel" onclick={dismiss}>{t.cancel()}</button>{/if}
             <button
               data-cf-ok="1"

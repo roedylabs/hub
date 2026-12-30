@@ -83,7 +83,8 @@
 
   /**
    * The sheet has the action on top: a toast at its usual place covers Cancel only. On the desktop it sits above all of
-   * the field and the buttons where it would touch one of them, in a low window above the buttons.
+   * the field and the buttons where it would touch one of them. In a low window, where the field scrolls, it keeps clear
+   * of what shows of it, on the phone too.
    */
   const toastRow = $derived(isMobile ? sheetButtons(false) : dialogButtons);
 
@@ -154,7 +155,7 @@
         <span class="tile" aria-hidden="true"><Icon name={icon} /></span>
         <h2 id="st-dlg-t">{title}</h2>
         <p id="st-dlg-d">{text}</p>
-        <div class="foot" {@attach low.tight ? undefined : toastRow}>
+        <div class="foot" {@attach toastRow}>
           {#if word}
             <div class="field">
               <label for="st-dlg-f">{word.label}</label>
@@ -171,7 +172,7 @@
               />
             </div>
           {/if}
-          <div class="btns" {@attach low.buttons} {@attach low.tight ? toastRow : undefined}>
+          <div class="btns" {@attach low.buttons}>
             {#snippet cancel()}
               <span class="cwrap">
                 <SettingsButton
