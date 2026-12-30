@@ -3,8 +3,9 @@
 // packages, while it loads, and failed: with an error of the hub's and without a connection; "Check now" that says what
 // it found over the dialog. On the desktop, the narrow desktop and the phone, the list also in German and at the least
 // width; the row itself under the page's failed first load. In windows too low for the head and the search over the list
-// (a phone on its side, with its keyboard) everything scrolls: the search field is in sight while it has the focus, and
-// the last package can be reached. A toast lies over the dialog and clear of the field, there too.
+// (a phone on its side, with its keyboard) everything scrolls: the search field stays in sight when the keyboard opens, the
+// list where it is when that closes, and the last package can be reached. A toast lies over the dialog and clear of the
+// field, there too.
 export default ({ mock }) => {
   const MIT = (n) =>
     `MIT License\n\nCopyright (c) 2020-2026 The authors of package ${n}\n\n` +
@@ -175,6 +176,16 @@ export default ({ mock }) => {
           await resize(page, at);
           if (!(await inSight(page))) throw new Error(`the search field is out of sight at ${at.width} × ${at.height}`);
         }
+        // Scrolled on with the keyboard open, and that closed: the list does not go back to the field.
+        await rows(page).nth(80).scrollIntoViewIfNeeded();
+        const { width, height } = page.viewportSize();
+        await resize(page, { width, height: height + 150 });
+        if (
+          !(await rows(page)
+            .first()
+            .evaluate((el) => el.getBoundingClientRect().bottom < 0))
+        )
+          throw new Error('the list is back at its start in a higher window');
         // The last package is the one without a text.
         await rows(page).last().click({ timeout: 3000 });
         await noText(page);

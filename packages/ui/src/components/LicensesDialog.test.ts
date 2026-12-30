@@ -375,6 +375,51 @@ describe('LicensesDialog', () => {
   });
 });
 
+describe.each([false, true])('LicensesDialog in a window too low for its list (phone: %s)', (mobile) => {
+  it('keeps the search field in sight when the keyboard takes room; the list stays where it is once that is back', () => {
+    const watching = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly #run: () => void;
+        constructor(run: () => void) {
+          this.#run = run;
+        }
+        observe(el: Element) {
+          watching.set(el, this.#run);
+        }
+        unobserve() {}
+        disconnect() {
+          for (const [el, run] of watching) if (run === this.#run) watching.delete(el);
+        }
+      },
+    );
+    const { view } = open({}, mobile);
+    const field = view.getByRole('textbox');
+    const scroll = (field.scrollIntoView = vi.fn());
+    // What scrolls is the dialog, and on the phone the sheet's body around the content.
+    const room = mobile ? view.container : view.container.querySelector('.room')!;
+    const leave = (clientHeight: number) => {
+      Object.defineProperty(room, 'clientHeight', { value: clientHeight, configurable: true });
+      watching.get(room)!();
+    };
+    field.blur();
+    leave(400);
+    leave(300);
+    expect(scroll).not.toHaveBeenCalled();
+    field.focus();
+    leave(200);
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+    // The same height again: something in the dialog has changed, not the window.
+    for (const height of [200, 300, 400]) leave(height);
+    expect(scroll).toHaveBeenCalledOnce();
+    leave(150);
+    expect(scroll).toHaveBeenCalledTimes(2);
+    view.unmount();
+    expect(watching.has(room)).toBe(false);
+  });
+});
+
 describe('LicensesDialog mobile', () => {
   it('shows only the sheet content; focus is on the heading, not in the search field', async () => {
     const { ctx, view } = open({}, true);
@@ -430,38 +475,6 @@ describe('LicensesDialog mobile', () => {
     top.mockReturnValue(new DOMRect(0, -900, 300, 4000));
     await fireEvent.input(view.getByRole('textbox'), { target: { value: 'net-' } });
     expect(scroll).toHaveBeenCalledWith({ block: 'start' });
-  });
-
-  it('keeps the search field in sight when the keyboard takes room from the sheet, while it has the focus', () => {
-    const watching = new Map<Element, () => void>();
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        readonly #run: () => void;
-        constructor(run: () => void) {
-          this.#run = run;
-        }
-        observe(el: Element) {
-          watching.set(el, this.#run);
-        }
-        unobserve() {}
-        disconnect() {
-          watching.clear();
-        }
-      },
-    );
-    const { view } = open({}, true);
-    const field = view.getByRole('textbox');
-    const scroll = (field.scrollIntoView = vi.fn());
-    // What scrolls is around the content: the sheet's body.
-    const resize = watching.get(view.container)!;
-    resize();
-    expect(scroll).not.toHaveBeenCalled();
-    field.focus();
-    resize();
-    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
-    view.unmount();
-    expect(watching.size).toBe(0);
   });
 
   it('expands a row with project page and license text on mobile', () => {

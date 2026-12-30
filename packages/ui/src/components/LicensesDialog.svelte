@@ -7,11 +7,11 @@
   the content; `tall`, so that the sheet does not shrink with the matches).
   The head and the search stay above the list; in a window too low for that (a
   phone held sideways, its keyboard) everything scrolls, and the search field
-  stays in sight while it has the focus (`DialogRoom`, `inSheet`). A new
-  search or section starts at its first package. What failed without a
-  connection loads by itself once that is back. Escape closes (layout), × in
-  the sheet lets it glide down first (`sheetClose()`); the focus trap of the
-  dialog or sheet handles returning to the row on close.
+  stays in sight when the keyboard opens (`keepSearch`). A new search or
+  section starts at its first package. What failed without a connection loads
+  by itself once that is back. Escape closes (layout), × in the sheet lets it
+  glide down first (`sheetClose()`); the focus trap of the dialog or sheet
+  handles returning to the row on close.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/LicensesDialog.svelte`)
   with its own texts.
@@ -23,7 +23,6 @@
   import { radiogroup } from '../actions/radiogroup.ts';
   import { scrollbar } from '../actions/scrollbar.ts';
   import { tooltip } from '../actions/tooltip.ts';
-  import { DialogRoom } from '../dialog-room.svelte.ts';
   import { texts } from '../i18n.ts';
   import type { IconName } from '../icons.ts';
   import type { LicenseValues } from '../licenses.svelte.ts';
@@ -55,18 +54,25 @@
   /** The sheet around it closes gliding down; without one `lic.close` at once. */
   const glide = sheetClose();
 
-  const low = new DialogRoom();
-
-  /** In a sheet its body scrolls: when the keyboard takes room from it, the search field with the focus stays in sight. */
-  const inSheet: Attachment<HTMLElement> = (top) => {
-    const body = top.parentElement;
-    if (!body || typeof ResizeObserver !== 'function') return;
+  /**
+   * On what scrolls around the search field: when the keyboard takes room from it, the field it is for stays in sight.
+   * Once that room is back, or a package gets another height, nothing moves: the list may be scrolled far from there.
+   * (`DialogRoom` brings a field back each time; that is for a form, all of it hardly higher than the window.)
+   */
+  const keepSearch: Attachment<HTMLElement> = (room) => {
+    if (typeof ResizeObserver !== 'function') return;
+    let height = room.clientHeight;
     const observer = new ResizeObserver(() => {
-      if (search?.matches(':focus')) search.scrollIntoView({ block: 'nearest' });
+      const less = room.clientHeight < height;
+      height = room.clientHeight;
+      if (less && search?.matches(':focus')) search.scrollIntoView({ block: 'nearest' });
     });
-    observer.observe(body);
+    observer.observe(room);
     return () => observer.disconnect();
   };
+
+  /** In a sheet its body scrolls. */
+  const inSheet: Attachment<HTMLElement> = (top) => keepSearch(top.parentElement!);
 
   // On open: on desktop to the dialog, on mobile to the heading (no keyboard).
   onMount(() => {
@@ -127,7 +133,6 @@
   <div class="search" class:m={mobile}>
     <input
       bind:this={search}
-      {@attach low.field}
       value={lic.q}
       oninput={(e) => {
         lic.onQ(e.currentTarget.value);
@@ -235,7 +240,7 @@
       aria-labelledby="{uid}-t"
       tabindex="-1"
     >
-      <div class="room" {@attach low.room}>
+      <div class="room" {@attach keepSearch}>
         <div class="all">
           {@render head()}
           {#if lic.ready}<div class="tools" {@attach dialogButtons}>{@render tools()}</div>{/if}
@@ -394,7 +399,7 @@
     padding: 0 16px 12px;
   }
 
-  /* The symbol lies on the field; nothing here is `position: relative`, `DialogRoom` measures from the dialog. */
+  /* The symbol lies on the field. */
   .search {
     flex: 1;
     min-width: 0;
@@ -416,7 +421,9 @@
     pointer-events: none;
   }
 
+  /* Scrolled into sight with its ring */
   input {
+    scroll-margin: 6px;
     width: 100%;
     height: 44px;
     padding: 0 18px 0 44px;
