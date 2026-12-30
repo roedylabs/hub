@@ -48,6 +48,8 @@ export const MODES = {
     '--ink': '#2b221c',
     '--inkfg': '#fffaf3',
     '--hov': 'rgba(70,45,20,0.055)',
+    /** Mixed into a colour it darkens it, in both modes: a control on --danger under the pointer. */
+    '--shade': '#000000',
     '--scrim': 'rgba(43,34,28,0.26)',
     '--danger': '#b3412e',
     '--warn': '#9a5d0a',
@@ -85,6 +87,7 @@ export const MODES = {
     '--ink': '#f4ece2',
     '--inkfg': '#221d19',
     '--hov': 'rgba(255,240,220,0.055)',
+    '--shade': '#000000',
     '--scrim': 'rgba(0,0,0,0.45)',
     '--danger': '#f0a594',
     '--warn': '#eec27c',

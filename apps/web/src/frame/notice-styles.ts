@@ -10,12 +10,12 @@
 import { DEFAULT_ACCENT, FONT_SANS, KEYFRAMES, MOBILE_BP, PALETTE } from '@roedy/tokens';
 import { modeVars, ringCss } from './styles.ts';
 
-const USED = ['--surface', '--fg', '--ink', '--inkfg', '--danger'] as const;
+const USED = ['--surface', '--fg', '--ink', '--inkfg', '--danger', '--shade'] as const;
 
 /**
  * Background, text and description per tone (Mail's `ANN_TONES`), and how much of the text's colour the link's
- * background takes, at rest and under the pointer: in the warning tone less, and black under the pointer, its
- * description closer to the text, so that all of it keeps WCAG AA contrast. The preview on Administration › Banner
+ * background takes, at rest and under the pointer: in the warning tone less, and the dark `--shade` under the pointer,
+ * its description closer to the text, so that all of it keeps WCAG AA contrast. The preview on Administration › Banner
  * draws with them too (`toneColors`).
  */
 export const TONES = {
@@ -67,7 +67,7 @@ ${tones}
 .act{max-width:100%;display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 12px;border-radius:9999px;background:${tint('var(--n-link)')};font-weight:800;transition:background-color var(--_dur)}
 .act .icon{font-size:14px}
 .close{position:absolute;right:5px;top:calc(50% - 14px);width:28px;height:28px;border-radius:9999px;display:grid;place-items:center;font-size:16px;transition:background-color var(--_dur)}
-@media (hover:hover){.act:hover{background:${tint('var(--n-over)')}}.close:hover{background:${tint('14%')}}.warning :is(.act,.close):hover{background:${tint('var(--n-over)', 'black')}}}
+@media (hover:hover){.act:hover{background:${tint('var(--n-over)')}}.close:hover{background:${tint('14%')}}.warning :is(.act,.close):hover{background:${tint('var(--n-over)', 'var(--_shade)')}}}
 @media (prefers-reduced-motion:reduce){.n{animation:none}.act,.close{transition:none}}
 
 /* The phone: title, text and link one below the other, the close button in the corner. */

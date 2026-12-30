@@ -390,6 +390,11 @@ describe('success text', () => {
     expect(MODES.dark['--online']).toBe('#5fbf73');
   });
 
+  it('defines what darkens a colour the same in both modes', () => {
+    expect(MODES.light['--shade']).toBe('#000000');
+    expect(MODES.dark['--shade']).toBe('#000000');
+  });
+
   it('defines the error text per mode, as the guest pages have it', () => {
     expect(MODES.light['--errfg']).toBe('#a3344a');
     expect(MODES.dark['--errfg']).toBe('#f5abb9');

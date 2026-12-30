@@ -233,12 +233,14 @@ describe('look', () => {
   it('keeps that contrast under the pointer: there the warning tone gets darker, not lighter', () => {
     const shares = /\.n\.warning\{[^}]*--n-link:(\d+)%;--n-over:(\d+)%\}/.exec(NOTICE_CSS)!;
     const [rest, shade] = [Number(shares[1]) / 100, Number(shares[2]) / 100];
-    const darker = 'background:color-mix(in oklab,black var(--n-over),transparent)';
+    const darker = 'background:color-mix(in oklab,var(--_shade) var(--n-over),transparent)';
     expect(NOTICE_CSS).toContain(`.warning :is(.act,.close):hover{${darker}}`);
     for (const mode of ['light', 'dark'] as const) {
       const [ground, text] = [hex(MODES[mode]['--danger']), hex(MODES[mode]['--surface'])];
       expect(contrast(text, over(ground, text, rest)), mode).toBeGreaterThan(4.6);
-      expect(contrast(text, over(ground, [0, 0, 0], shade)), mode).toBeGreaterThan(4.6);
+      expect(contrast(text, over(ground, hex(MODES[mode]['--shade']), shade)), mode).toBeGreaterThan(4.6);
+      // On the page of an app without the tokens as well.
+      expect(NOTICE_CSS, mode).toContain(`--_shade:var(--shade,${MODES[mode]['--shade']})`);
     }
   });
 });
