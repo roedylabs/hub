@@ -259,17 +259,12 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
       expect(scrollIntoView).not.toHaveBeenCalled();
     });
 
-    it('follows a field that a message above it moves, also out of sight, but not while the page is scrolled', async () => {
+    it('follows a field that a message above it moves, also out of sight', () => {
       field = { ...field, top: 660, bottom: 710 };
-      const { page, content } = open();
+      const { content } = open();
       measure(content);
       expect(scrollIntoView).not.toHaveBeenCalled();
-      await fireEvent.scroll(page);
       field = { ...field, top: 810, bottom: 860 };
-      now += 150;
-      measure(content);
-      expect(scrollIntoView).not.toHaveBeenCalled();
-      now += 50;
       measure(content);
       expect(scrollIntoView).toHaveBeenCalledOnce();
       // Beside the bar there is room down to the page's edge.
@@ -279,6 +274,67 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
       field = { ...field, top: 770, bottom: 820 };
       measure(content);
       expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    });
+
+    describe('while the page is being scrolled', () => {
+      beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+      afterEach(() => void vi.useRealTimers());
+      const wait = (ms: number) => {
+        now += ms;
+        vi.advanceTimersByTime(ms);
+      };
+      /** A field above the bar; the page is scrolled a little, and a message above the field then moves it down. */
+      const move = async () => {
+        field = { ...field, top: 660, bottom: 710 };
+        const view = open();
+        view.page.scrollTop = 20;
+        await fireEvent.scroll(view.page);
+        wait(150);
+        field = { ...field, top: 810, bottom: 860 };
+        measure(view.content);
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        return view;
+      };
+
+      it('follows the field once the page has come to rest, without being measured again', async () => {
+        await move();
+        wait(49);
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        wait(1);
+        expect(scrollIntoView).toHaveBeenCalledOnce();
+        wait(1_000);
+        expect(scrollIntoView).toHaveBeenCalledOnce();
+      });
+
+      it('waits on while it is scrolled further', async () => {
+        const { page } = await move();
+        // The field comes into sight, and another message moves it out again.
+        field = { ...field, top: 660, bottom: 710 };
+        page.scrollTop = 170;
+        await fireEvent.scroll(page);
+        field = { ...field, top: 810, bottom: 860 };
+        wait(199);
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        wait(1);
+        expect(scrollIntoView).toHaveBeenCalledOnce();
+      });
+
+      it('leaves a field where it is that is out of sight when somebody scrolls on', async () => {
+        const { page, content } = await move();
+        page.scrollTop = 40;
+        await fireEvent.scroll(page);
+        measure(content);
+        wait(1_000);
+        expect(scrollIntoView).not.toHaveBeenCalled();
+      });
+
+      it('no longer waits once the bar has gone', async () => {
+        const { unmount } = await move();
+        unmount();
+        wait(1_000);
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      });
     });
 
     it('leaves a field where somebody scrolled it until they type on, or the keyboard takes the room', async () => {

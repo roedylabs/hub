@@ -76,14 +76,16 @@
   /**
    * The pill comes with the first change in a field, which may stand where the pill goes. Later a message above it can
    * move the field there, and the phone's keyboard takes the room it stood in. It then scrolls into view, clear of the
-   * pill (`scroll-padding-bottom`) – never while the page is being scrolled, and where somebody scrolled it away
-   * themselves only once they type on.
+   * pill (`scroll-padding-bottom`) – while the page is being scrolled only once that has ended, and where somebody
+   * scrolled it away themselves only once they type on.
    */
   const keepClear: Attachment<HTMLElement> = (dock) => {
     const page = dock.parentElement;
     const pill = dock.firstElementChild;
     if (!page || !(pill instanceof HTMLElement)) return;
     let scrolled = -SCROLLING;
+    /** Runs until the page has come to rest, where something in it has moved meanwhile. */
+    let resting: ReturnType<typeof setTimeout> | undefined;
     /** Where the page was scrolled to from here. */
     let own = -1;
     /** What had the focus when somebody scrolled it out of sight. */
@@ -116,6 +118,12 @@
       scrolled = performance.now();
       away = covered();
     };
+    const moved = () => {
+      clearTimeout(resting);
+      const rest = scrolled + SCROLLING - performance.now();
+      if (rest > 0) resting = setTimeout(moved, rest);
+      else if (document.activeElement !== away) keep();
+    };
     // After what the page changes because of it, and before the browser looks for the cursor alone.
     const oninput = () => void tick().then(keep);
 
@@ -124,8 +132,8 @@
     let observer: ResizeObserver | undefined;
     if (typeof ResizeObserver === 'function') {
       observer = new ResizeObserver((entries) => {
-        const moved = performance.now() - scrolled >= SCROLLING && document.activeElement !== away;
-        if (moved || entries.some(({ target }) => target === page)) keep();
+        if (entries.some(({ target }) => target === page)) keep();
+        else moved();
       });
       for (const el of [page, pill, dock.previousElementSibling]) if (el) observer.observe(el);
     }
@@ -133,6 +141,7 @@
     return () => {
       page.removeEventListener('scroll', onscroll);
       page.removeEventListener('input', oninput);
+      clearTimeout(resting);
       observer?.disconnect();
     };
   };
