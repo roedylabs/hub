@@ -248,8 +248,6 @@ export class LoginFlow {
   npLoading = $state(false);
   /** "Save password" got an unexpected answer: "Something went wrong" under the fields until edited or sent. */
   npSrv = $state(false);
-  /** `sessions_ended` of the response. */
-  ended = $state(0);
   /** The connection was lost while the link was checked: `online` checks it again. */
   private checkLost = false;
 
@@ -381,8 +379,6 @@ export class LoginFlow {
     !this.codeLocked && (this.view === 'backup' ? this.bc.replace('-', '').length === 8 : this.otp.length === 6),
   );
 
-  /** "You’ve been signed out on all devices." after "Password changed". */
-  pwDoneEnded = $derived(this.ended > 0);
   /** Over 1024 bytes (while typing) or too long according to the server. */
   npTooLong = $derived(this.npErr === 'too_long' || tooLong(this.np));
   /** Under the new password: "too long", or the first rule the server named. */
@@ -934,18 +930,13 @@ export class LoginFlow {
     const req = ++this.req;
     const sent = this.np;
     try {
-      const res = await api<{ status: 'ok'; sessions_ended: number }>(
-        'POST',
-        `auth/password/reset/${encodeURIComponent(this.token)}`,
-        { password: sent },
-      );
+      await api('POST', `auth/password/reset/${encodeURIComponent(this.token)}`, { password: sent });
       // Even if the page is elsewhere by now: the sessions have ended.
       this.hooks.passwordReset?.();
       if (req !== this.req) return;
       this.npLoading = false;
       this.view = 'pwdone';
       this.clearNp();
-      this.ended = res.sessions_ended;
     } catch (error) {
       if (req !== this.req) return;
       this.npLoading = false;

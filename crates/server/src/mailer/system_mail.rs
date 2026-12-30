@@ -272,15 +272,8 @@ pub fn is_configured(conn: &Connection) -> anyhow::Result<bool> {
     Ok(complete(conn)?.is_some())
 }
 
-/// Sending account for [`super::Mailer::send`]; `None` if none is configured
-/// (callers then do not send).
-pub fn account(conn: &Connection, secrets: &SecretKey) -> anyhow::Result<Option<Account>> {
-    complete(conn)?
-        .map(|mail| mail.account(secrets))
-        .transpose()
-}
-
-/// Like [`account`], plus the connection for [`record`].
+/// Sending account for [`super::Mailer::send`] with its connection for
+/// [`record`]; `None` if none is configured (callers then do not send).
 pub fn account_with_credentials(
     conn: &Connection,
     secrets: &SecretKey,
@@ -430,7 +423,7 @@ mod tests {
         let conn = conn();
         let secrets = SecretKey::random().unwrap();
         assert!(!is_configured(&conn).unwrap());
-        assert!(account(&conn, &secrets).unwrap().is_none());
+        assert!(account_with_credentials(&conn, &secrets).unwrap().is_none());
 
         let mail =
             SystemMail::new(&secrets, SERVER, "noreply@example.com", "kT9v-Qm2x", None).unwrap();
@@ -441,7 +434,7 @@ mod tests {
         assert_eq!(load(&conn).unwrap(), Some(mail));
         assert!(is_configured(&conn).unwrap());
 
-        let account = account(&conn, &secrets).unwrap().unwrap();
+        let (account, _) = account_with_credentials(&conn, &secrets).unwrap().unwrap();
         assert_eq!(account.base_url.as_str(), "https://mail.s1.test/");
         assert_eq!(
             account.auth,
@@ -455,14 +448,14 @@ mod tests {
 
         // Another key cannot read the password.
         let other = SecretKey::random().unwrap();
-        assert!(super::account(&conn, &other).is_err());
+        assert!(account_with_credentials(&conn, &other).is_err());
 
         // Without the app password the account is not configured.
         let mut mail = load(&conn).unwrap().unwrap();
         mail.forget_password();
         save(&conn, &mail).unwrap();
         assert!(!is_configured(&conn).unwrap());
-        assert!(super::account(&conn, &secrets).unwrap().is_none());
+        assert!(account_with_credentials(&conn, &secrets).unwrap().is_none());
     }
 
     #[test]

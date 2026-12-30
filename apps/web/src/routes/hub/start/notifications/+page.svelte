@@ -20,7 +20,6 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import {
-    api,
     ApiError,
     Icon,
     type IconName,
@@ -41,6 +40,7 @@
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { keepPlace } from '#lib/keep-place.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { probe } from '#lib/probe.ts';
   import { inbox, type InboxFilter } from '#lib/state/inbox.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
@@ -126,15 +126,6 @@
 
   // ---- No connection ----
 
-  /** An attempt of "No connection": any answer counts, an error too. */
-  async function probe(signal: AbortSignal): Promise<boolean> {
-    try {
-      await api('GET', 'public/config', undefined, { signal });
-      return true;
-    } catch (error) {
-      return !(error instanceof NetworkError);
-    }
-  }
   /** When "No connection" came: a list from after that is new enough. */
   let lost = 0;
   const net = new Reconnect({ probe, answered: () => void inbox.recover(lost) });

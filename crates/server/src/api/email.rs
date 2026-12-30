@@ -601,9 +601,6 @@ fn confirm_link(conn: &Connection, link: &Link, ip: IpAddr) -> anyhow::Result<bo
     Ok(true)
 }
 
-/// Reads the link for `token` with the limit [`LINK_IP`] (only unknown
-/// tokens count) and confirms it with `confirm` if it is valid. Returns the
-/// link and whether it was confirmed now.
 /// A link as `check` and `confirm` answer for it.
 struct Seen {
     link: Link,
@@ -615,6 +612,9 @@ struct Seen {
     current_email: Option<String>,
 }
 
+/// Reads the link for `token` with the limit [`LINK_IP`] (only tokens that
+/// are unknown or no longer valid count) and confirms it with `confirm` if it
+/// is valid. `None` for an unknown token.
 async fn find_link(
     state: &AppState,
     ip: ClientIp,

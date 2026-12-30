@@ -104,11 +104,19 @@ async function errorPage(
   return view;
 }
 
+/** The page sign-in at `route`; its width comes from `laidOut()` before. */
 const login = (route: LoginRoute, url = 'http://localhost/login') => {
   page.url = new URL(url);
   ready();
   return render(LoginPage, { route, navigate: () => {}, home: () => {} }) as RenderResult<never>;
 };
+
+/** "Sign in again" (`?reauth=1`), laid out as `at` says. */
+function signInAgain(at: LayoutOptions) {
+  laidOut(at);
+  session.user = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example' }).user;
+  return Promise.resolve(login({ kind: 'login' }, 'http://localhost/login?reauth=1&next=%2Fmail%2F'));
+}
 
 /**
  * The invitation at `step` (its steps, or a page beside them), laid out as `at` says; `routes` replace answers (the
@@ -397,6 +405,7 @@ const RESET: Case[] = (
 
 /** The sign-in's required setup (`totp_setup_required`): the app's step, a wrong code there, or the recovery codes. */
 async function signInSetup(step: 'app' | 'app-wrong' | 'codes') {
+  laidOut({});
   const key = { id: 'k1', secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri: 'otpauth://totp/Hub:max?secret=JBSWY3DP' };
   const codes = Array.from({ length: 10 }, (_, i) => `ABCD-EF${String(i).padStart(2, '2')}`);
   mockApi({
@@ -437,6 +446,7 @@ async function signIn(
   codeAnswer?: { status: number; body: unknown },
   devices = [PHONE],
 ) {
+  laidOut({});
   mockApi({
     'POST auth/login': [answer ?? { body: { status: 'totp_required', devices } }],
     'POST auth/totp': [codeAnswer ?? { status: 422, body: { error: 'invalid_code', remaining: 4 } }],
@@ -473,6 +483,7 @@ async function signIn(
  * "Use a passkey instead"; with `answer` the server's answer to the passkey under the button.
  */
 async function passkey(step: 'email' | 'password', answer?: { status: number; body: unknown }) {
+  laidOut({});
   stubSignIn({ autofill: false });
   mockApi({
     'POST auth/passkey/options': [{ body: { publicKey: { challenge: 'AAEC', userVerification: 'required' } } }],
@@ -497,10 +508,8 @@ const SUSPENDED = { status: 422, body: { error: 'account_suspended' } };
  * "Account suspended" (422 `account_suspended`): after the right password under the row "Stay signed in", after the
  * right passkey under its button (`passkey`: the step it was used on) – on the phone and in German too.
  */
-async function suspended(opts: { passkey?: 'email' | 'password'; phone?: boolean; german?: boolean } = {}) {
-  const texts = { locale: opts.german ? 'de' : 'en' } as const;
-  setPhone(opts.phone ?? false);
-  prefs.set({ lang: texts.locale });
+async function suspended(opts: LayoutOptions & { passkey?: 'email' | 'password' } = {}) {
+  const texts = laidOut(opts);
   if (opts.passkey) stubSignIn({ autofill: false });
   mockApi({
     'POST auth/login': [SUSPENDED],
@@ -886,9 +895,15 @@ async function setupAppName(view: RenderResult<never>, name: string) {
 
 /**
  * The setup at step `step` (1–6), led through the steps before it with the name `app` of the authenticator app
- * stored before; `routes` replace the answers a case is about.
+ * stored before, laid out as `at` says; `routes` replace the answers a case is about.
  */
-async function setupStep(step: number, routes: Record<string, Reply[]> = {}, app = 'iPhone') {
+async function setupStep(
+  step: number,
+  routes: Record<string, Reply[]> = {},
+  app = 'iPhone',
+  at: LayoutOptions = {},
+): Promise<RenderResult<never>> {
+  laidOut(at);
   // Copies of the queues: the mock takes the answers out of them, and every case runs twice (light and dark).
   mockApi(Object.fromEntries(Object.entries({ ...SETUP_ROUTES, ...routes }).map(([k, v]) => [k, [...v]])));
   if (app) sessionStorage.setItem('roedy.hub.setup.app', app);
@@ -956,8 +971,12 @@ function setupAfter(
   };
 }
 
-/** Every state of the setup's boards (canvas "Setup"). */
+/** Every state of the setup's boards (canvas "Setup"), and its steps on the phone. */
 const SETUP: Case[] = [
+  ...[1, 2, 3, 4, 5, 6].map((step): Case => [
+    `setup: step ${step} (mobile)`,
+    () => setupStep(step, {}, 'iPhone', { phone: true }),
+  ]),
   ['setup: token', () => setupStep(1)],
   [
     'setup: token, checking',
@@ -1120,9 +1139,7 @@ const MAINTENANCE: Reply = { status: 503, body: { error: 'maintenance' } };
 
 type SignInView = RenderResult<never> & { texts: { locale: 'en' | 'de' } };
 type SignInStep = 'email' | 'password' | 'otp' | 'bc' | 'app' | 'codes';
-interface SignInOpts {
-  phone?: boolean;
-  german?: boolean;
+interface SignInOpts extends LayoutOptions {
   /** A browser with passkeys (`stubSignIn`); without it the page offers none. */
   passkeys?: Parameters<typeof stubSignIn>[0];
 }
@@ -1162,9 +1179,7 @@ function signInAt(
   opts: SignInOpts = {},
 ) {
   return async (): Promise<RenderResult<never>> => {
-    const texts = { locale: opts.german ? 'de' : 'en' } as const;
-    setPhone(opts.phone ?? false);
-    prefs.set({ lang: texts.locale });
+    const texts = laidOut(opts);
     if (opts.passkeys) stubSignIn(opts.passkeys);
     const setup: Record<string, Reply[]> = step === 'app' || step === 'codes' ? SETUP_REQUIRED : {};
     // Copies of the queues: the mock takes the answers out of them, and every case runs twice (light and dark).
@@ -1281,14 +1296,7 @@ const SIGN_IN: Case[] = [
     'sign-in: password, passkey unknown (mobile)',
     signInAt('password', {}, viaPasskey('password', 'msg'), { passkeys: DIALOG, phone: true }),
   ],
-  [
-    'sign-in again (reauth, mobile)',
-    () => {
-      setPhone(true);
-      session.user = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example' }).user;
-      return Promise.resolve(login({ kind: 'login' }, 'http://localhost/login?reauth=1&next=%2Fmail%2F'));
-    },
-  ],
+  ['sign-in again (reauth, mobile)', () => signInAgain({ phone: true })],
   ['sign-in: code (mobile)', signInAt('otp', {}, undefined, { phone: true })],
   ['sign-in: code (German)', signInAt('otp', {}, undefined, { german: true })],
   [
@@ -1419,7 +1427,7 @@ const SIGN_IN: Case[] = [
 const CASES: Case[] = [
   ...SETUP,
   ...SIGN_IN,
-  ['sign-in: email', () => Promise.resolve(login({ kind: 'login' }))],
+  ['sign-in: email', signInAt('email')],
   ['sign-in: email, invalid', () => signIn('email-error')],
   ['sign-in: password', () => signIn('password')],
   [
@@ -1481,20 +1489,12 @@ const CASES: Case[] = [
   ['sign-in: required recovery codes', () => signInSetup('codes')],
   [
     'sign-in: no connection',
-    async () => {
-      const view = login({ kind: 'login' });
+    signInAt('email', {}, async (view) => {
       window.dispatchEvent(new Event('offline'));
       await view.findByRole('alertdialog');
-      return view;
-    },
+    }),
   ],
-  [
-    'sign-in again (reauth)',
-    () => {
-      session.user = sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example' }).user;
-      return Promise.resolve(login({ kind: 'login' }, 'http://localhost/login?reauth=1&next=%2Fmail%2F'));
-    },
-  ],
+  ['sign-in again (reauth)', () => signInAgain({})],
   ...RESET,
   ...INVITATION,
   ...CONFIRM_EMAIL,
@@ -1550,11 +1550,14 @@ describe('the hub’s brand on the guest and error pages', () => {
 
 describe('accessibility (axe)', () => {
   for (const mode of ['light', 'dark'] as const) {
-    it.each(CASES)(`has no violations: %s (${mode})`, async (_name, show) => {
+    it.each(CASES)(`has no violations: %s (${mode})`, async (name, show) => {
       ui.animations = false;
       prefs.set({ mode });
       document.documentElement.dataset.mode = mode;
       const view = await show();
+      // A guest page is laid out as its name says; without a width (`laidOut()`) it would always be the phone's.
+      const stage = view.container.querySelector('.stage');
+      if (stage) expect(stage.classList.contains('mobile')).toBe(name.includes('mobile'));
       // The whole body: "No connection" stands there, beside the page.
       expect(await violations(view.baseElement)).toEqual([]);
       view.unmount();

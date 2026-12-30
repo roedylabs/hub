@@ -213,8 +213,13 @@ async function openTab(name: string, zone = 'Europe/Berlin', signedIn = true) {
   return { ...tab, run, device };
 }
 
-/** Everything that follows has happened: many times what a message and its request take. */
-const rest = () => new Promise((resolve) => setTimeout(resolve, 40));
+/**
+ * Everything that follows has happened: many times the turns that a message and its request take. In turns, not in one
+ * wait: on a busy machine a single one is over before the answers, which need several turns, are there.
+ */
+async function rest() {
+  for (let turn = 0; turn < 40; turn++) await new Promise((resolve) => setTimeout(resolve, 1));
+}
 
 /** What a tab asks for when another one has announced a change, whichever it was. */
 const heard = (tab: string) => [`${tab} GET session`, `${tab} GET settings`];
@@ -995,7 +1000,8 @@ describe('a hub that has nothing but errors while this tab catches up', () => {
     mock.signIn(mock.robin);
     mock.after['GET settings'] = () => {
       mock.signIn(mock.alex);
-      setTimeout(() => (works = failing('settings')));
+      // This request is answered; those after it fail.
+      works = failing('settings');
     };
     tell(ALEX);
     await rest();

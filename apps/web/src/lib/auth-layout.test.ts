@@ -6,7 +6,6 @@ import {
   SHARED_FIT,
   codesCols,
   codesRoom,
-  doneLook,
   fitTier,
   sharedCardH,
   sharedLevel,
@@ -117,12 +116,6 @@ describe('stepLook', () => {
     expect(codesCols(look(640, false, 6), true, 132, 8, 4)).toBe(2);
     expect(codesCols(look(1000, true, 6), true, 132, 8, 4)).toBe(3);
     expect(codesCols(look(1000, true, 5), false, 132, 8, 5)).toBe(2);
-  });
-
-  it('has one column on the done screen', () => {
-    const done = doneLook(1280, 0);
-    expect([done.two, done.cardMaxW, done.h1]).toEqual([false, '560px', '44px']);
-    expect(doneLook(390, 0).tier).toBe('mob');
   });
 });
 

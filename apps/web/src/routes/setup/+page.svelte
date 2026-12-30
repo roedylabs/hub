@@ -23,13 +23,14 @@
   import StepReview from '#lib/components/setup/StepReview.svelte';
   import StepToken from '#lib/components/setup/StepToken.svelte';
   import { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { api, NET_PROBE_MS, NetworkError, Reconnect, ui } from '@roedy/ui';
+  import { NET_PROBE_MS, Reconnect, ui } from '@roedy/ui';
   import { isMobileWidth } from '#lib/auth-layout.ts';
   import { choicesOf, SetupFlow, storeChoice, type Focus } from '#lib/setup.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { probe } from '#lib/probe.ts';
   import { shake } from '#lib/shake.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
-  import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
+  import { session } from '#lib/state/session.svelte.ts';
   import { guest } from '#lib/state/guest.svelte.ts';
 
   const targets = new SetupTargets();
@@ -134,16 +135,11 @@
   }
 
   /** An attempt of "No connection": the setup status; any answer counts, a server error too. */
-  async function probe(signal: AbortSignal): Promise<boolean> {
+  function probeSetup(signal: AbortSignal): Promise<boolean> {
     // The status could not be loaded before the first step: load the session again (a server error then shows the error page).
     if (session.status === 'error') return loaded(signal);
-    try {
-      const config = await api<PublicConfig>('GET', 'public/config', undefined, { signal });
-      // Set up elsewhere in the meantime: the layout redirects to the sign-in.
-      return config.setup_required ? true : await loaded(signal);
-    } catch (error) {
-      return !(error instanceof NetworkError);
-    }
+    // Set up elsewhere in the meantime: the layout redirects to the sign-in.
+    return probe(signal, (config) => config.setup_required || loaded(signal));
   }
 
   /**
@@ -194,7 +190,7 @@
   /** The sign-in after "Finish setup" got no answer: go on once the server answers. */
   let signInOnAnswer = false;
   const net = new Reconnect({
-    probe,
+    probe: probeSetup,
     stayed: () => shake(netBox, undefined),
     answered: () => {
       // Step 4 asks again for a key that got no answer.

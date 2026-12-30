@@ -202,6 +202,24 @@ describe('confirming', () => {
     expect([flow.phase, flow.current]).toEqual(['taken', '']);
   });
 
+  it('meets the lock like the check: nothing works until it ends, then the link is checked again', async () => {
+    vi.useFakeTimers();
+    const { flow, hooks, calls } = await opened({
+      'POST auth/email/check': [{ body: VALID }, { body: VALID }],
+      'POST auth/email/confirm': [{ status: 429, body: { error: 'rate_limited', retry_after: 2 } }],
+    });
+    await flow.confirm();
+    expect([flow.phase, flow.failed, flow.busy, flow.lock.left('check')]).toEqual(['checking', false, false, 2]);
+    await flow.confirm();
+    expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect([flow.phase, flow.busy]).toEqual(['ask', false]);
+    expect(calls.map((c) => c.path)).toEqual(['auth/email/check', 'auth/email/confirm', 'auth/email/check']);
+    // The link's state came by itself, not with the button.
+    expect(hooks.result.mock.calls).toEqual([[false], [false]]);
+    flow.dispose();
+  });
+
   it('refreshes the own session too when an earlier confirmation went through', async () => {
     session.user = ME;
     const { flow } = await opened({

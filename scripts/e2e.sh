@@ -62,7 +62,7 @@ if [ "${1:-}" = --pair ]; then
     *) fail "unknown ROEDY_E2E_MODE $ROEDY_E2E_MODE" ;;
   esac
   run=${ROEDY_E2E_RUN:?}
-  kill -INT "$(cat "$run/example.pid")" 2>/dev/null || true
+  kill "$(cat "$run/example.pid")" 2>/dev/null || true
   for _ in $(seq 1 50); do
     curl -s -o /dev/null --max-time 1 http://127.0.0.1:8090/example/healthz || break
     sleep 0.1
@@ -160,7 +160,7 @@ else
   # shellcheck disable=SC2329 # invoked by the EXIT trap
   cleanup() {
     status=$?
-    kill -INT "$(cat "$run/example.pid")" 2>/dev/null || true
+    kill "$(cat "$run/example.pid")" 2>/dev/null || true
     kill "$(cat "$run/hub.pid")" 2>/dev/null || true
     if [ "$status" -ne 0 ]; then
       mkdir -p "$REPO/apps/e2e/test-results"

@@ -5,11 +5,12 @@
  * nothing by opening it. The old address shows only to the signed-in owner
  * (`current_email`).
  *
- * Phases: `checking` (also while a lock after too many tried links runs – the
- * page checks again by itself when it ends), `check-failed` (a server error,
- * or only this request got no answer; "Try again"), `ask` (the button; a
- * failed confirmation says so under it), `confirmed`, `already`, `taken` (the
- * address went to another account meanwhile) and `invalid`.
+ * Phases: `checking` (also while a lock after too many tried links runs,
+ * which the check or the button may meet – the page checks again by itself
+ * when it ends), `check-failed` (a server error, or only this request got no
+ * answer; "Try again"), `ask` (the button; a failed confirmation says so
+ * under it), `confirmed`, `already`, `taken` (the address went to another
+ * account meanwhile) and `invalid`.
  *
  * A lost connection shows "No connection" (`onoffline`) over the phase it came
  * from, as does a confirmation that got no answer. Once the server answers
@@ -92,10 +93,8 @@ export class EmailConfirmFlow {
       this.#apply(res, again);
     } catch (error) {
       if (seq !== this.#seq) return;
-      if (isApiError(error, 429)) {
-        this.phase = 'checking';
-        this.lock.start('check', retryAfter(error, 300));
-      } else if (network.offline && this.#offline(error)) {
+      if (this.#locked(error)) return;
+      if (network.offline && this.#offline(error)) {
         this.#lost = true;
       } else {
         this.phase = 'check-failed';
@@ -133,7 +132,7 @@ export class EmailConfirmFlow {
       if (seq !== this.#seq) return;
       this.#apply(res, true);
     } catch (error) {
-      if (seq === this.#seq && !this.#offline(error)) this.failed = true;
+      if (seq === this.#seq && !this.#locked(error) && !this.#offline(error)) this.failed = true;
     } finally {
       if (seq === this.#seq) this.busy = false;
     }
@@ -143,6 +142,14 @@ export class EmailConfirmFlow {
   dispose(): void {
     this.#seq++;
     this.lock.stop();
+  }
+
+  /** Too many links tried, whichever request says so: nothing works until the lock ends, then the link is checked. */
+  #locked(error: unknown): boolean {
+    if (!isApiError(error, 429)) return false;
+    this.phase = 'checking';
+    this.lock.start('check', retryAfter(error, 300));
+    return true;
   }
 
   /** Without an answer "No connection" shows instead of the phase's own message. */

@@ -2,8 +2,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import {
-  CODE_LOCK_S,
-  MASKED_PW,
   SetupFlow,
   choicesOf,
   clearSession,
@@ -13,10 +11,9 @@ import {
   readSession,
   storeChoice,
   writeSession,
-  type Field,
   type Focus,
-  type Step,
 } from '#lib/setup.svelte.ts';
+import { CODE_LOCK_S, MASKED_PW, type Field, type Step } from '#lib/wizard.svelte.ts';
 
 const TOKEN = 'ABCD-EFGH-JKLM';
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
@@ -590,6 +587,19 @@ describe('Step 4: authenticator app', () => {
     await vi.waitFor(() => expect(flow.keyStatus).toBe('ready'));
     expect(h.refocus).toHaveBeenLastCalledWith('otp');
     expect(calls).toHaveLength(2);
+  });
+
+  it('puts the app’s name first while it is empty, also when the key fails', async () => {
+    const failed = { status: 500, body: {} };
+    mockApi({ 'POST setup/totp': [failed, failed] });
+    const { flow, h } = at(3);
+    flow.submitPw();
+    expect(h.entered).toHaveBeenLastCalledWith(4, 'app');
+    await vi.waitFor(() => expect(flow.keyStatus).toBe('failed'));
+    expect(h.refocus.mock.calls).toEqual([['app']]);
+    flow.edit('app', 'iPhone');
+    flow.retryKey();
+    await vi.waitFor(() => expect(h.refocus.mock.calls).toEqual([['app'], ['retry']]));
   });
 
   it('shows the failed key too when only its request gets no answer and the hub is there', async () => {

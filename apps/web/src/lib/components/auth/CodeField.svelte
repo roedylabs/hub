@@ -48,8 +48,6 @@
     /** Opacity of the boxes while locked (default 0.5). */
     lockedOpacity?: number | undefined;
     oninput: (value: string) => void;
-    onfocus?: (() => void) | undefined;
-    onblur?: (() => void) | undefined;
     input?: HTMLInputElement | undefined;
   }
 
@@ -78,8 +76,6 @@
     ring = 2,
     lockedOpacity = 0.5,
     oninput,
-    onfocus,
-    onblur,
     input = $bindable(),
   }: Props = $props();
 
@@ -144,14 +140,8 @@
       // Remove rejected characters from the field too (otherwise they stay there invisibly).
       e.currentTarget.value = value;
     }}
-    onfocus={() => {
-      focused = true;
-      onfocus?.();
-    }}
-    onblur={() => {
-      focused = false;
-      onblur?.();
-    }}
+    onfocus={() => (focused = true)}
+    onblur={() => (focused = false)}
     aria-invalid={invalid ? 'true' : 'false'}
     aria-describedby={describedby}
     disabled={locked}

@@ -21,7 +21,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { api, NetworkError, Reconnect, ui } from '@roedy/ui';
+  import { Reconnect, ui } from '@roedy/ui';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import InviteAccount from '#lib/components/invite/InviteAccount.svelte';
   import InviteNotice from '#lib/components/invite/InviteNotice.svelte';
@@ -34,9 +34,10 @@
   import { isMobileWidth } from '#lib/auth-layout.ts';
   import { InviteFlow } from '#lib/invite.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { probe } from '#lib/probe.ts';
   import { shake } from '#lib/shake.ts';
   import { forgetAccount, loadSignedIn } from '#lib/state/account.ts';
-  import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
+  import { session } from '#lib/state/session.svelte.ts';
   import type { Focus } from '#lib/wizard.svelte.ts';
 
   const token = $derived(page.params.token ?? '');
@@ -152,15 +153,6 @@
     el.focus(mobile ? undefined : { preventScroll: true });
   }
 
-  /** An attempt of "No connection": any answer of `public/config` counts, a server error too. */
-  async function probe(signal: AbortSignal): Promise<boolean> {
-    try {
-      await api<PublicConfig>('GET', 'public/config', undefined, { signal });
-      return true;
-    } catch (error) {
-      return !(error instanceof NetworkError);
-    }
-  }
   const net = new Reconnect({
     probe,
     stayed: () => shake(netBox, undefined),

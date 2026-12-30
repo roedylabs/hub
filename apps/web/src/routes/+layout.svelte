@@ -90,7 +90,6 @@
     AccountMenu,
     type AccountMenuValues,
     applyDisplay,
-    api,
     applyAccent,
     applyTheme,
     AppsMenu,
@@ -102,7 +101,6 @@
     type HeaderBrand,
     type HeaderValues,
     network,
-    NetworkError,
     Reconnect,
     avatarColors,
     scrollbar,
@@ -141,6 +139,7 @@
   import { leaveTo } from '#lib/navigate.ts';
   import { isReauth, loginHref, nextOf } from '#lib/next.ts';
   import { m } from '#lib/paraglide/messages.js';
+  import { probe } from '#lib/probe.ts';
   import { hubPageOf, pageTitle, redirectFor, type HubPage } from '#lib/routes.ts';
   import type { HubLinks } from '#lib/search.svelte.ts';
   import {
@@ -592,15 +591,6 @@
 
   // ---- "No connection" over the settings: the administration's and Account's pages, each in its own words ----
 
-  /** An attempt: any answer of the hub counts, an error too. */
-  async function probe(signal: AbortSignal): Promise<boolean> {
-    try {
-      await api('GET', 'public/config', undefined, { signal });
-      return true;
-    } catch (error) {
-      return !(error instanceof NetworkError);
-    }
-  }
   const net = new Reconnect({ probe });
   /** Where the frame shows "No connection": the administration (for administrators) and Account, its list too. */
   const netArea = $derived(inAdmin ? 'admin' : settingsArea ? 'account' : null);

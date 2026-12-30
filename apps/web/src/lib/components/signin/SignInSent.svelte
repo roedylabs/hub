@@ -49,7 +49,6 @@
   tile={{ icon: 'ti-mail-opened', float: true }}
   {hidden}
   back={() => flow.otherEmail()}
-  deskBack={false}
   form={false}
   primary={values.fgAuthed
     ? { label: values.fgBackLabel, icon: 'ti-home', href: values.hrefs.home, onclick: () => flow.fgBack(true) }

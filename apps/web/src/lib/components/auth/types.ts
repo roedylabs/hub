@@ -1,5 +1,5 @@
 /**
- * Props shared by the guest pages' shell (`AuthFrame`, `AuthShell`, `AuthResult`).
+ * Props shared by the guest pages' shell (`AuthFrame`, `AuthShell`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/components/auth/types.ts`).
  */
@@ -39,43 +39,4 @@ export interface Overview {
   items: string[];
   /** Number of the current screen (from 1). */
   current: number;
-}
-
-export interface ResultChips {
-  /** Names the list (`<ul aria-label>`); without it the chips are a plain row. */
-  label?: string;
-  items: { icon: IconName; text: string }[];
-  /** Shown at every level (otherwise hidden at the denser ones). */
-  always?: boolean;
-}
-
-export interface ResultProgress {
-  text: string;
-  /** Time the bar takes to fill once. */
-  ms: number;
-  /** Widest the bar gets (px; default 280). */
-  width?: number;
-}
-
-export interface ResultPrimary {
-  label: string;
-  icon: IconName;
-  /** The icon before the label (back-type actions). */
-  iconLeft?: boolean;
-  /** Request running: spinner and `busyLabel`, takes no clicks. */
-  busy?: boolean | undefined;
-  busyLabel?: string | undefined;
-  /** Greyed out (a lock runs; the screen says why): takes no clicks. */
-  disabled?: boolean | undefined;
-  /** Own padding on desktop and in the mobile bottom bar (default: 0 18px and 0 22px). */
-  pad?: { desk: string; mob: string } | undefined;
-  onclick: () => void;
-}
-
-export interface ResultQuiet {
-  label: string;
-  icon?: IconName;
-  /** `button`: a full-width secondary button (desktop on `--surface2`, the mobile bar on `--surface`); default a text button. */
-  look?: 'text' | 'button' | undefined;
-  onclick: () => void;
 }
