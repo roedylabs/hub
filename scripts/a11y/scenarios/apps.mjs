@@ -130,7 +130,7 @@ export default ({ mock, button }) => {
   const shows = (text) => (page) => page.getByText(text).first().waitFor();
   /**
    * Who has access is still on its way when the page waits no longer for it (after five seconds). Its row is scrolled
-   * into view: axe judges only the colours that show.
+   * into view, for the picture.
    */
   const stillLoading = async (page) => {
     const row = page.getByRole('region', { name: 'Who has access' }).getByText('Loading data …');

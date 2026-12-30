@@ -56,7 +56,7 @@ describe('Appearance page accessibility', () => {
 });
 
 // The descriptions of the cards and rows and the segments not chosen: `--mfg` on the card of the desktop, the phone's
-// box, the page itself and a segment's sunken ground. axe leaves the rows in the desktop's cards undecided.
+// box, the page itself and a segment's sunken ground.
 describe('The appearance page’s pale text', () => {
   it.each(['light', 'dark'] as const)('stays legible (%s)', (mode) => {
     const text = hex(MODES[mode]['--mfg']);

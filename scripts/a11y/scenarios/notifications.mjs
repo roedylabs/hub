@@ -10,8 +10,8 @@ import { ICONS } from '../apps-data.mjs';
 // security left, also where the apps recommend no more, an account without apps, an app turned off, no system mail, the
 // bell off without one, both with push on another device, no notices and none loaded, and topics that did not load, also
 // trying again ("No connection" over the page: `account-offline.mjs`; settings that did not load:
-// `settings-missing.mjs`). What a scenario is about is in view, as axe judges only the colours that show. It fails when
-// something is cut off, a word goes on in the next line or a check box does not stand under its column's name.
+// `settings-missing.mjs`). What a scenario is about is in view, for its picture. It fails when something is cut off, a
+// word goes on in the next line or a check box does not stand under its column's name.
 export default ({ mock, pending, SESSION, NO_MAIL }) => {
   const PHONES = ['mobile', 'small'];
   const FAILS = { status: 500, body: { error: 'internal' } };
@@ -317,7 +317,7 @@ export default ({ mock, pending, SESSION, NO_MAIL }) => {
       act: async (page) => {
         await shows('banner', say(en.nt_off_text, { addr: SESSION.user.email }))(page);
         await table('hub')(page);
-        // The bell's name is as strong as the others; on the desktop axe leaves the text in these cards undecided.
+        // The bell's name is as strong as the others.
         const looks = await card(page, 'hub')
           .locator('.mxcol')
           .evaluateAll((names) => names.map((el) => getComputedStyle(el)).map(({ color, opacity }) => color + opacity));
