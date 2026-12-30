@@ -1,6 +1,7 @@
 // The pages of the settings that load nothing again after an outage but what failed during it: each opens without a
-// connection and is there by itself once the hub has answered anything, as with "Try again" on its card. One that had
-// loaded is left alone. What the other pages do then is in their own tests.
+// connection and is there by itself once the hub has answered anything, as with "Try again" on its card. So is one that
+// was still loading then and fails only afterwards. One that had loaded is left alone. What the other pages do then is
+// in their own tests.
 import { cleanup, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { network } from '@roedy/ui';
@@ -8,6 +9,7 @@ import { BANNER0 } from '#lib/admin-banner.svelte.ts';
 import { NO_MAIL } from '#lib/system-mail.svelte.ts';
 import { ACCOUNTS } from '#lib/test/admin-security.ts';
 import { page } from '#lib/test/page.svelte.ts';
+import { ASKED } from '#lib/state/fetch-mock.ts';
 import { renderSignedIn, resetSignedIn, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
 import Log from './account/log/+page.svelte';
 import Security from './account/security/+page.svelte';
@@ -104,11 +106,10 @@ const THEN = new Map<Component, [path: string, answer: object]>([
 
 const lost = () => Promise.reject(new TypeError('offline'));
 
-/** Opens a page whose first requests get no answer, or `there` with everything. */
-function open(component: Component, answers: object, there: boolean) {
+/** Opens a page whose requests get no answer at `first`, and everything after that. */
+function open(component: Component, answers: object, ...first: (() => Promise<never>)[]) {
   const api: ApiRoutes = {};
-  for (const [path, body] of Object.entries(answers))
-    api[`GET ${path}`] = [there ? { body } : lost, { body }, { body }];
+  for (const [path, body] of Object.entries(answers)) api[`GET ${path}`] = [...first, { body }, { body }];
   const then = THEN.get(component);
   if (then) api[`GET ${then[0]}`] = [{ body: then[1] }, { body: then[1] }];
   page.params = { id: 'u1' };
@@ -117,14 +118,18 @@ function open(component: Component, answers: object, there: boolean) {
     const list = calls.slice(from).map((call) => call.path);
     return list.sort();
   };
-  /** Waits until everything the page shows has been asked for and answered, each once, from request `from` on. */
-  const asked = async (from = 0) => {
-    const all = [...Object.keys(answers), ...(then ? [then[0]] : [])].sort();
-    await vi.waitFor(() => expect(paths(from)).toEqual(expect.arrayContaining(all)));
+  /**
+   * Waits until everything the page shows has been asked for and answered, each once from request `from` on, or what
+   * it opens with as often as `tries`.
+   */
+  const asked = async (from = 0, tries = 1) => {
+    const first = Object.keys(answers).flatMap((path) => Array.from({ length: tries }, () => path));
+    const all = [...first, ...(then ? [then[0]] : [])].sort();
+    await vi.waitFor(() => expect(paths(from)).toHaveLength(all.length));
     await settle();
     expect(paths(from)).toEqual(all);
   };
-  return { calls, asked, paths };
+  return { api, calls, asked, paths };
 }
 
 /** Lets the pending requests and what follows from them finish. */
@@ -134,7 +139,7 @@ async function settle() {
 
 describe('Once the connection is back', () => {
   it.each(PAGES)('loads what failed, once: %s', async (_, component, failed, answers) => {
-    const { calls, asked } = open(component, answers, false);
+    const { calls, asked } = open(component, answers, lost);
     await screen.findAllByText(failed);
     await vi.waitFor(() => expect(network.offline).toBe(true));
     await settle();
@@ -145,8 +150,25 @@ describe('Once the connection is back', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
+  it.each(PAGES)('loads what was on its way then and fails only now: %s', async (_, component, failed, answers) => {
+    const fails: (() => void)[] = [];
+    const waits = () => new Promise<never>((__, reject) => fails.push(() => reject(new TypeError('offline'))));
+    // Then once more without an answer, though the hub is there.
+    const { api, asked, paths } = open(component, answers, waits, lost);
+    api[ASKED] = Array.from({ length: 20 }, () => ({ body: {} }));
+    await vi.waitFor(() => expect(fails).toHaveLength(Object.keys(answers).length));
+    network.record(location.origin, false);
+    network.record(location.origin, true);
+    await settle();
+    expect(paths(0)).toHaveLength(fails.length);
+    for (const fail of fails) fail();
+    await asked(0, 3);
+    expect(screen.queryAllByText(failed)).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it.each(PAGES)('leaves alone what is there: %s', async (_, component, failed, answers) => {
-    const { calls, asked, paths } = open(component, answers, true);
+    const { calls, asked, paths } = open(component, answers);
     await asked();
     expect(screen.queryAllByText(failed)).toEqual([]);
     const before = calls.length;

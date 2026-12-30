@@ -36,7 +36,8 @@ export class Retry {
 
 /**
  * A page that could not load does so by itself once the connection is back, as with "Try again" on its card. One that
- * has loaded stays as it is: it may be edited just now. Returns how to stop.
+ * has loaded stays as it is: it may be edited just now. Nor does one that is loading need anything: a request from
+ * before that fails goes out anew by itself (`appFetch`). Returns how to stop.
  */
 export function retryOnReturn(page: { readonly status: string; retry(): unknown }): () => void {
   return network.onReturn(() => {

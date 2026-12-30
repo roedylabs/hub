@@ -693,6 +693,8 @@ describe('email address', () => {
       // Known to be lost, or `network` would wait for the load first.
       network.record(location.origin, false);
       await p.sendLink();
+      // The look that follows has failed by then, too, or it would go out anew by itself.
+      await new Promise((resolve) => setTimeout(resolve, 0));
       if (failing.length === 1) p.reload();
       late.release(devices);
       await loading;

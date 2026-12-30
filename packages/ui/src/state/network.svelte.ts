@@ -315,6 +315,11 @@ function isTimeout(reason: unknown): boolean {
  * stream keeps running in the simulation, but the app fetches its changes
  * with requests that fail here again.
  *
+ * If the connection changes or comes back while a `GET` or `HEAD` is on its
+ * way and that fails only then, it goes out anew: the failure is from before.
+ * So who loads something again on `network.onReturn` need not remember what is
+ * on its way just then – unless it has a deadline, which ends it for good.
+ *
  * A request to the page's own origin names the account the page shows
  * (`connectAccount`), and waits while it is still being asked whose the page
  * is, unless it names one itself: if someone else is signed in by now, the hub
@@ -341,13 +346,21 @@ export function fetchFor(
 }
 
 async function answerFor(input: RequestInfo | URL, init: RequestInit | undefined): Promise<Response> {
-  const { epoch } = network;
-  try {
-    return await network.send(input, init);
-  } catch (error) {
-    const there = await recordUnanswered(input, init, error, epoch);
-    if (!there || !reads(input, init)) throw error;
-    return network.send(input, init);
+  /** The hub was there when the last try got no answer. */
+  let again = false;
+  for (;;) {
+    const { epoch, returns } = network;
+    try {
+      return await network.send(input, init);
+    } catch (error) {
+      const there = !again && (await recordUnanswered(input, init, error, epoch));
+      const awaited = reads(input, init) && !signalOf(input, init)?.aborted && network.unanswered(error);
+      // The connection has changed or come back since: the failure is from before, and whoever waits for the return has
+      // heard of it. While the connection is lost again, the next return is still to come.
+      const outdated = !network.offline && (network.epoch !== epoch || network.returns !== returns);
+      if (!awaited || !(there || outdated)) throw error;
+      again = !outdated;
+    }
   }
 }
 

@@ -9,7 +9,7 @@ import { hubSearch } from '#lib/state/search.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
-import { api, applyAccent, network, ui } from '@roedy/ui';
+import { api, applyAccent, network, originOf, ui } from '@roedy/ui';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
@@ -938,6 +938,25 @@ describe('shell of settings and administration (desktop)', () => {
     expect(await side.findByRole('link', { name: 'Security Second step required' })).toBeInTheDocument();
     await outage();
     expect(asked()).toBe(2);
+  });
+
+  it('learns it also from a request that was on its way when the connection came back, and fails only now', async () => {
+    let fail = () => {};
+    const lost = () => new Promise<never>((_, reject) => (fail = () => reject(new TypeError('Failed to fetch'))));
+    const { view, calls } = await shellAt('/hub/account/profile', 'user', false, {
+      'GET auth/me': [
+        lost,
+        () => Promise.reject(new TypeError('Failed to fetch')),
+        { body: { mfa_enabled: false, mfa_required: true, recovery_unused: null } },
+      ],
+      [ASKED]: Array.from({ length: 5 }, () => ({ body: {} })),
+    });
+    const side = within(view.getByRole('navigation', { name: 'Account' }));
+    await started();
+    for (const answered of [false, true]) network.record(originOf('/'), answered);
+    fail();
+    expect(await side.findByRole('link', { name: 'Security Second step required' })).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === 'auth/me')).toHaveLength(3);
   });
 
   it('drops the sidebar’s pause hint when the pause ends', async () => {

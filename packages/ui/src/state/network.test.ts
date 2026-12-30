@@ -492,6 +492,95 @@ describe('appFetch', () => {
       expect(devLog.entries).toEqual([]);
     });
 
+    /** Who tells that the connection is lost, and that it is back. */
+    const TELLERS = ['another request', 'the browser'] as const;
+    function connection(teller: (typeof TELLERS)[number]): (online: boolean) => void {
+      if (teller === 'another request') return (online) => network.record(location.origin, online);
+      const { win, state } = fakeWindow(true);
+      onTestFinished(network.attach(win));
+      return (online) => {
+        state.navigator.onLine = online;
+        win.dispatchEvent(new Event(online ? 'online' : 'offline'));
+      };
+    }
+
+    it('that fails only after the browser is back online goes out anew, also if nothing was lost', async () => {
+      // A network without a default route: the hub answers all the same.
+      const { win, state } = fakeWindow(false);
+      onTestFinished(network.attach(win));
+      network.record(location.origin, true);
+      const first = later();
+      const sent = hub({ [USERS]: [first.reply, answers] });
+      const returned = returns();
+      const run = appFetch('/api/v1/users');
+      state.navigator.onLine = true;
+      win.dispatchEvent(new Event('online'));
+      first.fail();
+      expect((await run).ok).toBe(true);
+      expect(sent).toEqual([USERS, USERS]);
+      expect(returned).not.toHaveBeenCalled();
+    });
+
+    describe.each(TELLERS)('that fails only after the connection was lost and is back, as %s tells', (teller) => {
+      it('goes out anew with both its tries: the failure is from before', async () => {
+        const change = connection(teller);
+        const first = later();
+        const sent = hub({ [USERS]: [first.reply, fails, answers], [QUESTION]: [answers] });
+        const returned = returns();
+        const run = appFetch('/api/v1/users');
+        change(false);
+        change(true);
+        first.fail();
+        expect((await run).ok).toBe(true);
+        expect(sent.filter((request) => request === USERS)).toHaveLength(3);
+        expect(returned).toHaveBeenCalledOnce();
+      });
+
+      it('has no more than those', async () => {
+        const change = connection(teller);
+        const first = later();
+        const sent = hub({ [USERS]: [first.reply, fails], [QUESTION]: [answers] });
+        const run = appFetch('/api/v1/users').catch((error: unknown) => error);
+        change(false);
+        change(true);
+        first.fail();
+        expect(await run).toBe(failed);
+        expect(sent.filter((request) => request === USERS)).toHaveLength(3);
+        expect(network.offline).toBe(false);
+      });
+
+      it('fails at once while the connection is lost again: the next return is still to come', async () => {
+        const change = connection(teller);
+        const first = later();
+        const sent = hub({ [USERS]: [first.reply, answers], [QUESTION]: [answers] });
+        const run = appFetch('/api/v1/users').catch((error: unknown) => error);
+        for (const online of [false, true, false]) change(online);
+        first.fail();
+        expect(await run).toBe(failed);
+        expect(sent).toEqual([USERS]);
+        expect(network.offline).toBe(true);
+      });
+
+      it.each([
+        ['is a POST, which may have arrived', 'POST', null],
+        ['was cancelled', 'GET', new DOMException('gone', 'AbortError')],
+        ['has run out of time', 'GET', new DOMException('too long', 'TimeoutError')],
+      ])('stays the only one when it %s', async (_, method, reason) => {
+        const change = connection(teller);
+        const own = `${method} /api/v1/users`;
+        const first = later();
+        const sent = hub({ [own]: [reason ? hangs : first.reply, answers], [QUESTION]: [answers] });
+        const ctrl = new AbortController();
+        const run = appFetch('/api/v1/users', { method, signal: ctrl.signal }).catch((error: unknown) => error);
+        change(false);
+        change(true);
+        if (reason) ctrl.abort(reason);
+        else first.fail();
+        expect(await run).toBe(reason ?? failed);
+        expect(sent.filter((request) => request === own)).toHaveLength(1);
+      });
+    });
+
     it('means a lost connection when the hub is silent too, known by the time the request fails', async () => {
       const sent = hub({ [USERS]: [fails], [QUESTION]: [fails] });
       let offline: boolean | null = null;

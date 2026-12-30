@@ -176,6 +176,9 @@ For everything to recover without a reload:
   outage, whoever got the first answer, and also if only the browser had
   reported the outage. The message's own `answered` is for what belongs to the
   message alone; what loads in both loads twice.
+- What is still on its way then needs nothing: a `GET` of `api` or `appFetch`
+  that fails without an answer goes out anew by itself. Not once a deadline of
+  its own (`signal`) is over: whoever sets one compares `network.returns`.
 
 ## Development
 
