@@ -404,7 +404,7 @@
   title={m.nav_banner()}
   lead={m.nav_banner_desc()}
   cards={slots}
-  busy={p.status === 'loading' || p.retrying}
+  loading={p.status === 'loading'}
   bar={dirty ? 'unsaved' : null}
   {isMobile}
 />

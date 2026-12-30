@@ -16,9 +16,9 @@
  *
  * Not a menu in the ARIA sense, since it holds radio groups, but a named group behind a button with `aria-expanded`
  * (disclosure pattern): on the desktop the focus stays on the avatar and Tab goes on into the menu; narrower than
- * 640 px it is a sheet, a dialog that takes the focus. How it opens, closes and lies at the button is that of every
- * panel of the frame (`layer.ts`). The arrow keys choose the colour scheme, but only move between the languages, since
- * a choice there may load the app anew: Space or Enter chooses.
+ * 640 px it is a sheet, a modal dialog that takes the focus. How it opens, closes and lies at the button is that of
+ * every panel of the frame (`layer.ts`). The arrow keys choose the colour scheme, but only move between the languages,
+ * since a choice there may load the app anew: Space or Enter chooses.
  *
  * What is marked applies: the scheme the page shows while the user leaves it to the system, and no language while
  * they leave it to the browser. A choice shows at once and goes back if the hub does not store it, and a message at the
@@ -30,6 +30,7 @@
  * when the menu opens or closes, `change` (bubbles, `detail.prefs`: the shared settings) once the hub has stored a
  * choice, `signout` (bubbles, cancelable) before the menu signs out. Parts: `button`, `menu`, `toast` (the message).
  */
+import { emailParts } from '@roedy/ui/email';
 import { AccountState, type Account, type Choice } from './account.ts';
 import { ACCOUNT_CSS } from './account-styles.ts';
 import { adoptStyles, plainClick, signInPath } from './base.ts';
@@ -298,8 +299,8 @@ export class RoedyAccountMenu extends HTMLElement {
     this.#root.style.setProperty('--_av', `var(--_${account.color})`);
     this.#root.style.setProperty('--_av-ink', `var(--_${account.color}-ink)`);
     for (const face of [this.#face, this.#picture]) this.#paint(face, account);
-    this.#name.textContent = account.name;
-    this.#email.textContent = account.email;
+    this.#name.replaceChildren(...whole(account.name));
+    this.#email.replaceChildren(...whole(account.email));
     this.#manage.textContent = t.manage;
     this.#manage.href = account.links.account;
     this.#admin.label.textContent = t.admin;
@@ -337,6 +338,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): 
   const element = document.createElement(tag);
   if (className) element.className = className;
   return element;
+}
+
+/** A text that is shown whole: an address goes on in the next line after "@", ".", "-" or "_". */
+function whole(text: string): (Node | string)[] {
+  const parts = text.includes('@') ? emailParts(text) : [text];
+  return parts.flatMap((part, i) => {
+    if (i === 0) return [part];
+    const chance = el('wbr');
+    chance.setAttribute('aria-hidden', 'true');
+    return [chance, part];
+  });
 }
 
 /** A row of the menu: its icon, its label and what stands at its end. A link or a button is all of the row. */

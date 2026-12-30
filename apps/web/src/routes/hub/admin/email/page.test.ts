@@ -71,13 +71,14 @@ const facts = (status: HTMLElement) =>
     .map((row) => [row.querySelector('.lbl')?.textContent.trim(), row.querySelector('.val, .val2')?.textContent]);
 
 describe('Administration › Email', () => {
-  it('shows the heading and its lead, busy without cards until the first response', () => {
+  it('shows the heading and its lead, without cards until the first response, and says that it loads', async () => {
     const view = renderPage(null);
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Email');
     expect(view.getByText('Sending system emails via JMAP.')).toBeInTheDocument();
-    expect(view.container.querySelector('.page')).toHaveAttribute('aria-busy', 'true');
     expect(view.queryByRole('heading', { level: 2 })).toBeNull();
     expect(testButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(await view.findByText('Loading data …')).toHaveAttribute('aria-live', 'polite');
+    expect(view.queryByRole('heading', { level: 2 })).toBeNull();
   });
 
   it('state "Connected": five cards, the stored account under the status, everything open', async () => {

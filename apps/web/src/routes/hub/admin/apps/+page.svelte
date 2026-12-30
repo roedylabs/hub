@@ -452,14 +452,7 @@
   {/if}
 {/snippet}
 
-<SettingsPage
-  title={m.nav_apps()}
-  lead={m.nav_apps_desc()}
-  cards={slots}
-  busy={p.status === 'loading' || p.retrying}
-  {action}
-  {isMobile}
-/>
+<SettingsPage title={m.nav_apps()} lead={m.nav_apps_desc()} cards={slots} {action} {isMobile} />
 <!-- The new position of an app just moved. -->
 <div class="sr-only" aria-live="polite" aria-atomic="true">{p.moved}</div>
 

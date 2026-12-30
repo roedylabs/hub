@@ -23,11 +23,12 @@ import users from './users.mjs';
 // sheets on the phone), the header's menus, tooltips and search, a toast over a form and a long one, the sign-in, "No
 // connection", and the hub's frame in the page of an app that zooms as well; then "Large" chosen on Appearance itself.
 // "Large" in German, whose words are the longest, in every window from the desktop to a small phone, and what gives way
-// there where it has the least room, some of it in a smaller window still; "Medium" in German in the smallest window of
-// the desktop and on the narrowest phone, for what has the least room there; "Small" in English on the desktop and the
-// phone. Each looks for what the zoom or the window can break: a text cut off or broken inside a word, a control past
-// the edge of its card, a page wider or taller than the window, a layer that leaves it or does not sit where it belongs
-// – a menu under its button, a sheet at the window's bottom edge.
+// there where it has the least room, some of it in a smaller window still, or in a lower one: a phone on its side or
+// with its keyboard open; "Medium" in German in the smallest window of the desktop and on the narrowest phone, for what
+// has the least room there; "Small" in English on the desktop and the phone. Each looks for what the zoom or the window
+// can break: a text cut off or broken inside a word, a control past the edge of its card, a page wider or taller than
+// the window, a layer that leaves it or does not sit where it belongs – a menu under its button, a sheet at the
+// window's bottom edge –, and what is typed or answers a question out of sight.
 const ZOOM = { small: 0.92, medium: 1, large: 1.1 };
 const ALL = ['desktop', 'narrow', 'mobile', 'small'];
 const DESKTOPS = ['desktop', 'narrow'];
@@ -159,6 +160,18 @@ const wrapped = (row) => async (page) => {
   const side = phone(page) ? ctl.left - lead.left : main.right - ctl.right - (lead.left - main.left);
   return beside('the control', [side, Math.max(0, text.bottom - ctl.top)]);
 };
+/** The controls are in the window from edge to edge, with nothing over them. */
+const inSight = (controls) => (page) =>
+  controls(page)
+    .filter({ visible: true })
+    .evaluateAll((all) =>
+      all
+        .filter((el) => {
+          const { left, right, top, bottom } = el.getBoundingClientRect();
+          return ![top + 2, bottom - 2].every((y) => el.contains(document.elementFromPoint((left + right) / 2, y)));
+        })
+        .map((el) => `"${el.textContent.trim() || el.id}" is out of sight`),
+    );
 /** The text finds room on one line. */
 const oneLine = (text) => async (page, zoom) => {
   const { height } = await rect(text(page));
@@ -325,13 +338,63 @@ export default (helpers) => {
   /** What gives way where there is less room than drawn, each where it has the least: in the `window`, or in the view. */
   const least = (m) => {
     const there = (text) => (page) => page.getByText(text, { exact: true }).first().waitFor();
-    const [tablet, wider, table, phone] = [
+    const [tablet, wider, table, phone, turned, typing] = [
       { width: 640, height: 900 },
       { width: 704, height: 1000 },
       // The first window in which the lists have the desktop's columns.
       { width: 760, height: 1000 },
       { width: 412, height: 915 },
+      // A phone on its side, and one with its keyboard open.
+      { width: 740, height: 360 },
+      { width: 390, height: 420 },
     ];
+    /** A question that asks for a word: its field has the focus. */
+    const question = {
+      base: pick('maintenance restore'),
+      prepare: async (page) => {
+        await there(m.mt_bk_now)(page);
+        await button(page, new RegExp(`^${m.mt_bk_restore_label.replace('{at}', '.+')}$`));
+        await page.locator('[role="alertdialog"] input:focus').waitFor();
+      },
+      place: inSight((page) => page.locator('[role="alertdialog"]').locator('button, input')),
+    };
+    /** One without a word, asked with the keyboard: Cancel has the focus, and shows with its ring. */
+    const asked = {
+      base: pick('maintenance confirm'),
+      prepare: async (page) => {
+        await there(m.mt_bk_now)(page);
+        await page.getByRole('switch', { name: m.mt_switch, exact: true }).press('Space');
+        await page.locator('[role="alertdialog"] button:focus-visible').waitFor();
+      },
+      place: inSight((page) => page.locator('[role="alertdialog"] button:focus-visible')),
+    };
+    const offline = {
+      base: pick('account no connection german'),
+      place: inSight((page) => page.getByRole('alertdialog').getByRole('button')),
+    };
+    /** The account menu of `id`, for a name and an address as long as they get. */
+    const longest = (id, more) => {
+      const base = pick(id);
+      const name = 'Maximiliane Alexandra Beispiel-Mustermann';
+      const user = { ...SESSION.user, name, email: 'maximiliane.beispiel-mustermann@mail.example.com' };
+      return {
+        base: { ...base, opts: { ...base.opts, 'GET session': { body: { ...SESSION, user } } } },
+        views: ['narrow', 'small'],
+        prepare: async (page) => {
+          await control(name)(page).click();
+          await page.locator('button.logout, roedy-account-menu .out').waitFor();
+        },
+        long: '.desc',
+        ...more,
+      };
+    };
+    const recent = pick('search recent (German)');
+    const reports = 'Quartalsberichte und Statistikauswertung';
+    const named = ({ slug, entries, ...app }) => ({
+      slug,
+      entries: entries.map((entry) => ({ ...entry, name: slug === 'mail' ? reports : entry.name })),
+      ...app,
+    });
     return {
       'segments across a row': { base: pick('appearance german'), views: PHONES },
       'buttons under their text': {
@@ -360,7 +423,11 @@ export default (helpers) => {
           await button(page, m.nt_recent_open);
           await at('roedy-notification-bell .pop .row')(page).waitFor();
         },
-        place: sheet(at('roedy-notification-bell .pop')),
+        // Of this bell there is only the sheet: its button is hidden from everyone, not just transparent.
+        place: async (page) => [
+          ...(await sheet(at('roedy-notification-bell .pop'))(page)),
+          ...((await page.locator('roedy-notification-bell .toggle').isVisible()) ? ['the bell shows its button'] : []),
+        ],
       },
       'an address as the title': {
         base: pick('person invitation not sent'),
@@ -395,6 +462,44 @@ export default (helpers) => {
         base: pick('search results of the hub (German)'),
         window: tablet,
         place: shown(at('header input')),
+      },
+      'search in an app with a long name': {
+        base: {
+          ...recent,
+          opts: { ...recent.opts, 'GET apps': { body: { apps: recent.opts['GET apps'].body.apps.map(named) } } },
+        },
+        window: tablet,
+        prepare: async (page) => {
+          await at('header input')(page).click();
+          await page.getByRole('radio', { name: reports, exact: true }).click();
+        },
+        place: inside(at('header .pop [role="radio"][aria-checked="true"]'), at('header .pop')),
+      },
+      'account menu with a long name': longest('header start account menu (German)'),
+      'frame account menu with a long name': longest('frame account menu (German)', { app: true }),
+      'a question on a phone on its side': { ...question, window: turned },
+      'a question over the keyboard': { ...question, window: typing },
+      // So low that its buttons scroll as well.
+      'a question in the lowest window': { ...asked, window: { width: 740, height: 200 } },
+      'a question in the lowest window of a phone': { ...asked, window: { width: 390, height: 240 } },
+      'no connection on a phone on its side': { ...offline, window: turned },
+      'no connection over the keyboard': { ...offline, window: typing },
+      // The bar comes with the first letter, where the field is that it is typed into: at the window's bottom edge.
+      'typed under the unsaved changes': {
+        base: pick('maintenance off'),
+        window: typing,
+        prepare: async (page) => {
+          const field = page.getByLabel(m.mt_msg_de, { exact: true });
+          await field.focus();
+          await field.evaluate((el) => {
+            const main = el.closest('main');
+            const below = el.getBoundingClientRect().bottom - main.getBoundingClientRect().bottom;
+            main.scrollTop += below / el.currentCSSZoom;
+          });
+          await page.keyboard.type('W');
+          await page.locator('.dirty').waitFor();
+        },
+        place: inSight((page) => page.getByLabel(m.mt_msg_de, { exact: true })),
       },
     };
   };

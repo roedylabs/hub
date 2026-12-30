@@ -206,8 +206,9 @@ describe('Administration › Apps › the hub', () => {
 
   it('shows the skeleton while a slow first load lasts', async () => {
     const view = open({ 'GET users': [() => new Promise(() => {})] });
-    expect(view.container.querySelector('.page')).toHaveAttribute('aria-busy', 'true');
-    expect(await view.findByText('Loading data …')).toBeInTheDocument();
+    const hint = await view.findByText('Loading data …');
+    // Nothing around it is busy, so that screen readers say it.
+    expect(hint.closest('[aria-busy]')).toBeNull();
     expect(view.queryByRole('region')).toBeNull();
   });
 

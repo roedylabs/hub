@@ -3,6 +3,7 @@
   center, on the phone as Roedy Webmail's bottom sheet: edge to edge
   (`--sheet-sh`), with a grab handle and the navigation bar's room under its
   buttons (`--sab`). Optionally with a word that must be typed to confirm.
+  In a window too low for it everything scrolls but the buttons (`DialogRoom`).
   Cancel, Escape and the backdrop cancel: on the phone the sheet glides down
   first (`closeSheet`), and dragged down it follows the finger and closes past
   30 % or when flicked (`dragSheet`). Without "Cancel" none of them does, nor
@@ -15,6 +16,7 @@
 <script lang="ts">
   import { focustrap } from '../actions/focustrap.ts';
   import { dialogDrag } from '../dialog-drag.ts';
+  import { DialogRoom } from '../dialog-room.svelte.ts';
   import type { ConfirmDialogValues } from '../shell.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
@@ -50,6 +52,14 @@
   let dialog: HTMLDivElement | undefined = $state();
   /** The phone's backdrop. */
   let scrim: HTMLButtonElement | undefined = $state();
+  const low = new DialogRoom();
+
+  /**
+   * On the phone a toast sits above all of the word's field and the buttons: they are side by side, the word is typed
+   * right above them. On the desktop only where it would touch one of them. In a low window, where the field scrolls,
+   * above the buttons and what shows of it.
+   */
+  const toastRow = $derived(isMobile ? sheetButtons(true) : dialogButtons);
 
   /** Whether Cancel, Escape, the backdrop and dragging close it: while the action runs `confirmCancel` would refuse. */
   const closes = () => cf.hasCancel && !ui.confirmBusy;
@@ -125,40 +135,41 @@
     aria-describedby="{uid}-d"
   >
     {#if isMobile}<span class="grip" aria-hidden="true"></span>{/if}
-    <span class="tile" class:danger={cf.danger}><Icon name={cf.icon} /></span>
-    <div id="{uid}-t" class="title">{cf.title}</div>
-    <div id="{uid}-d" class="text">{cf.text}</div>
-    <!--
-      On the phone a toast sits above all of it: the buttons are side by side, the word is typed right above them. On the
-      desktop only where it would touch one of the buttons or the field.
-    -->
-    <div class="foot" {@attach isMobile ? sheetButtons(true) : dialogButtons}>
-      {#if cf.hasWord}
-        <label class="word">
-          <span>{t.word({ word: cf.word })}</span>
-          <input
-            data-cf-focus="1"
-            value={confirmIn}
-            oninput={onConfirmIn}
-            onkeydown={confirmKey}
-            autocomplete="off"
-            spellcheck="false"
-            aria-label={t.word_label()}
-          />
-        </label>
-      {/if}
-      <div class="buttons">
-        {#if cf.hasCancel}<button class="cancel" onclick={dismiss}>{t.cancel()}</button>{/if}
-        <button
-          data-cf-ok="1"
-          class="ok"
-          class:danger={cf.danger}
-          class:disabled={cf.okDis}
-          aria-disabled={cf.okDis}
-          onclick={confirmOk}
-        >
-          {cf.ok}
-        </button>
+    <div class="scroll" class:tight={low.tight} {@attach low.room}>
+      <div class="all">
+        <span class="tile" class:danger={cf.danger}><Icon name={cf.icon} /></span>
+        <div id="{uid}-t" class="title">{cf.title}</div>
+        <div id="{uid}-d" class="text">{cf.text}</div>
+        <div class="foot" {@attach toastRow}>
+          {#if cf.hasWord}
+            <label class="word">
+              <span>{t.word({ word: cf.word })}</span>
+              <input
+                data-cf-focus="1"
+                value={confirmIn}
+                oninput={onConfirmIn}
+                onkeydown={confirmKey}
+                autocomplete="off"
+                spellcheck="false"
+                aria-label={t.word_label()}
+                {@attach low.field}
+              />
+            </label>
+          {/if}
+          <div class="buttons" {@attach low.buttons}>
+            {#if cf.hasCancel}<button class="cancel" onclick={dismiss}>{t.cancel()}</button>{/if}
+            <button
+              data-cf-ok="1"
+              class="ok"
+              class:danger={cf.danger}
+              class:disabled={cf.okDis}
+              aria-disabled={cf.okDis}
+              onclick={confirmOk}
+            >
+              {cf.ok}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -172,6 +183,8 @@
     background: var(--scrim);
     backdrop-filter: blur(4px);
     display: grid;
+    /* As high as the window, not as the dialog, whose largest height is this row's. */
+    grid-template-rows: minmax(0, 1fr);
     place-items: center;
     padding: 24px;
     animation: snFade 180ms ease-out;
@@ -195,21 +208,27 @@
   }
 
   .dialog {
+    --dlg-x: 24px;
+    --dlg-end: 22px;
     position: relative;
     width: 100%;
     max-width: 440px;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
     border-radius: 32px;
     background: var(--pop);
     box-shadow: var(--sh3);
-    padding: 26px 24px 22px;
     animation: snDlg 300ms cubic-bezier(0.2, 1.2, 0.3, 1);
   }
 
   .mobile .dialog {
+    --dlg-x: 16px;
+    --dlg-end: calc(16px + var(--sab, 0px));
     max-width: none;
+    max-height: calc(100% - 48px);
     border-radius: 28px 28px 0 0;
     box-shadow: var(--sheet-sh);
-    padding: 30px 16px calc(16px + var(--sab, 0px));
     touch-action: pan-y;
     animation: glide 500ms var(--ease-glide);
   }
@@ -223,6 +242,72 @@
     margin-left: -18px;
     border-radius: 9999px;
     background: var(--grab);
+  }
+
+  .scroll {
+    min-height: 0;
+  }
+
+  .all {
+    padding: 26px var(--dlg-x) var(--dlg-end);
+  }
+
+  /* Under the grab handle, also what scrolls. */
+  .mobile .scroll {
+    margin-top: 22px;
+  }
+
+  .mobile .all {
+    padding-top: 8px;
+  }
+
+  /* In a low window everything scrolls, the text and the word's field under the buttons, which stay. */
+  .scroll.tight {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .tight .all {
+    padding-bottom: 0;
+  }
+
+  /* No box of its own: the buttons could not leave it to stay at the lower edge. */
+  .tight .foot {
+    display: contents;
+  }
+
+  /*
+   * The strip above them is a shadow, so that everything stays exactly as high as otherwise: it would fit again because
+   * of this.
+   */
+  .tight .buttons {
+    position: sticky;
+    bottom: 0;
+    margin-inline: calc(-1 * var(--dlg-x));
+    padding: 0 var(--dlg-x) var(--dlg-end);
+    border-radius: 0 0 32px 32px;
+    background: var(--pop);
+    box-shadow:
+      0 -11px 0 var(--pop),
+      0 -12px 0 var(--bd),
+      0 -12px 0 var(--pop);
+  }
+
+  .mobile .tight .buttons {
+    border-radius: 0;
+  }
+
+  /*
+   * So low that the word's field would not show above them (a phone held sideways, with its keyboard): they scroll too,
+   * and without a ground of their own, which would lie square over the dialog's round corners.
+   */
+  @media (max-height: 239px) {
+    .tight .buttons {
+      position: static;
+      background: none;
+      box-shadow: none;
+    }
   }
 
   .tile {

@@ -194,19 +194,23 @@
     padding: 6px 6px 12px;
   }
 
+  /* The name of an app that is longer than the popover is wide takes more lines */
   .chip {
     flex-shrink: 0;
-    height: 36px;
+    max-width: 100%;
+    min-height: 36px;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 0 14px;
+    padding: 4px 14px;
     border-radius: 9999px;
     border: 1px solid var(--bd);
     background: var(--surface);
     color: var(--fg);
     font-size: 13.5px;
     font-weight: 800;
+    text-align: left;
+    overflow-wrap: anywhere;
     transition:
       background-color var(--dur, 220ms),
       border-color var(--dur, 220ms),
@@ -219,6 +223,7 @@
   }
 
   .mobile .chip {
+    max-width: none;
     height: 40px;
     padding: 0 15px 0 14px;
     font-size: 14px;
@@ -239,6 +244,7 @@
   }
 
   .chip-ico {
+    flex-shrink: 0;
     width: 24px;
     height: 24px;
     border-radius: 9px;
