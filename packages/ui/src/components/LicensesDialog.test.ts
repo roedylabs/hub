@@ -91,6 +91,7 @@ afterEach(() => {
   ui.reset();
   network.simulate(false);
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('LicensesDialog', () => {
@@ -429,6 +430,38 @@ describe('LicensesDialog mobile', () => {
     top.mockReturnValue(new DOMRect(0, -900, 300, 4000));
     await fireEvent.input(view.getByRole('textbox'), { target: { value: 'net-' } });
     expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+  });
+
+  it('keeps the search field in sight when the keyboard takes room from the sheet, while it has the focus', () => {
+    const watching = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly #run: () => void;
+        constructor(run: () => void) {
+          this.#run = run;
+        }
+        observe(el: Element) {
+          watching.set(el, this.#run);
+        }
+        unobserve() {}
+        disconnect() {
+          watching.clear();
+        }
+      },
+    );
+    const { view } = open({}, true);
+    const field = view.getByRole('textbox');
+    const scroll = (field.scrollIntoView = vi.fn());
+    // What scrolls is around the content: the sheet's body.
+    const resize = watching.get(view.container)!;
+    resize();
+    expect(scroll).not.toHaveBeenCalled();
+    field.focus();
+    resize();
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+    view.unmount();
+    expect(watching.size).toBe(0);
   });
 
   it('expands a row with project page and license text on mobile', () => {

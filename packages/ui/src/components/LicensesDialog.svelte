@@ -7,17 +7,18 @@
   the content; `tall`, so that the sheet does not shrink with the matches).
   The head and the search stay above the list; in a window too low for that (a
   phone held sideways, its keyboard) everything scrolls, and the search field
-  stays in sight while it has the focus (`DialogRoom`). A new search or
-  section starts at its first package. What failed without a connection loads
-  by itself once that is back. Escape closes (layout), × in the sheet lets it
-  glide down first (`sheetClose()`); the focus trap of the dialog or sheet
-  handles returning to the row on close.
+  stays in sight while it has the focus (`DialogRoom`, `inSheet`). A new
+  search or section starts at its first package. What failed without a
+  connection loads by itself once that is back. Escape closes (layout), × in
+  the sheet lets it glide down first (`sheetClose()`); the focus trap of the
+  dialog or sheet handles returning to the row on close.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/LicensesDialog.svelte`)
   with its own texts.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { focustrap } from '../actions/focustrap.ts';
   import { radiogroup } from '../actions/radiogroup.ts';
   import { scrollbar } from '../actions/scrollbar.ts';
@@ -55,6 +56,17 @@
   const glide = sheetClose();
 
   const low = new DialogRoom();
+
+  /** In a sheet its body scrolls: when the keyboard takes room from it, the search field with the focus stays in sight. */
+  const inSheet: Attachment<HTMLElement> = (top) => {
+    const body = top.parentElement;
+    if (!body || typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(() => {
+      if (search?.matches(':focus')) search.scrollIntoView({ block: 'nearest' });
+    });
+    observer.observe(body);
+    return () => observer.disconnect();
+  };
 
   // On open: on desktop to the dialog, on mobile to the heading (no keyboard).
   onMount(() => {
@@ -233,7 +245,7 @@
     </div>
   </div>
 {:else}
-  <div class="m-top" {@attach sheetButtons(false)}>
+  <div class="m-top" {@attach sheetButtons(false)} {@attach inSheet}>
     {@render head()}
     {#if lic.ready}{@render tools()}{/if}
   </div>
@@ -293,12 +305,12 @@
     padding: 24px 18px 16px 26px;
   }
 
-  /* Above the packages that scroll under it */
+  /* Above the packages that scroll under it, with the space below the sections */
   .m-top {
+    display: flow-root;
     position: sticky;
     top: 0;
     z-index: 1;
-    padding-bottom: 10px;
     background: var(--pop);
   }
 
@@ -443,7 +455,7 @@
   }
 
   .segs.m {
-    margin-top: 10px;
+    margin: 10px 0;
   }
 
   /* `lic.segs[].bg`, `.fg`, `.sh` from `on` */
@@ -569,11 +581,6 @@
     text-align: center;
   }
 
-  /* Above packages (`lic.note` under "All") */
-  .card:not(:last-child) {
-    margin-bottom: 10px;
-  }
-
   .card.fail {
     padding: 40px 24px;
     animation: snFade 200ms ease-out;
@@ -588,6 +595,11 @@
 
   .card.m.fail {
     padding: 34px 20px;
+  }
+
+  /* Above packages (`lic.note` under "All") */
+  .card:not(:last-child) {
+    margin-bottom: 10px;
   }
 
   .tile {
@@ -888,7 +900,7 @@
     padding: 14px 16px;
     border-radius: 14px;
     background: var(--surface);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
     line-height: 1.6;
     white-space: pre-wrap;
