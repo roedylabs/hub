@@ -4,9 +4,11 @@ import { emailParts } from '@roedy/ui/email';
 import { sheetCloses } from '@roedy/ui/swipe';
 import { accentProblems } from '@roedy/ui/testing';
 import { zoomOf } from '@roedy/ui/zoom';
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { readFileSync } from 'node:fs';
 import { expect, test, vi } from 'vitest';
 import Page from './routes/+page.svelte';
+import Setup from './routes/setup/+page.svelte';
 
 test('the published components render with their German texts', () => {
   // As the layout does (its style sheets are left to `vite build`).
@@ -36,4 +38,54 @@ test('the app’s own colour carries its texts in light and dark', () => {
   // As the layout sets it.
   const color: Accent = { base: '#8fb8de', ink: '#0d2438' };
   expect(accentProblems(color)).toEqual([]);
+});
+
+test('an app’s own setup leads from the pairing code to the summary, in both languages', async () => {
+  connectSettings({ lang: () => 'de', mode: () => 'dark' });
+  const answers = [422, 200];
+  const sent: unknown[] = [];
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    sent.push([path, init.body]);
+    return new Response(null, { status: answers.shift() ?? 500 });
+  });
+  render(Setup);
+  const heading = () => screen.getByRole('heading', { level: 1 });
+  const next = () => fireEvent.click(screen.getByRole('button', { name: 'Weiter' }));
+  expect(heading().textContent?.trim()).toBe('Roedy Board einrichten');
+
+  const field = screen.getByLabelText<HTMLInputElement>('Kopplungscode');
+  await next();
+  expect(document.activeElement).toBe(field);
+  expect(sent).toEqual([]);
+  await fireEvent.input(field, { target: { value: '7K2M-Q9XA-4HT1-VB8N' } });
+  await next();
+  expect((await screen.findByRole('alert')).textContent?.trim()).toBe('Dieser Code ist falsch oder abgelaufen.');
+  await next();
+  await waitFor(() => expect(heading().textContent?.trim()).toBe('Alles bereit?'));
+  expect(document.activeElement).toBe(heading());
+  expect(sent).toEqual(Array(2).fill(['setup/pair', '{"code":"7K2M-Q9XA-4HT1-VB8N"}']));
+
+  // The package's words and the app's own.
+  const list = screen.getByRole('list', { name: 'Zusammenfassung' });
+  expect(list.textContent).toContain('Von Roedy Board angelegt');
+  expect(screen.getByRole('button', { name: 'Roedy Hub ändern' })).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'DE Switch to English' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Light theme' }));
+  expect(heading().textContent?.trim()).toBe('All set?');
+  expect({ ...document.documentElement.dataset, lang: document.documentElement.lang }).toMatchObject({
+    mode: 'light',
+    lang: 'en',
+  });
+
+  // "Change" leads back; the code that has paired is not sent again.
+  await fireEvent.click(screen.getByRole('button', { name: 'Change Roedy Hub' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await waitFor(() => expect(heading().textContent?.trim()).toBe('All set?'));
+  expect(sent).toHaveLength(2);
+  vi.unstubAllGlobals();
+});
+
+test('the package’s README shows that setup as it is here', () => {
+  const page = readFileSync('src/routes/setup/+page.svelte', 'utf8');
+  expect(readFileSync('node_modules/@roedy/ui/README.md', 'utf8')).toContain('```svelte\n' + page + '```\n');
 });
