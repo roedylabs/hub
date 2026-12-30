@@ -490,7 +490,6 @@
   title={m.nav_maintenance()}
   lead={m.nav_maintenance_desc()}
   cards={slots}
-  busy={p.status === 'loading' || p.retrying}
   bar={dirty ? 'unsaved' : null}
   {isMobile}
 />

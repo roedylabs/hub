@@ -978,13 +978,7 @@
   />
 {/snippet}
 
-<SettingsPage
-  title={m.nav_profile()}
-  lead={m.nav_profile_desc()}
-  cards={slots}
-  busy={p.status === 'loading' || p.retrying}
-  {isMobile}
-/>
+<SettingsPage title={m.nav_profile()} lead={m.nav_profile_desc()} cards={slots} {isMobile} />
 
 <input
   bind:this={fileInput}

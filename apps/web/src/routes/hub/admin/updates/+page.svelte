@@ -321,11 +321,4 @@
   </SettingsCard>
 {/snippet}
 
-<SettingsPage
-  title={m.nav_updates()}
-  lead={m.nav_updates_desc()}
-  cards={slots}
-  busy={p.status === 'loading' || p.retrying}
-  {action}
-  {isMobile}
-/>
+<SettingsPage title={m.nav_updates()} lead={m.nav_updates_desc()} cards={slots} {action} {isMobile} />

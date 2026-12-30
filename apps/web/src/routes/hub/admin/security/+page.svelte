@@ -112,10 +112,4 @@
   </SettingsCard>
 {/snippet}
 
-<SettingsPage
-  title={m.nav_security()}
-  lead={m.nav_admin_security_desc()}
-  cards={slots}
-  busy={s.status === 'loading'}
-  {isMobile}
-/>
+<SettingsPage title={m.nav_security()} lead={m.nav_admin_security_desc()} cards={slots} {isMobile} />

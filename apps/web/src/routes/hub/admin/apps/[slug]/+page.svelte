@@ -556,7 +556,6 @@
   title={name || m.nav_apps()}
   cards={slots}
   crumb={{ label: m.nav_apps(), href: LIST }}
-  busy={status === 'loading' || p?.retrying}
   titleHidden
   {isMobile}
 />

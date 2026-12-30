@@ -599,9 +599,10 @@ describe('Administration › Apps › an app', () => {
 
   it('shows the skeleton while a slow first load lasts', async () => {
     const view = open('mail', { 'GET admin/apps/mail': [later().reply] });
-    expect(view.container.querySelector('.page')).toHaveAttribute('aria-busy', 'true');
     expect(view.queryByText('Loading data …')).toBeNull();
-    expect(await view.findByText('Loading data …')).toBeInTheDocument();
+    const hint = await view.findByText('Loading data …');
+    // Nothing around it is busy, so that screen readers say it.
+    expect(hint.closest('[aria-busy]')).toBeNull();
   });
 
   it('says that who has access could not be loaded once that has failed, however late', async () => {

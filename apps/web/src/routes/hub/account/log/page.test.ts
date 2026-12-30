@@ -87,8 +87,6 @@ function later() {
 type View = ReturnType<typeof renderPage>;
 const loaded = (view: View) => view.findByText('Sign-in blocked');
 const chip = (view: View, name: string) => view.getByRole('checkbox', { name });
-/** Whether the page says that it is loading (`aria-busy`). */
-const busy = (view: View) => view.container.querySelector('[aria-busy]')?.getAttribute('aria-busy');
 const helpCard = (view: View) => view.getByRole('region', { name: 'Something unfamiliar?' });
 /** Opens the confirmation of "Sign out other devices" once the devices are known. */
 async function askToSignOut(view: View): Promise<HTMLElement> {
@@ -255,16 +253,14 @@ describe('Account › Log', () => {
     expect(within(view.getByRole('region', { name: 'Last 7 days' })).queryByText(/newest 1000/)).toBeNull();
   });
 
-  it('is busy until the entries are there, without calling the log empty', async () => {
+  it('waits for the entries without calling the log empty', async () => {
     const { answer, reply } = later();
     const view = renderPage({ 'GET auth/log': [reply] });
-    expect(busy(view)).toBe('true');
     expect(titles(view)).toEqual([]);
     expect(view.queryByRole('region', { name: 'No entries' })).toBeNull();
     expect(view.queryByRole('alert')).toBeNull();
     answer({ body: { days: 90, more: false, entries: ENTRIES } });
     await loaded(view);
-    expect(busy(view)).toBe('false');
     expect(titles(view)).toEqual(ALL);
   });
 
@@ -282,13 +278,13 @@ describe('Account › Log', () => {
     // Nothing else shows, neither the filters nor the help.
     expect(view.queryByRole('group', { name: 'Category' })).toBeNull();
     expect(view.getAllByRole('region')).toEqual([failed]);
-    expect(busy(view)).toBe('false');
 
     // While it tries again, another click sends nothing.
     await fireEvent.click(within(failed).getByRole('button', { name: 'Try again' }));
     const trying = within(failed).getByRole('button', { name: 'Loading …' });
     expect(trying).toHaveAttribute('aria-busy', 'true');
-    expect(busy(view)).toBe('true');
+    // Nothing around it is busy, so that screen readers say it.
+    expect(failed.closest('[aria-busy]')).toBeNull();
     await fireEvent.click(trying);
     expect(view.calls.filter((call) => call.path === 'auth/log')).toHaveLength(2);
 

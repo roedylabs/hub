@@ -885,13 +885,7 @@
   </SettingsCard>
 {/snippet}
 
-<SettingsPage
-  title={m.nav_notifications()}
-  lead={m.nav_notifications_desc()}
-  cards={slots}
-  busy={topics.status === 'loading'}
-  {isMobile}
-/>
+<SettingsPage title={m.nav_notifications()} lead={m.nav_notifications_desc()} cards={slots} {isMobile} />
 
 <style>
   .btns {
@@ -1040,7 +1034,8 @@
     opacity: 0.62;
   }
 
-  /* The phone's bell only for its sheet: the button hidden, the panel as usual (no inherited opacity or pointer-events). */
+  /* The phone's bell only for its sheet: the button hidden from everyone. It keeps its place, where the panel lies once
+     the phone is turned on its side. */
   :global(roedy-notification-bell.bell-only) {
     position: fixed;
     top: 8px;
@@ -1048,7 +1043,6 @@
   }
 
   :global(roedy-notification-bell.bell-only::part(button)) {
-    opacity: 0;
-    pointer-events: none;
+    visibility: hidden;
   }
 </style>

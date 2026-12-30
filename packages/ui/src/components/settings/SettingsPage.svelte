@@ -46,7 +46,6 @@
     crumb?: ({ label: string; href: string; onclick?: (event: MouseEvent) => void } | null) | undefined;
     /** The heading takes the focus (opened from the sidebar). */
     focusTitle?: boolean | undefined;
-    busy?: boolean | undefined;
     /** The page's main action, beside the title on the desktop. */
     action?: SettingsAction | null | undefined;
     /** The heading is for screen readers on the desktop too: the page's hero carries the name. */
@@ -66,7 +65,6 @@
     cards,
     crumb = null,
     focusTitle = false,
-    busy = false,
     action = null,
     titleHidden = false,
     bar = null,
@@ -120,6 +118,7 @@
   });
 </script>
 
+<!-- No `aria-busy` while the cards load: screen readers may keep back what is said in them, that they load and why not. -->
 <div
   class="page"
   class:mob={isMobile}
@@ -128,7 +127,6 @@
   class:hero={titleHidden && !isMobile}
   class:bar={!!bar}
   class:sel={bar === 'selection'}
-  aria-busy={busy ? 'true' : 'false'}
 >
   {#if crumb && !isMobile}
     <a class="crumb" href={crumb.href} onclick={crumb.onclick}>
