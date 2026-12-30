@@ -244,8 +244,8 @@ describe('shadow tokens', () => {
       // default mode, explicit other mode and the system-mode media query
       expect(css.split(`${name}: ${value};`), name).toHaveLength(4);
     }
-    // The sheet's colour carried on below it.
-    expect(SHEET_VARS['--sheet-sh']).toMatch(/, 0 60px 0 60px var\(--pop\)$/);
+    // The sheet's colour carried on below it, and nowhere else: spread, it would fill the corners.
+    expect(SHEET_VARS['--sheet-sh']).toMatch(/, 0 60px 0 0 var\(--pop\)$/);
   });
 
   it('defines the shadows under what sits on --ink the same in both modes', () => {

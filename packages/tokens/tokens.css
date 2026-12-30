@@ -110,7 +110,7 @@
   --sh-ink-soft: 0 10px 24px -12px rgba(43,34,28,0.55);
   --sh-tip: 0 10px 24px -10px rgba(43,34,28,0.55);
   --sh-toast: 0 20px 40px -12px rgba(43,34,28,0.5);
-  --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 60px var(--pop);
+  --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 0 var(--pop);
   --grab: color-mix(in oklab, var(--fg) 26%, transparent);
   --accsoft: color-mix(in oklab, var(--acc) var(--accsoft-dark, 22%), var(--surface));
   --deep: color-mix(in oklab, var(--acc) var(--deep-dark, 80%), #ffffff);
@@ -152,7 +152,7 @@
   --sh-ink-soft: 0 10px 24px -12px rgba(43,34,28,0.55);
   --sh-tip: 0 10px 24px -10px rgba(43,34,28,0.55);
   --sh-toast: 0 20px 40px -12px rgba(43,34,28,0.5);
-  --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 60px var(--pop);
+  --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 0 var(--pop);
   --grab: color-mix(in oklab, var(--fg) 26%, transparent);
   --accsoft: color-mix(in oklab, var(--acc) var(--accsoft-light, 26%), var(--surface));
   --deep: color-mix(in oklab, var(--acc) var(--deep-light, 52%), #2b1405);
@@ -195,7 +195,7 @@
     --sh-ink-soft: 0 10px 24px -12px rgba(43,34,28,0.55);
     --sh-tip: 0 10px 24px -10px rgba(43,34,28,0.55);
     --sh-toast: 0 20px 40px -12px rgba(43,34,28,0.5);
-    --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 60px var(--pop);
+    --sheet-sh: 0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 0 var(--pop);
     --grab: color-mix(in oklab, var(--fg) 26%, transparent);
     --accsoft: color-mix(in oklab, var(--acc) var(--accsoft-light, 26%), var(--surface));
     --deep: color-mix(in oklab, var(--acc) var(--deep-light, 52%), #2b1405);

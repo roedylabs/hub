@@ -23,11 +23,12 @@ export const INK_SHADOWS = {
 /**
  * A bottom sheet on the phone, the same in light and dark (Roedy Webmail's): `--sheet-sh` a hairline along its
  * top edge, its shadow upward and its own colour carried on below it, so that springing back or a pull upward
- * never opens a gap at the screen's edge; `--grab` its grab handle. Both follow the mode's `--fg` and `--pop`.
+ * never opens a gap at the screen's edge – only below it, its round corners stay free; `--grab` its grab handle.
+ * Both follow the mode's `--fg` and `--pop`.
  */
 export const SHEET_VARS = {
   '--sheet-sh':
-    '0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 60px var(--pop)',
+    '0 -1px 0 color-mix(in oklab, var(--fg) 9%, transparent), 0 -14px 44px -18px rgba(18,10,4,0.42), 0 60px 0 0 var(--pop)',
   '--grab': 'color-mix(in oklab, var(--fg) 26%, transparent)',
 } as const satisfies CssVars;
 
