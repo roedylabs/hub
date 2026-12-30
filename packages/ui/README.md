@@ -83,9 +83,11 @@ and `connectAccount({ id, refused })`.
 ```
 
 The app's page loads the tokens' style sheet (`@roedy/tokens/tokens.css`) and
-the package's base (`@roedy/ui/base.css`: the utility classes `sr-only` and
-`no-scrollbar`, and the focus ring); the components use the tokens' custom
-properties for colours, fonts and motion, in light and dark.
+the package's base (`@roedy/ui/base.css`), which the components build on: the
+page's ground and font, buttons and fields without the browser's look, links,
+the utility classes `sr-only` and `no-scrollbar`, and the focus ring. The
+components use the tokens' custom properties for colours, fonts and motion, in
+light and dark.
 
 `base.css` rings whatever the keyboard has reached, in the app's own markup too.
 A component styles `:focus-visible` only where it differs:
