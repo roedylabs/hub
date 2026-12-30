@@ -124,7 +124,7 @@ tokens: README of `@roedy/tokens` › Focus ring.
 
 | Area | Modules |
 |---|---|
-| Components | `AccountMenu`, `AppIcon` (`logo`: an app's own, its plate's two colours and the shapes of its mark on a 48 × 48 grid; `src`: a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog`, `LoadCard`, `PickerList`, `SettingsNav`, `Sheet` (a × in its content lets it glide down with `sheetClose()`), `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo", which Tab reaches from an open dialog too, and swiping, above every dialog; its place above a page's bar – `bottomBar` –, a sheet's action – `sheetButtons` – or, on the desktop, a dialog's buttons that it would touch – `dialogButtons` – comes from `toastLift.bottom`), `Tooltip` |
+| Components | `AccountMenu`, `AppIcon` (`logo`: an app's own, its plate's two colours and the shapes of its mark on a 48 × 48 grid; `src`: a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog` (see [The licences of an app](#the-licences-of-an-app)), `LoadCard`, `PickerList`, `SettingsNav`, `Sheet` (a × in its content lets it glide down with `sheetClose()`; `tall` keeps it as high as it may get while its content changes), `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo", which Tab reaches from an open dialog too, and swiping, above every dialog; its place above a page's bar – `bottomBar` –, a sheet's action – `sheetButtons` – or, on the desktop, a dialog's buttons that it would touch – `dialogButtons` – comes from `toastLift.bottom`), `Tooltip` |
 | Actions | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `closeOnOutside` (closes an open popup with a click outside it or once the focus moves on, but not under a dialog with `aria-modal` laid over the page), `dialogDrag` and the swipe gestures (`swipe.ts`: `dragSheet`, `closeSheet`, `stopClosing`, `swipeToast`; plain DOM without Svelte also as `@roedy/ui/swipe`) |
 | Shell state | `ui` (layout by the window's width, `width` and `height` in the pixels of the zoomed page, `isTight` where a small window or a large font leaves less room than the layout is drawn for, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more and names the page's account; `pollVisible`), `devLog` (developer log) |
 | Shared settings and account | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`), `account` (whose the page is: `pageAccount`, `ACCOUNT_HEADER`, `connectAccount`) |
@@ -181,6 +181,50 @@ has the focus stays in sight above the buttons, also while the keyboard opens.
 In windows so low that the buttons would leave no room above them, let them
 scroll as well (`position: static`): the one with the focus ring then stays in
 sight instead.
+
+## The licences of an app
+
+`LicensesDialog` shows the packages of others that an app ships, with their
+licence texts, as the hub's Administration › Updates does. The app's build
+writes the list, its server serves the file with the web app, and one store per
+session loads it when the dialog opens for the first time:
+
+```svelte
+<script module lang="ts">
+  import { appFetch, LicenseDialogState, LicensesDialog, LicenseStore, Sheet, ui } from '@roedy/ui';
+
+  const licenses = new LicenseStore({ url: '/mail/licenses.json', fetch: appFetch });
+</script>
+
+<script lang="ts">
+  const dialog = new LicenseDialogState(licenses);
+  const lic = $derived(dialog.values('Roedy Mail'));
+</script>
+
+<button onclick={dialog.show}>Licenses</button>
+{#if dialog.open && ui.isMobile}
+  <Sheet label={lic.title} onclose={lic.close} tall><LicensesDialog {lic} mobile /></Sheet>
+{:else if dialog.open}
+  <LicensesDialog {lic} mobile={false} />
+{/if}
+```
+
+On the desktop the page closes it on Escape (`lic.close`). The file:
+
+```json
+{
+  "version": 1,
+  "packages": [
+    { "name": "a-package", "version": "2.1.1", "license": "MIT", "url": "https://example.com", "origin": "web", "texts": [0] },
+    { "name": "a-crate", "version": "0.8.9", "license": "MIT OR Apache-2.0", "origin": "server", "texts": [1] }
+  ],
+  "texts": ["MIT License …", "Apache License …"]
+}
+```
+
+`origin` is `web` or `server`; `texts` of a package are places in the file's
+`texts`, which has each text once. How the hub's build collects them, from the
+bundle and with `cargo about`, is in its `apps/web/vite/licenses.ts`.
 
 ## Texts
 

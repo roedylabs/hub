@@ -75,6 +75,8 @@ export interface PageDialog {
   content: Snippet<[boolean]>;
   /** Mobile: the content draws its own sheet (colour editor), without the layout's. */
   bare?: boolean;
+  /** Mobile: the layout's sheet keeps its full height while the content changes (a search in a list). */
+  tall?: boolean;
 }
 
 export class Ui {
