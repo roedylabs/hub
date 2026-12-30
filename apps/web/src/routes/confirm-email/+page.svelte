@@ -7,11 +7,12 @@
   again when it ends); if the check failed, "Try again" (failing again shakes
   the card). A valid link: the new address (and, for the signed-in owner, the
   current one struck through), "Confirm email address" (Enter too) and what
-  to do if it wasn't you; a failed confirmation says so under the button.
-  Then "Email address confirmed" (or "Already confirmed") with a link to the
-  home page; "Address already in use" and "Link invalid or expired" lead to
-  the profile and back to sign-in. Without an answer "No connection" shows
-  over the page. Flow in `#lib/email-confirm.svelte.ts`.
+  to do if it wasn't you; a failed confirmation says so under the button, one
+  that meets the lock leads back to the lock's sentence. Then "Email address
+  confirmed" (or "Already confirmed") with a link to the home page; "Address
+  already in use" and "Link invalid or expired" lead to the profile and back
+  to sign-in. Without an answer "No connection" shows over the page. Flow in
+  `#lib/email-confirm.svelte.ts`.
 
   The frame stays while its content changes, so it comes in only once and the
   tile changes its colour in place; the page itself moves the focus then.

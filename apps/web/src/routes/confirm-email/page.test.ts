@@ -234,6 +234,14 @@ const STATES: Record<string, () => State> = {
     en: { ...EN, texts: [], alert: 'Too many attempts – try again in 5 minutes.' },
     de: { ...DE, texts: [], alert: 'Zu viele Versuche – versuchen Sie es in 5 Minuten erneut.' },
   }),
+  'locked at the button': () => ({
+    check: [{ body: OWNER }],
+    confirm: [LOCKED],
+    press: true,
+    is: 'off',
+    en: { ...EN, texts: [], alert: 'Too many attempts – try again in 5 minutes.' },
+    de: { ...DE, texts: [], alert: 'Zu viele Versuche – versuchen Sie es in 5 Minuten erneut.' },
+  }),
 };
 
 describe.each([
@@ -405,6 +413,34 @@ describe('from one state to the next', () => {
     expect(view.queryByRole('alert')).toBeNull();
     expect(said()).toBe('Address already in use');
     expect(paths(calls)).toEqual(['auth/email/check', 'auth/email/check']);
+    view.unmount();
+  });
+
+  it('a lock met by the button: placeholders and the sentence, the focus stays; then the link is there again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { view, calls } = show({
+      'POST auth/email/check': [{ body: OWNER }, { body: OWNER }],
+      'POST auth/email/confirm': [{ status: 429, body: { error: 'rate_limited', retry_after: 3 } }],
+    });
+    await asked();
+    const main = button(EN.main);
+    main.focus();
+    await press(EN.main);
+    expect(await view.findByRole('alert')).toHaveTextContent('Too many attempts – try again in');
+    expect(view.container.querySelectorAll('.sk, .skbox')).toHaveLength(2);
+    expect(view.queryByText('new@example.com')).toBeNull();
+    expect(main).toHaveFocus();
+    expect(main).toHaveAttribute('aria-disabled', 'true');
+    await press(EN.main);
+    expect(paths(calls)).toEqual(['auth/email/check', 'auth/email/confirm']);
+    await vi.advanceTimersByTimeAsync(3300);
+    await asked();
+    expect(view.queryByRole('alert')).toBeNull();
+    // It comes by itself: said, the focus stays on the button, which works again.
+    await vi.waitFor(() => expect(said()).toBe('New address: new@example.com'));
+    expect(main).toHaveFocus();
+    expect(main).not.toHaveAttribute('aria-disabled');
+    expect(paths(calls)).toEqual(['auth/email/check', 'auth/email/confirm', 'auth/email/check']);
     view.unmount();
   });
 
