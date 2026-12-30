@@ -89,6 +89,13 @@ describe('readPackage', () => {
     });
   });
 
+  it('keeps the indent of the first line, which centers it, but not the empty lines around the text', () => {
+    const LICENSE = '\r\n  \r\n      Apache License\r\n    Version 2.0\r\n\r\n';
+    expect(npm({ name: 'demo', version: '1.0.0' }, { LICENSE })?.licenseTexts).toEqual([
+      '      Apache License\n    Version 2.0',
+    ]);
+  });
+
   it('leaves out the hub’s own packages', () => {
     expect(npm({ name: '@roedy/ui', version: '0.1.0', license: 'AGPL-3.0-only' }, { LICENSE: 'AGPL' })).toBeUndefined();
   });
@@ -224,23 +231,27 @@ describe('fixedParts', () => {
 });
 
 describe('buildLicenseList', () => {
-  it('sorts, removes duplicates and merges identical texts', () => {
+  it('sorts by name whatever the origin, removes duplicates and merges identical texts', () => {
     const list = buildLicenseList([
       { name: 'b', version: '1.0.0', license: 'MIT', origin: 'web', licenseTexts: ['MIT'] },
       { name: 'axum', version: '0.8.9', license: 'MIT', origin: 'server', licenseTexts: ['MIT'] },
       { name: 'a', version: '10.0.0', license: 'ISC', origin: 'web', licenseTexts: ['ISC', 'ISC'] },
       { name: 'a', version: '9.0.0', license: 'ISC', origin: 'web', licenseTexts: [] },
       { name: 'b', version: '1.0.0', license: 'MIT', origin: 'web', licenseTexts: ['MIT'] },
+      { name: 'b', version: '1.0.0', license: 'BSD-3-Clause', origin: 'server', licenseTexts: ['BSD'] },
+      { name: 'C', version: '', license: 'MIT', origin: 'server', licenseTexts: ['MIT'] },
     ]);
     expect(list).toEqual({
       version: 1,
       packages: [
-        { name: 'axum', version: '0.8.9', license: 'MIT', origin: 'server', texts: [0] },
         { name: 'a', version: '9.0.0', license: 'ISC', origin: 'web', texts: [] },
-        { name: 'a', version: '10.0.0', license: 'ISC', origin: 'web', texts: [1] },
-        { name: 'b', version: '1.0.0', license: 'MIT', origin: 'web', texts: [0] },
+        { name: 'a', version: '10.0.0', license: 'ISC', origin: 'web', texts: [0] },
+        { name: 'axum', version: '0.8.9', license: 'MIT', origin: 'server', texts: [1] },
+        { name: 'b', version: '1.0.0', license: 'BSD-3-Clause', origin: 'server', texts: [2] },
+        { name: 'b', version: '1.0.0', license: 'MIT', origin: 'web', texts: [1] },
+        { name: 'C', version: '', license: 'MIT', origin: 'server', texts: [1] },
       ],
-      texts: ['MIT', 'ISC'],
+      texts: ['ISC', 'MIT', 'BSD'],
     });
   });
 });

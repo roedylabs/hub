@@ -25,14 +25,14 @@ export const FIXED_PARTS: FixedPart[] = [
   },
   // The C library: the binary is linked statically, so that it runs in an image without one.
   { name: 'musl', license: 'MIT', url: 'https://musl.libc.org', texts: ['musl.txt'] },
-  // Unwinds the stack when Rust code panics, linked statically like the C library.
+  // Rust's standard library walks the stack with it for a backtrace; linked statically like the C library.
   {
     name: 'LLVM libunwind',
     license: 'Apache-2.0 WITH LLVM-exception',
     url: 'https://github.com/llvm/llvm-project',
     texts: ['llvm-libunwind.txt'],
   },
-  // Links the binary and adds its own versions of functions of the C library and of the compiler's.
+  // Links the binary and puts its own versions of some functions of the C library and the compiler into it.
   { name: 'Zig runtime', license: 'MIT', url: 'https://codeberg.org/ziglang/zig', texts: ['zig.txt'] },
   // In the image only: the certificates of Alpine's package `ca-certificates`, by which the hub trusts other servers.
   {

@@ -41,6 +41,13 @@ const BUILT_INTO_VITE = '\n# Licenses of bundled dependencies';
 /** Fixed sort order regardless of the build machine's locale. */
 const collator = new Intl.Collator('en', { numeric: true });
 
+/** A license text without the empty lines around it; the first line keeps its indent, which often centers it. */
+const tidy = (text: string) =>
+  text
+    .replace(/\r\n?/g, '\n')
+    .replace(/^(?:[^\S\n]*\n)+/, '')
+    .trimEnd();
+
 /** Root of a package; with chains like `['vite', 'rolldown']` each link is resolved from the previous one. */
 export function resolvePackageRoot(chain: string[], from: string = import.meta.url): string {
   let base = from;
@@ -109,7 +116,7 @@ export function readPackage(root: string): CollectedPackage | undefined {
     .filter((file) => LICENSE_FILE.test(file))
     .sort()
     .map((file) => readFileSync(join(root, file), 'utf8'))
-    .map((text) => (name === 'vite' ? text.split(BUILT_INTO_VITE)[0]! : text).trim())
+    .map((text) => tidy(name === 'vite' ? text.split(BUILT_INTO_VITE)[0]! : text))
     .filter(Boolean);
   const url = typeof pkg.homepage === 'string' ? pkg.homepage : repositoryUrl(pkg.repository);
   return {
@@ -148,10 +155,10 @@ function furtherTexts(root: string): string[] {
     .map((entry) => join(entry.parentPath, entry.name))
     .filter((file) => !NOT_BUILT.test(relative(root, file).replaceAll('\\', '/')))
     .sort()
-    .map((file) => readFileSync(file, 'utf8').trim());
+    .map((file) => tidy(readFileSync(file, 'utf8')));
 }
 
-const copiedText = (file: string) => readFileSync(join(import.meta.dirname, 'license-texts', file), 'utf8').trim();
+const copiedText = (file: string) => tidy(readFileSync(join(import.meta.dirname, 'license-texts', file), 'utf8'));
 
 /** The crates from the output of `cargo about generate --format json`, without the hub's own. */
 export function readCargoAbout(json: string): CollectedPackage[] {
@@ -161,7 +168,7 @@ export function readCargoAbout(json: string): CollectedPackage[] {
     // It also takes a short source file with a notice at its top for a license text. And where it finds no file, it
     // gives the license's template, which only Apache-2.0 can do with: in the others the copyright line is missing.
     if (file ? SOURCE_FILE.test(file) : id !== 'Apache-2.0') continue;
-    for (const { crate } of used_by) found.set(crate.name, [...(found.get(crate.name) ?? []), text.trim()]);
+    for (const { crate } of used_by) found.set(crate.name, [...(found.get(crate.name) ?? []), tidy(text)]);
   }
   return about.crates.flatMap(({ package: crate }) => {
     const { name, version, license, repository, homepage } = crate;
@@ -192,7 +199,10 @@ export function fixedParts(): CollectedPackage[] {
   }));
 }
 
-/** The list as the file has it: every text once, all in a fixed order, so that the same state gives the same file. */
+/**
+ * The list as the file has it: every text once and the packages by name, as the dialog shows them, all in a fixed
+ * order, so that the same state gives the same file.
+ */
 export function buildLicenseList(packages: CollectedPackage[]): LicenseList & { version: 1 } {
   const texts: string[] = [];
   const textIndex = new Map<string, number>();
@@ -200,9 +210,9 @@ export function buildLicenseList(packages: CollectedPackage[]): LicenseList & { 
   for (const pkg of packages) unique.set(`${pkg.origin}:${pkg.name}@${pkg.version}`, pkg);
   const sorted = [...unique.values()].sort(
     (a, b) =>
-      collator.compare(a.origin, b.origin) ||
       collator.compare(a.name, b.name) ||
-      collator.compare(a.version, b.version),
+      collator.compare(a.version, b.version) ||
+      collator.compare(a.origin, b.origin),
   );
   return {
     version: 1,
