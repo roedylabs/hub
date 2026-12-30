@@ -14,6 +14,7 @@ import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 import { setNarrow, setPhone } from '#lib/test/signed-in.ts';
+import { subscribe } from '../frame/live.ts';
 import ErrorPage from './+error.svelte';
 import Layout from './+layout.svelte';
 
@@ -1342,8 +1343,13 @@ describe('shell of settings and administration (desktop)', () => {
     await expect(api('GET', 'admin/users')).rejects.toThrow();
     await view.findByRole('alertdialog', { name: 'No connection' });
     const before = calls.filter((c) => c.path === 'public/config').length;
+    // A page that came later and loads for the count has it before the connection is back, and need not load for both.
+    const heard: string[] = [];
+    onTestFinished(subscribe(() => heard.push('count')));
+    onTestFinished(network.onReturn(() => heard.push('back')));
     streams[0]!.dispatchEvent(new MessageEvent('unread', { data: '{"unread":0}' }));
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    expect(heard).toEqual(['count', 'back']);
     expect(network.offline).toBe(false);
     expect(calls.filter((c) => c.path === 'public/config')).toHaveLength(before);
   });

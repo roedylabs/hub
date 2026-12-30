@@ -278,6 +278,30 @@ describe('what loads beside the main contents', () => {
     }
   });
 
+  it('goes on when it only refreshes a value, if that is to count, and is sent once more only if it fails', async () => {
+    for (const fails of [false, true]) {
+      const { request, at } = calls<string>();
+      const aside = new Aside(request);
+      const first = aside.load();
+      at(0).resolve('old');
+      await first;
+      // What is there, with nothing on its way, is not asked for again.
+      aside.again(true);
+      expect([request.mock.calls.length, aside.busy]).toEqual([1, false]);
+      void aside.load();
+      aside.again(true);
+      if (fails) at(1).reject(new Error('down'));
+      else at(1).resolve('new');
+      await tick();
+      expect([request.mock.calls.length, aside.status, aside.busy]).toEqual(
+        fails ? [3, 'ready', true] : [2, 'ready', false],
+      );
+      if (fails) at(2).resolve('new');
+      await tick();
+      expect([aside.status, aside.value, aside.busy]).toEqual(['ready', 'new', false]);
+    }
+  });
+
   it('is asked for anew after a change: what was on its way before no longer counts, nor is it repeated', async () => {
     const answers = [
       (at: { resolve(v: string): void }) => at.resolve('old'),

@@ -174,8 +174,9 @@ export class NotificationsPage {
   /** The connection is back (`network.onReturn`): what is missing comes by itself. */
   reload(): void {
     this.topics.reload();
-    // A list there is loads again with the count of the bell's stream, often the very answer that brought it back.
-    if (this.recent.status !== 'ready') this.recent.again();
+    // The count of the bell's stream loads it as well, and is often the answer that brought the connection back: that
+    // request goes on.
+    this.recent.again(true);
     this.devices.again();
     // Without the hub this browser could not register, and its switch says "off" although it allows push.
     if (push.permission === 'granted' && !push.current && !push.busy) this.#resumePush();

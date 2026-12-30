@@ -182,36 +182,55 @@ describe('Once the connection is back', () => {
     expect(paths(before)).toEqual(component === Person ? Object.keys(answers).sort() : []);
   });
 
-  it.each([
-    ['is there', { body: { notifications: [], unread: 0 } }],
-    ['had failed', lost],
-  ])('loads the newest notices once with the first answer, the count of the bell, if the list %s', async (_, first) => {
-    const streams: EventTarget[] = [];
-    vi.stubGlobal(
-      'EventSource',
-      class extends EventTarget {
-        constructor() {
-          super();
-          streams.push(this);
-        }
-        close() {}
-      },
-    );
-    const list = { body: { notifications: [], unread: 0 } };
-    const { calls } = renderSignedIn(Notifications, {
-      api: {
-        'GET notifications': [first, list, list],
-        'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
-        'GET push/subscriptions': [{ body: { subscriptions: [] } }],
-      },
+  describe('with the bell’s stream', () => {
+    const LIST = { body: { notifications: [], unread: 0 } };
+
+    /** The account's page Notifications in the frame, whose bell opens the stream; `list`: the answers to the newest ones. */
+    function openNotifications(...list: ApiRoutes[string]) {
+      const streams: EventTarget[] = [];
+      vi.stubGlobal(
+        'EventSource',
+        class extends EventTarget {
+          constructor() {
+            super();
+            streams.push(this);
+          }
+          close() {}
+        },
+      );
+      // As the layout does, which may have come before the page.
+      onTestFinished(subscribe(() => queueMicrotask(() => network.record(location.origin, true))));
+      const { calls } = renderSignedIn(Notifications, {
+        api: {
+          'GET notifications': list,
+          'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
+          'GET push/subscriptions': [{ body: { subscriptions: [] } }],
+        },
+      });
+      const count = () => streams[0]!.dispatchEvent(new MessageEvent('unread', { data: '{"unread":0}' }));
+      return { count, asked: () => calls.filter(({ path }) => path === 'notifications').length };
+    }
+
+    it.each([
+      ['is there', LIST],
+      ['had failed', lost],
+    ])('loads the newest notices once with the count, the first answer, if the list %s', async (_, first) => {
+      const { count, asked } = openNotifications(first, LIST, LIST);
+      await settle();
+      network.record(location.origin, false);
+      count();
+      await settle();
+      expect(network.offline).toBe(false);
+      expect(asked()).toBe(2);
     });
-    // As the frame around the page listens, too.
-    onTestFinished(subscribe(() => network.record(location.origin, true)));
-    await settle();
-    network.record(location.origin, false);
-    const before = calls.length;
-    streams[0]!.dispatchEvent(new MessageEvent('unread', { data: '{"unread":0}' }));
-    await settle();
-    expect(calls.slice(before).map(({ path }) => path)).toEqual(['notifications']);
+
+    it('loads them once more if the count has just asked for them and the hub answers with an error', async () => {
+      const { count, asked } = openNotifications(LIST, { status: 500, body: { error: 'internal' } }, LIST, LIST);
+      await settle();
+      network.record(location.origin, false);
+      count();
+      await settle();
+      expect(asked()).toBe(3);
+    });
   });
 });

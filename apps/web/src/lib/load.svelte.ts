@@ -93,10 +93,12 @@ export class Aside<T> {
 
   /**
    * The connection is back while its page still loads for the first time: what is there has just come and is not asked
-   * for again.
+   * for again. `keep`: a load on its way that refreshes a value goes on as well, instead of a new one, and is sent once
+   * more if it fails.
    */
-  again(): void {
-    if (this.busy || this.status === 'failed') void this.load(true);
+  again(keep = false): void {
+    if (keep && this.busy) this.#again = true;
+    else if (this.busy || this.status === 'failed') void this.load(true);
   }
 
   /** What it shows may have changed: an answer still on its way no longer counts, and the next load asks anew. */

@@ -621,10 +621,11 @@
   $effect(() => () => net.close());
 
   // What the bell's stream brings is an answer, too, and often the first one after an outage. The bell does not tell:
-  // the apps get it from the frame, without `network`. Listened to where there is a bell, which opens the stream.
+  // the apps get it from the frame, without `network`. Listened to where there is a bell, which opens the stream. Told
+  // once everyone has the count: whoever loads for it has begun by then, and does not load for the return as well.
   const belled = $derived(framed && (!ui.isMobile || hubPage !== null));
   $effect(() => {
-    if (belled) return subscribe(() => network.record(location.origin, true));
+    if (belled) return subscribe(() => queueMicrotask(() => network.record(location.origin, true)));
   });
 
   // ---- The account's settings once the connection is back, on every page ----
