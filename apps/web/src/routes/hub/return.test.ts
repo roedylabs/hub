@@ -3,15 +3,18 @@
 // was still loading then and fails only afterwards. One that had loaded is left alone. What the other pages do then is
 // in their own tests.
 import { cleanup, screen } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { network } from '@roedy/ui';
 import { BANNER0 } from '#lib/admin-banner.svelte.ts';
 import { NO_MAIL } from '#lib/system-mail.svelte.ts';
 import { ACCOUNTS } from '#lib/test/admin-security.ts';
+import { sourcesOf } from '#lib/test/notifications.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { ASKED } from '#lib/state/fetch-mock.ts';
 import { renderSignedIn, resetSignedIn, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { subscribe } from '../../frame/live.ts';
 import Log from './account/log/+page.svelte';
+import Notifications from './account/notifications/+page.svelte';
 import Security from './account/security/+page.svelte';
 import Banner from './admin/banner/+page.svelte';
 import Email from './admin/email/+page.svelte';
@@ -177,5 +180,38 @@ describe('Once the connection is back', () => {
     await settle();
     // A person's page shows the account from the list of all, which others change as well: it loads again as there.
     expect(paths(before)).toEqual(component === Person ? Object.keys(answers).sort() : []);
+  });
+
+  it.each([
+    ['is there', { body: { notifications: [], unread: 0 } }],
+    ['had failed', lost],
+  ])('loads the newest notices once with the first answer, the count of the bell, if the list %s', async (_, first) => {
+    const streams: EventTarget[] = [];
+    vi.stubGlobal(
+      'EventSource',
+      class extends EventTarget {
+        constructor() {
+          super();
+          streams.push(this);
+        }
+        close() {}
+      },
+    );
+    const list = { body: { notifications: [], unread: 0 } };
+    const { calls } = renderSignedIn(Notifications, {
+      api: {
+        'GET notifications': [first, list, list],
+        'GET notifications/settings': [{ body: { sources: sourcesOf() } }],
+        'GET push/subscriptions': [{ body: { subscriptions: [] } }],
+      },
+    });
+    // As the frame around the page listens, too.
+    onTestFinished(subscribe(() => network.record(location.origin, true)));
+    await settle();
+    network.record(location.origin, false);
+    const before = calls.length;
+    streams[0]!.dispatchEvent(new MessageEvent('unread', { data: '{"unread":0}' }));
+    await settle();
+    expect(calls.slice(before).map(({ path }) => path)).toEqual(['notifications']);
   });
 });
