@@ -203,6 +203,43 @@ jobs:
 
       - name: Web app and binary (just dist)
         run: pnpm exec just dist x86_64-unknown-linux-musl
+      # Temporary, removed again before the review: what Zig and Rust link in.
+      - name: What is linked in (temporary)
+        run: |
+          sysroot=$(rustc --print sysroot)
+          rustc --version && zig version && cargo-zigbuild --version
+          (cd "$RUNNER_TEMP/zig" && sha256sum LICENSE lib/libc/musl/COPYRIGHT lib/libunwind/LICENSE.TXT)
+          ls "$sysroot/share/doc/rust" "$sysroot/share/doc/rust/licenses" || true
+          sha256sum "$sysroot/share/doc/rust/licenses/Unicode-3.0.txt" || true
+          ZIG_VERBOSE_LINK=1 cargo-zigbuild rustc --release --locked -p roedy-hub-server --features embed-web \
+            --bin roedy-hub --target x86_64-unknown-linux-musl -- -C strip=none -W linker-messages --print link-args \
+            >"$RUNNER_TEMP/link.txt" 2>&1 || tail -n 60 "$RUNNER_TEMP/link.txt"
+          tr ' ' '\n' <"$RUNNER_TEMP/link.txt" | grep -E '\.(a|o|rlib)"?$|^"?-l|lld' | grep -vE 'rcgu|deps/lib' | sort | uniq -c | head -80
+          python3 - "$sysroot" <<'EOF'
+          import collections, glob, os, subprocess, sys
+          def symbols(path):
+              out = subprocess.run(['nm', '-S', '--defined-only', path], capture_output=True, text=True, errors='replace').stdout
+              found = {}
+              for line in out.splitlines():
+                  parts = line.split()
+                  if len(parts) == 4 and parts[2] in 'TtWwVi':
+                      found[parts[3]] = int(parts[1], 16)
+              return found
+          binary = symbols('target/x86_64-unknown-linux-musl/release/roedy-hub')
+          print(len(binary), 'functions in the binary')
+          home = os.path.expanduser('~')
+          libs = [f for f in glob.glob(f'{home}/.cache/**/*', recursive=True) if f.endswith(('.a', '.o')) and 'zig' in f]
+          rust = f'{sys.argv[1]}/lib/rustlib/x86_64-unknown-linux-musl/lib'
+          libs += glob.glob(f'{rust}/self-contained/*') + [f for n in ('libc', 'unwind', 'compiler_builtins') for f in glob.glob(f'{rust}/lib{n}-*.rlib')]
+          for lib in sorted(libs):
+              own = symbols(lib)
+              same = sorted(n for n, size in own.items() if size and binary.get(n) == size)
+              other = sorted(n for n, size in own.items() if n in binary and binary[n] != size)
+              if own:
+                  print(f'{lib}: {len(own)} functions, {len(same)} in the binary with the same size, {len(other)} with another')
+                  print('   same:', ' '.join(same[:60]))
+                  print('   other:', ' '.join(other[:20]))
+          EOF
       - name: Example app (just dist-example)
         run: pnpm exec just dist-example x86_64-unknown-linux-musl
 
