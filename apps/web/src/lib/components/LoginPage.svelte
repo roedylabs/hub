@@ -162,6 +162,7 @@
 {:else if flow.view === 'login'}
   <SignInPassword
     {flow}
+    {values}
     {targets}
     reauth={reauth && session.authed}
     oncancel={() => leaveTo(nextOf(page.url))}

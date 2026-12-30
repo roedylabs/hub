@@ -59,6 +59,19 @@ async function toPassword(view: ReturnType<typeof show>, address = 'max@example.
   await view.findByRole('heading', { name: 'Enter your password' });
 }
 
+/** A click with Ctrl on `link`, which jsdom cannot follow: whether the page keeps the browser from opening it. */
+async function ctrlClick(link: HTMLElement): Promise<boolean> {
+  let prevented: boolean | undefined;
+  const last = (event: Event) => {
+    prevented = event.defaultPrevented;
+    event.preventDefault();
+  };
+  window.addEventListener('click', last, { once: true });
+  await fireEvent.click(link, { ctrlKey: true });
+  expect(prevented).toBeDefined();
+  return prevented!;
+}
+
 /** Runs `body` in a phone-sized window. */
 async function onPhone(body: () => Promise<void>) {
   const width = window.innerWidth;
@@ -656,6 +669,32 @@ describe('page sign-in, password', () => {
       nav.goto.mockClear();
       replace.mockClear();
     }
+  });
+
+  it('leaves "Forgot password?" with a modifier key to the browser, with "next" in the address', async () => {
+    page.url = new URL('http://localhost/login?next=%2Fmail%2F');
+    const view = show();
+    await toPassword(view);
+    const forgot = view.getByRole('link', { name: 'Forgot password?' });
+    expect(forgot).toHaveAttribute('href', '/login/forgot?next=%2Fmail%2F');
+    expect(await ctrlClick(forgot)).toBe(false);
+    expect(view.navigate).not.toHaveBeenCalled();
+    expect(view.getByRole('heading', { name: 'Enter your password' })).toBeInTheDocument();
+  });
+
+  it('locks "Forgot password?" while the password is checked', async () => {
+    mockApi({ 'POST auth/login': [() => new Promise(() => {})] });
+    const view = show();
+    await toPassword(view);
+    await type('Password', 'Secret-1');
+    const forgot = view.getByRole('link', { name: 'Forgot password?' });
+    expect(forgot).not.toHaveAttribute('aria-disabled');
+    await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
+    expect(forgot).toHaveAttribute('aria-disabled', 'true');
+    expect(forgot.inert).toBe(true);
+    await fireEvent.click(forgot);
+    expect(view.navigate).not.toHaveBeenCalled();
+    expect(view.getByRole('heading', { name: 'Enter your password' })).toBeInTheDocument();
   });
 
   it('opens "Reset password" with the address and reports the route', async () => {
@@ -1689,15 +1728,7 @@ describe('page link expired or invalid', () => {
     const view = atNewPw({}, { status: 422, body: { error: 'invalid_token' } });
     const again = await view.findByRole('link', { name: 'Request a new link' });
     expect(again).toHaveAttribute('href', '/login/forgot?next=%2Fmail%2F');
-    // Kept from navigating (jsdom cannot), after the page has had its say.
-    const seen = vi.fn((event: Event) => {
-      const prevented = event.defaultPrevented;
-      event.preventDefault();
-      return prevented;
-    });
-    window.addEventListener('click', seen, { once: true });
-    await fireEvent.click(again, { ctrlKey: true });
-    expect(seen).toHaveReturnedWith(false);
+    expect(await ctrlClick(again)).toBe(false);
     expect(view.navigate).not.toHaveBeenCalled();
     expect(view.getByRole('heading', { name: 'Link expired or invalid' })).toBeInTheDocument();
   });
