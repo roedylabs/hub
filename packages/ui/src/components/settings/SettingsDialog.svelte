@@ -84,7 +84,7 @@
   /**
    * The sheet has the action on top: a toast at its usual place covers Cancel only. On the desktop it sits above all of
    * the field and the buttons where it would touch one of them. In a low window, where the field scrolls, it keeps clear
-   * of what shows of it, on the phone too.
+   * of what shows of it, on the phone too, and of the action once that scrolls as well.
    */
   const toastRow = $derived(isMobile ? sheetButtons(false) : dialogButtons);
 

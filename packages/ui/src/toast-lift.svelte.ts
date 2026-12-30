@@ -33,10 +33,13 @@
  *
  * In a window too low for a dialog the field scrolls, and goes under the
  * buttons (`DialogRoom`): there the toast sits above the buttons alone, and
- * above the field as well while some of it shows, on the phone too. Where
- * that leaves it no room, as on a phone held sideways with its keyboard, it
- * covers as little of them as it can. Nothing pushes it out of the window: in
- * one that low it rather lies over part of the bar "Unsaved changes" as well.
+ * above the field as well while some of it shows, on the phone too. In the
+ * lowest ones the buttons scroll as well: a sheet's main action can then come
+ * to where Cancel is otherwise, and the toast keeps clear of it like of the
+ * field. Where that leaves it no room, as on a phone held sideways with its
+ * keyboard, it covers as little of them as it can. Nothing pushes it out of
+ * the window: in one that low it rather lies over part of the bar "Unsaved
+ * changes" as well.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/toast-lift.svelte.ts`).
  */
@@ -157,7 +160,8 @@ class ToastLift {
   /**
    * Measures all registered bars, the highest one counts; while a sheet is open only its buttons. Where the toast would
    * then touch a button of a dialog, or the field above them, the dialog's count: all of its row, or of the row's parts
-   * the first from below over which it touches neither. If there is none, it goes where it covers least of them.
+   * the first from below over which it touches neither. If there is none, it goes where it covers least of them, rather
+   * over the Cancel of a sheet than over anything else.
    */
   measure(): void {
     let best: number | null = null;
@@ -179,10 +183,15 @@ class ToastLift {
     if (best !== null) best = Math.min(best, most);
 
     if (buttons && toast) {
-      const covered = (lift: number, controls = 'button, input') => this.#covered(parts, toast, lift, controls);
+      // Where it stays at its usual place over a sheet, it is meant to cover Cancel there, the last of the buttons, and
+      // may touch the action's edge. Where they scroll, the action itself may stand there: it then counts like the field.
+      const scrolling = buttons !== row && getComputedStyle(buttons).position !== 'sticky';
+      const cancel = [...buttons.querySelectorAll('button')].at(-1);
+      const counts = (control: Element) =>
+        sheet !== false || control.matches('input') || (scrolling && control !== cancel);
+      const covered = (lift: number) => this.#covered(parts, toast, lift, counts);
       const usual = best ?? (sheet === undefined ? TOAST_BOTTOM : SHEET_TOAST_BOTTOM) + edge;
-      // Where it stays at its usual place over a sheet, it is meant to cover Cancel there.
-      if (covered(usual, sheet === false ? 'input' : undefined)) {
+      if (covered(usual)) {
         const lifts = parts.flatMap((part) => {
           const { top, height } = placeOf(part);
           // Its upper edge will do: where all of a dialog scrolls, the lower one may be out of the window.
@@ -199,11 +208,11 @@ class ToastLift {
   }
 
   /**
-   * How much `toast`, `lift` px above the window's bottom edge, would cover of these controls in the parts of a dialog,
-   * the buttons and the field above them, in px of their height: over a page's bar it can be past the buttons of a dialog
-   * that fills a low window.
+   * How much `toast`, `lift` px above the window's bottom edge, would cover of the controls that count in the parts of a
+   * dialog, the buttons and the field above them, in px of their height: over a page's bar it can be past the buttons of
+   * a dialog that fills a low window.
    */
-  #covered(parts: HTMLElement[], toast: HTMLElement, lift: number, controls: string): number {
+  #covered(parts: HTMLElement[], toast: HTMLElement, lift: number, counts: (control: Element) => boolean): number {
     const bottom = windowHeight(toast) - lift;
     const top = bottom - toast.offsetHeight;
     // It is laid out from the middle of the shell and moved to the left by half its width.
@@ -218,7 +227,8 @@ class ToastLift {
     for (const part of parts) {
       const [from, to] = [Math.max(top, box?.top ?? 0), Math.min(bottom, floor)];
       floor = Math.min(floor, placeOf(part, dialog).top);
-      for (const control of part.querySelectorAll<HTMLElement>(controls)) {
+      for (const control of part.querySelectorAll<HTMLElement>('button, input')) {
+        if (!counts(control)) continue;
         const at = placeOf(control, dialog);
         if (at.left < right && at.right > left) sum += Math.max(0, Math.min(at.bottom, to) - Math.max(at.top, from));
       }
@@ -312,7 +322,8 @@ export const unsavedBar: Attachment<HTMLElement> = bottomBar;
  * Where such a field stands right above them, the attachment goes on the
  * element around field and buttons: above two side by side the toast then sits
  * above the field too (`ConfirmDialog`), and in a window too low for the sheet
- * it keeps clear of what shows of the field, however many buttons there are.
+ * it keeps clear of what shows of the field, however many buttons there are,
+ * and of the action once the buttons scroll.
  */
 export const sheetButtons =
   (above: boolean): Attachment<HTMLElement> =>

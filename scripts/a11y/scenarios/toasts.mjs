@@ -6,7 +6,7 @@
 // takes the focus out of it; on the desktop Tab leads from the dialog to "Undo", and Enter presses it: held, it does not
 // go on to answer the question, whose word is typed. In a window too low for that question the word's field scrolls, down
 // to the toast on a phone: it stays clear of the field there too, and of its middle on a phone held sideways, which with
-// its keyboard has no room for both.
+// its keyboard has no room for both. On the phone the main button scrolls there as well: its middle stays free.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
 export default ({ mock, button, USER }) => {
@@ -63,7 +63,21 @@ export default ({ mock, button, USER }) => {
         throw new Error('the toast covers the field or a button in a low window');
     // A press would reach the field, in its middle.
     await field.click({ trial: true, timeout: 3000 });
-    if (size.width >= 640) {
+    if (size.width < 640) {
+      // Scrolled by hand from end to end, the action comes to where the toast sits otherwise.
+      const under = await dialog.getByRole('button', { name: 'Restore', exact: true }).evaluate(async (ok) => {
+        const room = ok.closest('.tight');
+        const under = [];
+        for (let at = 0; at <= room.scrollHeight - room.clientHeight; at += 10) {
+          room.scrollTop = at;
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const { left, right, top, bottom } = ok.getBoundingClientRect();
+          if (document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('.toast')) under.push(at);
+        }
+        return under;
+      });
+      if (under.length) throw new Error(`the toast covers "Restore" in a low window, scrolled ${under.join(', ')} px`);
+    } else {
       // A phone held sideways, with its keyboard.
       await page.setViewportSize({ width: 740, height: 130 });
       await field.click({ trial: true, timeout: 3000 });

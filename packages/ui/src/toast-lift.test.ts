@@ -465,12 +465,17 @@ describe('toastLift', () => {
        * row has no box: the buttons, 74 px high with 26 px under them, stay at the lower edge; the field with its label
        * is 77 px high, itself 50 px, and ends `gap` px above them, less than nothing under them. On the phone the sheet
        * reaches the window's lower edge. Where the buttons scroll too, all of it is `down` px further down.
+       *
+       * `stacked` are two of them on the phone, the action over Cancel: 52 px each, 10 px apart, with 34 px under them.
+       * `scrolls`: they are where they stay otherwise, scrolled to their end. `fits`: the window is high enough.
        */
-      function low(gap: number, { phone = false, down = 0 } = {}): HTMLElement {
+      function low(
+        gap: number,
+        { phone = false, down = 0, stacked = false, scrolls = false, fits = false } = {},
+      ): HTMLElement {
         const layer = document.body.appendChild(document.createElement('div'));
         const box = layer.appendChild(document.createElement('div'));
         const foot = box.appendChild(document.createElement('div'));
-        foot.style.display = 'contents';
         const lay = (el: HTMLElement, parent: HTMLElement, from: number, to: number) => {
           Object.defineProperty(el, 'offsetParent', { value: parent });
           vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(
@@ -483,10 +488,15 @@ describe('toastLift', () => {
         Object.defineProperties(box, { offsetLeft: { value: 426 }, offsetTop: { value: 24 } });
         const field = foot.appendChild(document.createElement('label'));
         const buttons = foot.appendChild(document.createElement('div'));
-        const top = end - 74;
+        const top = end - (stacked ? 148 : 74);
         lay(buttons, box, top, end);
-        lay(buttons.appendChild(document.createElement('button')), buttons, top, top + 48);
+        if (!down && !scrolls && !fits) buttons.style.position = 'sticky';
+        for (const from of stacked ? [top, top + 62] : [top])
+          lay(buttons.appendChild(document.createElement('button')), buttons, from, from + (stacked ? 52 : 48));
         lay(field, box, top - gap - 77, top - gap);
+        // The row then has a box, around the field and the buttons.
+        if (fits) lay(foot, box, top - gap - 77, end);
+        else foot.style.display = 'contents';
         lay(field.appendChild(document.createElement('input')), box, top - gap - 50, top - gap);
         return foot;
       }
@@ -540,28 +550,54 @@ describe('toastLift', () => {
         gone();
       });
 
-      it('does the same over a sheet, where it covers Cancel at its usual place but never the field', () => {
+      it('does the same over a sheet, above two buttons side by side', () => {
         vi.stubGlobal('innerHeight', 420);
         const gone = toast(230);
-        const phone = true;
-        expect(liftOver(low(24, { phone }), sheetButtons(true))).toBe(74 + 24 + 77 + 12);
-        expect(liftOver(low(-60, { phone }), sheetButtons(true))).toBe(74 + 12);
-        // On the buttons, 24 px above the edge, also with the field under them right there.
-        for (const gap of [24, -90]) expect(liftOver(low(gap, { phone }), sheetButtons(false)), `${gap} px`).toBeNull();
-        // The buttons have scrolled out of the window: the field stands where the toast does, until only its upper edge
-        // shows, less than 24 px of it.
-        for (const down of [80, 100, 123])
-          expect(liftOver(low(24, { phone, down }), sheetButtons(false)), `${down} px`).toBe(74 + 24 + 77 + 12 - down);
-        expect(liftOver(low(24, { phone, down: 124 }), sheetButtons(false))).toBeNull();
-        // Where it has to leave its usual place, it does not go over the buttons either: 7 px of the field instead.
-        vi.stubGlobal('innerHeight', 150);
-        expect(liftOver(low(24, { phone, down: 43 }), sheetButtons(false))).toBe(150 - 52);
+        expect(liftOver(low(24, { phone: true }), sheetButtons(true))).toBe(74 + 24 + 77 + 12);
+        expect(liftOver(low(-60, { phone: true }), sheetButtons(true))).toBe(74 + 12);
         // 12 px above the buttons it would be out of the window.
         vi.stubGlobal('innerHeight', 110);
-        expect(liftOver(low(24, { phone }), sheetButtons(true))).toBe(110 - 52);
+        expect(liftOver(low(24, { phone: true }), sheetButtons(true))).toBe(110 - 52);
+        gone();
+      });
+
+      it('covers Cancel at its usual place over a sheet, but neither the field nor the action that scroll there', () => {
+        const sheet = { phone: true, stacked: true };
+        vi.stubGlobal('innerHeight', 420);
+        const gone = toast(230);
+        // On Cancel, 24 px above the edge, also with the field under the buttons right there.
+        for (const gap of [24, -90]) expect(liftOver(low(gap, sheet), sheetButtons(false)), `${gap} px`).toBeNull();
+        // Scrolled down 21 px the action comes to the toast, then the field, until only its upper edge shows, 24 px of it.
+        const aboveField = 148 + 24 + 77 + 12;
+        for (const down of [21, 60, 124, 160, 197])
+          expect(liftOver(low(24, { ...sheet, down }), sheetButtons(false)), `${down} px`).toBe(aboveField - down);
+        for (const down of [20, 198])
+          expect(liftOver(low(24, { ...sheet, down }), sheetButtons(false)), `${down} px`).toBeNull();
+        // No place is free of both: 14 px of the field rather than 16 px of the action, and Cancel rather than either.
+        vi.stubGlobal('innerHeight', 150);
+        expect(liftOver(low(24, { ...sheet, down: 60 }), sheetButtons(false))).toBe(150 - 52);
+        expect(liftOver(low(24, { ...sheet, down: 44 }), sheetButtons(false))).toBe(0);
         vi.stubGlobal('innerHeight', 420);
         gone();
-        expect(liftOver(low(24, { phone, down: 80 }), sheetButtons(false))).toBeNull();
+        expect(liftOver(low(24, { ...sheet, down: 60 }), sheetButtons(false))).toBeNull();
+      });
+
+      it('may touch the action’s edge over a sheet whose buttons stay, where a form’s field would be above them', () => {
+        const sheet = { phone: true, stacked: true };
+        vi.stubGlobal('innerHeight', 420);
+        // Four lines: 22 px of the action.
+        const gone = toast(358, 94);
+        expect(liftOver(low(24, sheet), sheetButtons(false))).toBeNull();
+        expect(liftOver(low(24, { ...sheet, fits: true }), sheetButtons(false))).toBeNull();
+        // Scrolled to their end they stand there as well, but there is room above the field.
+        const aboveField = 148 + 24 + 77 + 12;
+        expect(liftOver(low(24, { ...sheet, scrolls: true }), sheetButtons(false))).toBe(aboveField);
+        gone();
+        // So long that it comes up to the field.
+        vi.stubGlobal('innerHeight', 800);
+        const long = toast(358, 160);
+        expect(liftOver(low(24, { ...sheet, fits: true }), sheetButtons(false))).toBe(aboveField);
+        long();
       });
     });
 
