@@ -126,12 +126,13 @@ tokens: README of `@roedy/tokens` › Focus ring.
 
 | Area | Modules |
 |---|---|
-| Components | `AccountMenu`, `AppIcon` (`logo`: an app's own, its plate's two colours and the shapes of its mark on a 48 × 48 grid; `src`: a paired app's icon), `CardFrame`, `FieldMessage`, `SetupShell`, `SetupSummary` and `TextField` (see [The setup of an app](#the-setup-of-an-app)), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog`, `LoadCard`, `PickerList`, `SettingsNav`, `Sheet` (a × in its content lets it glide down with `sheetClose()`), `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo", which Tab reaches from an open dialog too, and swiping, above every dialog; its place above a page's bar – `bottomBar` –, a sheet's action – `sheetButtons` – or, on the desktop, a dialog's buttons that it would touch – `dialogButtons` – comes from `toastLift.bottom`), `Tooltip` |
+| Components | `AccountMenu`, `AppIcon` (`logo`: an app's own, its plate's two colours and the shapes of its mark on a 48 × 48 grid; `src`: a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog`, `LoadCard`, `PickerList`, `SettingsNav`, `Sheet` (a × in its content lets it glide down with `sheetClose()`), `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo", which Tab reaches from an open dialog too, and swiping, above every dialog; its place above a page's bar – `bottomBar` –, a sheet's action – `sheetButtons` – or, on the desktop, a dialog's buttons that it would touch – `dialogButtons` – comes from `toastLift.bottom`), `Tooltip` |
 | Attachments (`{@attach …}`, see [Attachments](#attachments)) | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `closeOnOutside` (closes an open popup with a click outside it or once the focus moves on, but not under a dialog with `aria-modal` laid over the page), `dialogDrag` and the swipe gestures (`swipe.ts`: `dragSheet`, `closeSheet`, `stopClosing`, `swipeToast`; plain DOM without Svelte also as `@roedy/ui/swipe`) |
 | Shell state | `ui` (layout by the window's width, `width` and `height` in the pixels of the zoomed page, `isTight` where a small window or a large font leaves less room than the layout is drawn for, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more and names the page's account; `pollVisible`), `devLog` (developer log) |
 | Shared settings and account | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`), `account` (whose the page is: `pageAccount`, `ACCOUNT_HEADER`, `connectAccount`) |
 | Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries, see [A lost connection](#a-lost-connection)), `DialogRoom` (a dialog in a window too low for it, see [Room for a dialog](#room-for-a-dialog)), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
 | Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()`, `textLang()` (the language the texts are in: the chosen one, except while a setup is measured in the other one) |
+| A setup (see [The setup of an app](#the-setup-of-an-app)) | `SetupShell` (a step), `CardFrame` (the card alone), `TextField`, `FieldMessage`, `SetupSummary`; for the sizes `deskLevels()`, `mobLevels()`, `SETUP_FIT`, `stepLook()` and `isSetupMobile()` |
 | Testing (`@roedy/ui/testing`, needs `axe-core`) | `pointer`/`swipe` gestures and a zoomed page (`zoomPage()`) in jsdom, WCAG contrast, whether an app's colour carries its texts (`accentProblems()`), axe-core (`violations()`) |
 
 `Icon` takes the name of a registered icon (`ti-…`, `icons.ts`: names in data –
@@ -199,6 +200,39 @@ has the focus stays in sight above the buttons, also while the keyboard opens.
 In windows so low that the buttons would leave no room above them, let them
 scroll as well (`position: static`): the one with the focus ring then stays in
 sight instead.
+
+## Texts
+
+Each module keeps its texts next to its code:
+
+```ts
+const t = texts({
+  en: { close: 'Close', minutes: ({ n }: { n: number }) => `${n} minutes` },
+  de: { close: 'Schließen', minutes: ({ n }) => `${n} Minuten` },
+});
+```
+
+The German table must have the English keys and parameters (checked by the
+type). A text reads the language on every call, so templates follow a change.
+
+## A lost connection
+
+`network` knows from the requests of `api` and `appFetch` whether the hub
+answers; `Reconnect` is the "No connection" of a page and tries again by itself.
+For everything to recover without a reload:
+
+- Open the message (`show()`) on the window's `offline` event and once
+  `network.offline` is true, and call `online()` on its `online` event: that
+  attempts at once, also in place of an attempt that still hangs.
+- What failed meanwhile loads again in `network.onReturn()`. It runs once per
+  outage, whoever got the first answer, and also if only the browser had
+  reported the outage. The message's own `answered` is for what belongs to the
+  message alone; what loads in both loads twice.
+- What is still on its way then goes out anew by itself: a `GET` of `api` or
+  `appFetch` that fails only after the return. Not once a deadline of its own
+  (`signal`) is over, nor if the body of an `appFetch` breaks off, which the
+  caller reads: whoever has to load again after these as well compares
+  `network.returns`.
 
 ## The setup of an app
 
@@ -450,39 +484,6 @@ What the frame does by itself, and what is up to the app:
 
 `CardFrame` is the card with its top row alone, for a page that is no form, as the
 hub's sign-in is.
-
-## Texts
-
-Each module keeps its texts next to its code:
-
-```ts
-const t = texts({
-  en: { close: 'Close', minutes: ({ n }: { n: number }) => `${n} minutes` },
-  de: { close: 'Schließen', minutes: ({ n }) => `${n} Minuten` },
-});
-```
-
-The German table must have the English keys and parameters (checked by the
-type). A text reads the language on every call, so templates follow a change.
-
-## A lost connection
-
-`network` knows from the requests of `api` and `appFetch` whether the hub
-answers; `Reconnect` is the "No connection" of a page and tries again by itself.
-For everything to recover without a reload:
-
-- Open the message (`show()`) on the window's `offline` event and once
-  `network.offline` is true, and call `online()` on its `online` event: that
-  attempts at once, also in place of an attempt that still hangs.
-- What failed meanwhile loads again in `network.onReturn()`. It runs once per
-  outage, whoever got the first answer, and also if only the browser had
-  reported the outage. The message's own `answered` is for what belongs to the
-  message alone; what loads in both loads twice.
-- What is still on its way then goes out anew by itself: a `GET` of `api` or
-  `appFetch` that fails only after the return. Not once a deadline of its own
-  (`signal`) is over, nor if the body of an `appFetch` breaks off, which the
-  caller reads: whoever has to load again after these as well compares
-  `network.returns`.
 
 ## Development
 
