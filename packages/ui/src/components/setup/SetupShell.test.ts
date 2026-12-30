@@ -187,6 +187,37 @@ describe('SetupShell', () => {
     expect(view.container.querySelector('.intro')).toHaveTextContent('Long intro');
   });
 
+  it('keeps the room of every step’s heading and intro in two columns, out of sight, with the short intro at a denser level', () => {
+    const heads = [
+      { title: 'One', long: 'Long intro', short: 'Short intro' },
+      { title: 'Two', long: 'The same everywhere' },
+    ];
+    const room = (w: number, h: number) => {
+      desktop(w, h);
+      const view = shell({ intro: 'Intro', heads });
+      const kept = [...view.container.querySelectorAll('.head-ghost')].map((ghost) => [
+        ghost.getAttribute('aria-hidden'),
+        ...[...ghost.querySelectorAll('[data-text]')].map((el) => el.getAttribute('data-text')),
+      ]);
+      view.unmount();
+      return kept;
+    };
+    expect(room(1280, 900)).toEqual([
+      ['true', 'One', 'Long intro'],
+      ['true', 'Two', 'The same everywhere'],
+    ]);
+    expect(room(1280, 600)).toEqual([
+      ['true', 'One', 'Short intro'],
+      ['true', 'Two', 'The same everywhere'],
+    ]);
+    // No intro at the densest level, no second column in a narrower window.
+    expect(room(1280, 400)).toEqual([
+      ['true', 'One'],
+      ['true', 'Two'],
+    ]);
+    expect(room(640, 1200)).toEqual([]);
+  });
+
   it('holds Back and the primary button in one row of the mobile bottom bar', () => {
     const back = { label: 'Back', onback: () => {} };
     // jsdom has no layout: the mobile layout, with the bottom bar.

@@ -125,7 +125,7 @@
    * The heads change the space above the overview (another app name in the titles): a refit from level 0 like other
    * content.
    */
-  const headsKey = $derived(heads.map((h) => [h.title, ...h.long, ...h.short].join('\u0001')).join('\u0002'));
+  const headsKey = $derived(heads.map((h) => [h.title, h.long, h.short].join('\u0001')).join('\u0002'));
 
   const off = $derived(!!primary?.disabled);
   const busy = $derived(!!primary?.busy);
@@ -212,13 +212,10 @@
         </div>
         {#if look.two}
           {#each heads as h, i (i)}
-            {const parts = $derived(look.introShort ? h.short : h.long)}
             <div class="head-ghost" aria-hidden="true">
               <div class="ghost-h1" data-text={h.title}></div>
               {#if intro && look.intro}
-                <div class="intro">
-                  <span data-text={parts[0]}></span><b data-text={parts[1]}></b><span data-text={parts[2]}></span>
-                </div>
+                <div class="intro" data-text={look.introShort ? (h.short ?? h.long) : h.long}></div>
               {/if}
             </div>
           {/each}
@@ -386,11 +383,6 @@
 
   .head-ghost [data-text]::before {
     content: attr(data-text);
-  }
-
-  .head-ghost b {
-    font-weight: 800;
-    overflow-wrap: anywhere;
   }
 
   /* It may name a person: a long word breaks instead of leaving the column */

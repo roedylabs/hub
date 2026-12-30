@@ -17,14 +17,12 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/auth-layout.ts`).
  */
 
-/** An intro in three parts, the middle one bold (such as an address). */
-export type SetupIntro = readonly [string, string, string];
-
 /** Heading and intro of one step in one language, for the space the shell keeps for them (`SetupShell`'s `heads`). */
 export interface SetupHead {
   title: string;
-  long: SetupIntro;
-  short: SetupIntro;
+  /** The intro, and what takes its place at the denser levels (default the same). */
+  long: string;
+  short?: string | undefined;
 }
 
 const MOBILE_MAX = 520;

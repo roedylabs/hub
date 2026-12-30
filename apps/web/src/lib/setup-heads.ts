@@ -6,7 +6,7 @@
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/setup-heads.ts`).
  */
-import type { SetupHead, SetupIntro } from '@roedy/ui';
+import type { SetupHead } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 
@@ -16,39 +16,38 @@ export const MFA_TITLE_CQI = 11.2;
 export function setupHeads(app: string): SetupHead[] {
   return locales.flatMap((locale) => {
     const o = { locale };
-    const plain = (text: string): SetupIntro => [text, '', ''];
     return [
       {
         title: m.setup_token_title({ app }, o),
-        long: plain(m.setup_token_intro({}, o)),
-        short: plain(m.setup_token_intro_short({}, o)),
+        long: m.setup_token_intro({}, o),
+        short: m.setup_token_intro_short({}, o),
       },
       {
         title: m.setup_admin_title({}, o),
-        long: plain(m.setup_admin_intro({}, o)),
-        short: plain(m.setup_admin_intro_short({ app }, o)),
+        long: m.setup_admin_intro({}, o),
+        short: m.setup_admin_intro_short({ app }, o),
       },
       {
         title: m.setup_pw_title({}, o),
-        long: plain(m.setup_pw_intro({}, o)),
-        short: plain(m.setup_pw_intro_short({}, o)),
+        long: m.setup_pw_intro({}, o),
+        short: m.setup_pw_intro_short({}, o),
       },
       {
         // The step's own heading is capped at `MFA_TITLE_CQI` and never breaks inside a word; the room kept for it is
         // that of the common size with soft hyphens, so the overview stays where it is on every step.
         title: m.setup_mfa_title_hyphenated({}, o),
-        long: plain(m.setup_mfa_intro({}, o)),
-        short: plain(m.setup_mfa_intro_short({}, o)),
+        long: m.setup_mfa_intro({}, o),
+        short: m.setup_mfa_intro_short({}, o),
       },
       {
         title: m.setup_codes_title({}, o),
-        long: plain(m.setup_codes_intro({}, o)),
-        short: plain(m.setup_codes_intro_short({}, o)),
+        long: m.setup_codes_intro({}, o),
+        short: m.setup_codes_intro_short({}, o),
       },
       {
         title: m.setup_review_title({}, o),
-        long: plain(m.setup_review_intro({}, o)),
-        short: plain(m.setup_review_intro_short({}, o)),
+        long: m.setup_review_intro({}, o),
+        short: m.setup_review_intro_short({}, o),
       },
     ];
   });

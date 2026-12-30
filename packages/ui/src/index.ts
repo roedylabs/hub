@@ -101,7 +101,6 @@ export {
   type SetupDeskLevel,
   type SetupFitTable,
   type SetupHead,
-  type SetupIntro,
   type SetupLook,
   type SetupMobLevel,
 } from './setup-layout.ts';
