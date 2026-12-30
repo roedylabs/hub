@@ -607,7 +607,11 @@ For the frame as a whole:
   what is scrolled down in it scrolls first; Escape and a tap on the scrim let
   it glide down (380 ms, taking no taps or keys meanwhile) before it closes and
   the focus is back on the button – at once with the system's reduced motion or
-  when the page sets `--dur: 0ms` (the tokens' "animations off").
+  when the page sets `--dur: 0ms` (the tokens' "animations off"). The keyboard
+  stays in a sheet, a modal dialog (`aria-modal="true"`): Tab and Shift+Tab go
+  round in it. At its button a panel is part of the page: Tab goes on from it
+  and closes it. The page around stays as it is, the frame sets nothing
+  `inert`.
 - **From a button of the app's own,** say in its bar at the bottom of a phone,
   the method `show(opener?)` opens each of the three: the focus moves into the
   panel, and Escape returns it to `opener` instead of the element's button. An
@@ -654,9 +658,9 @@ be reached, a retry; both with Start, the link to the home page.
   arrow keys move (↑/↓ by row, across the line too; ←/→ one by one), Home
   and End go to the ends, a letter to the
   next item starting with it, Escape closes it and puts focus back on the
-  button, Tab or a click outside closes it. The sheet is a dialog with the
-  entries as links: it takes the focus, Tab goes from link to link, and a link
-  that is followed closes it.
+  button, Tab or a click outside closes it. The sheet is a modal dialog with the
+  entries as links: it takes the focus, Tab goes round from link to link, and a
+  link that is followed closes it.
 
 #### Account menu: `<roedy-account-menu>`
 
@@ -727,11 +731,11 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
 - **Behaviour:** a group named after the user behind a button with
   `aria-expanded` (not a menu in the ARIA sense, since it holds radio groups).
   Opened at the avatar, the focus stays there and Tab goes on into the menu; the
-  sheet is a dialog and takes the focus. The arrow keys choose the colour scheme
-  but only move between the languages, where Enter or Space chooses, since an
-  app may load anew for another language. Escape closes the menu and puts the
-  focus back on the avatar; Tab out of it, a click outside or a link that is
-  followed closes it.
+  sheet is a modal dialog, which takes the focus and keeps it. The arrow keys
+  choose the colour scheme but only move between the languages, where Enter or
+  Space chooses, since an app may load anew for another language. Escape closes
+  the menu and puts the focus back on the avatar; Tab out of it at the avatar, a
+  click outside or a link that is followed closes it.
 
 #### Notice bar: `<roedy-notice-bar>`
 
@@ -797,11 +801,11 @@ cannot be reached, a retry.
   `BroadcastChannel` of the same name ([§ 3.6](#36-namespaces-in-the-browser));
   the hub speaks HTTP/1.1, where a stream per tab would soon use up the
   browser's connections to the origin.
-- **Behaviour:** a non-modal dialog (`role="dialog"`, labelled by its
-  title; not a menu, since each row has two actions). Opening it moves
-  focus into it; ↑/↓ move between the notifications; Escape closes it and
-  puts focus back on the button; Tab out of it or a click outside closes
-  it, as does "All notifications" on its way to the page. It stays open under
+- **Behaviour:** a dialog (`role="dialog"`, labelled by its title; not a
+  menu, since each row has two actions), modal only as the sheet. Opening it
+  moves focus into it; ↑/↓ move between the notifications; Escape closes it
+  and puts focus back on the button; Tab out of it at the button or a click
+  outside closes it, as does a link that is followed. It stays open under
   a modal dialog that the page shows over it in the top layer: after one
   opened with `showModal()` the browser puts the focus back by itself; after
   one in an open popover (`aria-modal="true"`, like "No connection") the page

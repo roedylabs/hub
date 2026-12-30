@@ -1,5 +1,5 @@
 // The panel of the frame on a page that shows larger or smaller than it is laid out: an app follows "Font size" with
-// the tokens, or zooms its page or a part of it itself.
+// the tokens, or zooms its page or a part of it itself. And as the sheet, in which the keyboard goes round.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { zoomPage } from '@roedy/ui/testing';
 import { ACCOUNT_CSS } from './account-styles.ts';
@@ -42,13 +42,14 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** A button of the frame with its panel, 300 px wide and 400 px high. */
-function frame() {
+/** A button of the frame with its panel, 300 px wide and 400 px high, and what is in it. */
+function frame(content = '') {
   const host = document.body.appendChild(document.createElement('div'));
   const root = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
   const button = root.appendChild(document.createElement('button'));
   const panel = root.appendChild(document.createElement('div'));
   const body = panel.appendChild(document.createElement('div'));
+  body.innerHTML = content;
   Object.defineProperty(panel, 'offsetWidth', { value: 300 });
   const layer = new Layer({ host, root, button, panel, body, gap: 14, over: 6, build: () => {}, height: () => 400 });
   layer.connect();
@@ -130,8 +131,9 @@ describe('the panel of the frame on a zoomed page', () => {
   it('gives what does not fit one line more of them: a message up to four, the bell’s head a second', () => {
     const rule = (css: string, selector: string) => css.split(`\n${selector}{`)[1]?.split('}')[0];
     expect(rule(ACCOUNT_CSS, '.toast .text')).toMatch(/line-clamp:4/);
-    // Also in an app whose header, around the frame, keeps its own texts to one line.
-    expect(rule(ACCOUNT_CSS, '.toast .text')).toContain('white-space:normal');
+    // Also in an app whose header, around the frame, keeps its own texts to one line; the name and address too.
+    for (const text of ['.toast .text', '.name,.email'])
+      expect(rule(ACCOUNT_CSS, text)).toContain('white-space:normal');
     expect(rule(BELL_CSS, '.head')).toContain('flex-wrap:wrap');
   });
 
@@ -141,5 +143,95 @@ describe('the panel of the frame on a zoomed page', () => {
       expect(css).toContain('env(safe-area-inset-bottom,0px)/var(--_zoom)');
       expect(css.replaceAll('env(safe-area-inset-bottom,0px)/var(--_zoom)', '')).not.toContain('env(');
     }
+  });
+});
+
+describe('the keyboard in the sheet', () => {
+  const STOPS = `<button>One</button><button disabled>Off</button><a href="#two">Two</a><a>No link</a>
+    <button hidden>Gone</button><p hidden><a href="#gone">Gone with this</a></p>
+    <button tabindex="-1">Between</button><button>Three</button>`;
+  const width = (value: number) => vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(value);
+  beforeEach(() => void width(390));
+
+  /** The sheet, open with the focus on it, and what the keyboard does in it. */
+  function sheet(content = STOPS) {
+    const { layer, root, panel } = frame(content);
+    layer.show(undefined, () => panel.focus());
+    const { activeElement } = root.getRootNode() as ShadowRoot;
+    expect(activeElement).toBe(panel);
+    const focused = () => (root.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
+    /** Presses Tab where the focus is; returns whether the browser is left to move it. */
+    const press = (init: KeyboardEventInit = {}) =>
+      (focused() ?? document.activeElement!).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, composed: true, cancelable: true, ...init }),
+      );
+    /** What gets the focus with this many of them. */
+    const walk = (steps: number, shiftKey = false) =>
+      Array.from({ length: steps }, () => {
+        expect(press({ shiftKey })).toBe(false);
+        return focused()?.textContent;
+      });
+    const between = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Between')!;
+    return { layer, panel, focused, press, walk, between };
+  }
+
+  it('goes round with Tab and Shift+Tab, past what cannot have the focus', () => {
+    const { panel, walk, between } = sheet();
+    expect(walk(4)).toEqual(['One', 'Two', 'Three', 'One']);
+    expect(walk(4, true)).toEqual(['Three', 'Two', 'One', 'Three']);
+    // From the sheet itself, which is no stop, back to the last one.
+    panel.focus();
+    expect(walk(1, true)).toEqual(['Three']);
+    // Where only the arrow keys lead, as in a radio group, it goes on from there.
+    between.focus();
+    expect(walk(1)).toEqual(['Three']);
+    between.focus();
+    expect(walk(1, true)).toEqual(['Two']);
+  });
+
+  it('keeps the focus also with nothing in the sheet that could have it', () => {
+    const { panel, press, focused } = sheet('<p>Loading …</p>');
+    expect(press()).toBe(false);
+    expect(focused()).toBe(panel);
+  });
+
+  it('leaves the browser’s own shortcuts alone, and what someone else has taken', () => {
+    const { panel, press, focused } = sheet();
+    expect(press({ ctrlKey: true })).toBe(true);
+    expect(press({ metaKey: true })).toBe(true);
+    panel.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    press();
+    expect(focused()).toBe(panel);
+  });
+
+  it('gets the focus back from nowhere, but not from under a dialog over the sheet', () => {
+    const { layer, press, focused } = sheet();
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('aria-modal', 'true');
+    focused()!.blur();
+    expect(document.activeElement).toBe(document.body);
+    expect(press()).toBe(true);
+    expect(focused()).toBeNull();
+    dialog.remove();
+    expect(press()).toBe(false);
+    expect(focused()).toHaveTextContent('One');
+    focused()!.blur();
+    layer.close();
+    // Closed, it hears of no key any more.
+    expect(press()).toBe(true);
+  });
+
+  it('is modal only as the sheet: at its button Tab goes on into the page', () => {
+    const { layer, panel, press } = sheet();
+    expect(panel).toHaveAttribute('aria-modal', 'true');
+    width(1024);
+    dispatchEvent(new Event('resize'));
+    expect(layer.open).toBe(true);
+    expect(panel).not.toHaveAttribute('aria-modal');
+    expect(press()).toBe(true);
+    width(390);
+    dispatchEvent(new Event('resize'));
+    expect(panel).toHaveAttribute('aria-modal', 'true');
+    expect(press()).toBe(false);
   });
 });

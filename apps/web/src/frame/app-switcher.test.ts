@@ -20,7 +20,7 @@ import { ACCOUNT_CSS } from './account-styles.ts';
 import { BELL_CSS } from './bell-styles.ts';
 import { RoedyAppSwitcher as FromFrame } from './frame.ts';
 import { replaced } from './base.ts';
-import { localeOf } from './messages.ts';
+import { localeOf, MESSAGES } from './messages.ts';
 import { CSS } from './styles.ts';
 
 const APPS = {
@@ -629,7 +629,7 @@ describe('<roedy-app-switcher>', () => {
     expect(items(element)[1]).toHaveAttribute('href', '/hub/start');
     // The home page's short name is the same in German.
     element.setAttribute('lang', 'de');
-    expect(items(element).map(label)).toEqual(['Anmelden', 'Start']);
+    expect(items(element).map(label)).toEqual([MESSAGES.de.signIn, 'Start']);
   });
 
   it('shows an error with a retry, and keeps shown apps when a refresh fails', async () => {
@@ -866,6 +866,14 @@ describe('<roedy-app-switcher>', () => {
       key(element, 'ArrowDown');
       expect(focused(element)).toBe(sheet(element));
       expect(CSS).toContain('.sheet .hub-entries [aria-current="page"] .tile{transform:none}');
+      // Behind the last one comes the first.
+      expect(sheet(element)).toHaveAttribute('aria-modal', 'true');
+      const names = links(element).map((link) => link.textContent);
+      for (const name of [...names, names[0]]) {
+        key(element, 'Tab');
+        expect(focused(element)).toHaveTextContent(name!);
+      }
+      expect(element.open).toBe(true);
     });
 
     it('opens from the app’s bar, and closes with an entry that is followed', async () => {

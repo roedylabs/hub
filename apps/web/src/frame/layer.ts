@@ -10,8 +10,10 @@
  * once.
  *
  * One panel is open at a time: the next one closes it. So do a press outside, the focus going on to something else
- * (Tab) and Escape, which gives the focus back to what opened it (`show(opener)`), else to the button. Under a modal
- * dialog that comes over it in the top layer ("No connection") it stays open as it is.
+ * (Tab, at the button) and Escape, which gives the focus back to what opened it (`show(opener)`), else to the button.
+ * The sheet is a modal dialog: Tab goes round in it, and for screen readers there is nothing but it (`aria-modal`).
+ * The page behind it stays untouched, as it is an app's. Under a modal dialog that comes over it in the top layer
+ * ("No connection") the panel stays open as it is, and the keyboard is the dialog's.
  */
 import { MOBILE_BP } from '@roedy/tokens';
 import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
@@ -31,9 +33,9 @@ const MODAL_ON_TOP = 'dialog:modal, [aria-modal="true"]:popover-open, :popover-o
  */
 const MODAL_IN_PAGE = ':is(dialog:modal), [aria-modal="true"]';
 
-/** Whether a dialog shows, and does not wait closed in the page (as in `beside` of `@roedy/ui`). */
-const shows = (dialog: Element) =>
-  typeof dialog.checkVisibility !== 'function' || dialog.checkVisibility({ visibilityProperty: true });
+/** Whether an element shows; a dialog does not while it waits closed in the page (as in `beside` of `@roedy/ui`). */
+const shows = (el: Element) =>
+  typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true });
 
 /** The one that is open in this page, if any. */
 const shown = new Set<Layer>();
@@ -122,6 +124,7 @@ export class Layer {
       if (this.#joined() && this.#beside(to)) this.close();
     });
     root.addEventListener('keydown', (event) => {
+      this.#goRound(event);
       if (event.key !== 'Escape' || !this.open || event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
       event.stopPropagation();
@@ -173,6 +176,7 @@ export class Layer {
     addEventListener('scroll', this.place, { passive: true, capture: true });
     this.#page?.observe(host.ownerDocument.body);
     host.ownerDocument.addEventListener('pointerdown', this.#onOutside, true);
+    host.ownerDocument.addEventListener('keydown', this.#onLost);
     host.dispatchEvent(new Event('toggle'));
     return true;
   }
@@ -193,6 +197,7 @@ export class Layer {
     removeEventListener('scroll', this.place, true);
     this.#page?.disconnect();
     host.ownerDocument.removeEventListener('pointerdown', this.#onOutside, true);
+    host.ownerDocument.removeEventListener('keydown', this.#onLost);
     closed?.();
     host.dispatchEvent(new Event('toggle'));
   }
@@ -288,7 +293,36 @@ export class Layer {
     else this.#measure();
   };
 
-  /** Panel or sheet by the window's width; the scrim shows only under the sheet. */
+  /**
+   * Tab in the sheet: on to its next stop, or the one before, and from the last to the first. Every step is taken here,
+   * not only those at the ends: Safari passes over links and buttons unless it is told not to, and would leave the
+   * sheet for the page with the first Tab.
+   */
+  #goRound(event: KeyboardEvent): void {
+    if (event.key !== 'Tab' || !this.open || !this.sheet || event.defaultPrevented) return;
+    if (event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const { panel } = this.#o;
+    // From the panel itself, the button or nowhere it is the first one, or the last.
+    const from = event.target instanceof Node && panel.contains(event.target) ? event.target : panel;
+    const stops = [...panel.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')].filter(
+      (el) => el.tabIndex >= 0 && !el.closest('[hidden]') && shows(el),
+    );
+    const { DOCUMENT_POSITION_FOLLOWING: after, DOCUMENT_POSITION_PRECEDING: before } = Node;
+    const lies = (side: number) => (el: HTMLElement) => (from.compareDocumentPosition(el) & side) !== 0;
+    const next = event.shiftKey
+      ? (stops.findLast(lies(before)) ?? stops.at(-1))
+      : (stops.find(lies(after)) ?? stops[0]);
+    (next ?? panel).focus();
+  }
+
+  /** The same where nothing has the focus, unless a dialog lies over the sheet. */
+  readonly #onLost = (event: KeyboardEvent) => {
+    const { body } = this.#o.host.ownerDocument;
+    if (event.target === body && !this.under(body)) this.#goRound(event);
+  };
+
+  /** Panel or sheet by the window's width; the scrim shows only under the sheet, and only that is modal. */
   #measure(): void {
     const { panel, turned } = this.#o;
     const width = this.#width();
@@ -296,6 +330,8 @@ export class Layer {
     if (sheet === this.sheet) return;
     this.sheet = sheet;
     for (const layer of [panel, this.#scrim]) layer.classList.toggle('sheet', sheet);
+    if (sheet) panel.setAttribute('aria-modal', 'true');
+    else panel.removeAttribute('aria-modal');
     turned?.();
   }
 

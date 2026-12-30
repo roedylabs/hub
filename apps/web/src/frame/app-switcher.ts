@@ -30,11 +30,11 @@
  * the arrow keys move (↑/↓ by row, ←/→ one item), Home/End go to the ends,
  * a letter to the next item starting with it, Escape closes it and returns
  * focus to the button, Tab or a click outside closes it. Narrower than
- * 640 px it is a bottom sheet over a scrim, as the hub's own: a dialog with
- * the same entries as plain links, larger for the finger and none tilted,
- * which an app may open from a button of its own (`show(opener)`). How it
- * opens, closes and lies at the button is that of every panel of the frame
- * (`layer.ts`).
+ * 640 px it is a bottom sheet over a scrim, as the hub's own: a modal dialog
+ * with the same entries as plain links, larger for the finger and none
+ * tilted, which an app may open from a button of its own (`show(opener)`).
+ * How it opens, closes and lies at the button is that of every panel of the
+ * frame (`layer.ts`).
  *
  * Attributes: `current` (slug of the current app, default: first segment of
  * the path; of an app with entries the one with the longest address the page
