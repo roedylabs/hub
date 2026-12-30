@@ -519,6 +519,25 @@ describe('focustrap', () => {
       expect(document.activeElement).toBe($('middle'));
     });
 
+    it('goes to what the page has built in the opener’s place meanwhile, by its ID, but not on another page', () => {
+      const path = location.pathname;
+      /** Opens the dialog, builds the opener's surroundings anew and closes it, on the page `at`. */
+      const rebuild = (at: string) => {
+        page();
+        $('opener').focus();
+        const close = trap($('dialog'));
+        $('middle').focus();
+        $('head').innerHTML = '<button>Before</button><button id="opener">Open</button>';
+        history.pushState(null, '', at);
+        close();
+      };
+      rebuild(path);
+      expect(document.activeElement).toBe($('opener'));
+      rebuild('/another/page');
+      expect(document.activeElement).toBe($('middle'));
+      history.pushState(null, '', path);
+    });
+
     it('waits for the close: not when state changes that the dialog reads as it becomes focusable', () => {
       page();
       $('opener').focus();

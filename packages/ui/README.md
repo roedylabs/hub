@@ -147,6 +147,10 @@ a Tabler component for an app's own icons.
 <div class="scroll no-scrollbar" {@attach scrollbar}>…</div>
 ```
 
+Closed, `focustrap` gives the focus back to what opened the dialog. Give that an
+`id` where the page may build it anew meanwhile, as `SettingsPage` does with its
+cards in another width: then its successor gets the focus.
+
 What can change while the element stays goes in as a function, a text because of
 the language: only that is then read again. A value that changes would set the
 whole element up anew. The tooltip itself is in the app's layout, once:

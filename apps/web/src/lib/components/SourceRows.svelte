@@ -42,6 +42,7 @@
   desc={m.apps_licenses_desc({ name })}
   tile={{ icon: 'ti-license' }}
   nav={{
+    id: 'st-dlgo-licenses',
     href: '#',
     label: m.apps_licenses_open(),
     onclick: (event: MouseEvent) => {

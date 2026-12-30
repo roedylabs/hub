@@ -313,7 +313,7 @@ describe('Administration › Apps › the hub: the licenses of what it ships', (
     expect(asked()).toBe(1);
   });
 
-  it('leaves the dialog as it is when the window gets wide enough for two columns', async () => {
+  it('leaves the dialog as it is when the window gets wide enough for two columns; the new row gets the focus', async () => {
     setWidth(1200);
     const view = open({ [LIST]: [{ body: LICENSES }] });
     const dialog = await openLicenses(view);
@@ -324,7 +324,31 @@ describe('Administration › Apps › the hub: the licenses of what it ships', (
     await vi.waitFor(() => expect(link).not.toBeInTheDocument());
     expect(view.getByRole('dialog')).toBe(dialog);
     expect(within(dialog).getByRole('textbox')).toHaveValue('net');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(await row(view)).toHaveFocus();
     setWidth(null);
+  });
+
+  it('gives the focus back also when the sheet becomes a dialog over two columns, and a sheet again', async () => {
+    setPhone(true);
+    const view = open({ [LIST]: [{ body: LICENSES }] });
+    const close = () => fireEvent.click(view.getByRole('button', { name: 'Close' }));
+    await openLicenses(view);
+    setPhone(false);
+    setWidth(1600);
+    await vi.waitFor(() => expect(view.getByRole('dialog')).toHaveClass('dialog'));
+    await close();
+    await vi.waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
+    expect(await row(view)).toHaveFocus();
+
+    await openLicenses(view);
+    setWidth(null);
+    setPhone(true);
+    await vi.waitFor(() => expect(view.getByRole('dialog')).toHaveClass('sheet'));
+    await close();
+    await vi.waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
+    expect(await row(view)).toHaveFocus();
   });
 
   it('on the phone in a sheet that keeps its height; the dialog goes with the page', async () => {
