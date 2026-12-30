@@ -18,13 +18,17 @@
   as a soft pill and "Save". It lies over the page instead of taking room in
   it: place it right after the page (`SettingsPage` with `bar="unsaved"`
   leaves the room and fills the panel). On the phone over the whole width
-  without tile and text, the two buttons side by side.
+  without tile and text, the two buttons side by side. It never covers what
+  has the focus in the page (`keepClear`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/DirtyBar.svelte`);
   `pill` is the hub's.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { unsavedBar } from '../toast-lift.svelte.ts';
+  import { rectOf } from '../zoom.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
 
@@ -65,6 +69,73 @@
   function save() {
     if (!saving) onSave();
   }
+
+  /** How long after the page last scrolled somebody may still be scrolling it (ms). */
+  const SCROLLING = 200;
+
+  /**
+   * The pill comes with the first change in a field, which may stand where the pill goes. Later a message above it can
+   * move the field there, and the phone's keyboard takes the room it stood in. It then scrolls into view, clear of the
+   * pill (`scroll-padding-bottom`) – never while the page is being scrolled, and where somebody scrolled it away
+   * themselves only once they type on.
+   */
+  const keepClear: Attachment<HTMLElement> = (dock) => {
+    const page = dock.parentElement;
+    const pill = dock.firstElementChild;
+    if (!page || !(pill instanceof HTMLElement)) return;
+    let scrolled = -SCROLLING;
+    /** Where the page was scrolled to from here. */
+    let own = -1;
+    /** What had the focus when somebody scrolled it out of sight. */
+    let away: Element | null = null;
+
+    /** What has the focus in the page, if the pill or the page's lower edge covers some of it. */
+    const covered = (): Element | null => {
+      const focused = document.activeElement;
+      if (!focused || !page.contains(focused) || dock.contains(focused)) return null;
+      const at = rectOf(focused);
+      const room = rectOf(page);
+      // Where the pill stands once it is in place, not where it pops up from.
+      const line = rectOf(dock);
+      const top = line.bottom - pill.offsetHeight;
+      const left = line.left + pill.offsetLeft;
+      // One that is higher than the room above the pill stays where the browser shows its cursor.
+      if (at.height > top - room.top) return null;
+      const under = at.bottom > top && at.right > left && at.left < left + pill.offsetWidth;
+      return under || at.bottom > room.bottom ? focused : null;
+    };
+    const keep = () => {
+      const focused = covered();
+      if (!focused) return;
+      focused.scrollIntoView({ block: 'nearest' });
+      own = page.scrollTop;
+      away = null;
+    };
+    const onscroll = () => {
+      if (page.scrollTop === own) return;
+      scrolled = performance.now();
+      away = covered();
+    };
+    // After what the page changes because of it, and before the browser looks for the cursor alone.
+    const oninput = () => void tick().then(keep);
+
+    page.addEventListener('scroll', onscroll, { passive: true });
+    page.addEventListener('input', oninput);
+    let observer: ResizeObserver | undefined;
+    if (typeof ResizeObserver === 'function') {
+      observer = new ResizeObserver((entries) => {
+        const moved = performance.now() - scrolled >= SCROLLING && document.activeElement !== away;
+        if (moved || entries.some(({ target }) => target === page)) keep();
+      });
+      for (const el of [page, pill, dock.previousElementSibling]) if (el) observer.observe(el);
+    }
+    keep();
+    return () => {
+      page.removeEventListener('scroll', onscroll);
+      page.removeEventListener('input', oninput);
+      observer?.disconnect();
+    };
+  };
 </script>
 
 {#snippet bar()}
@@ -85,7 +156,7 @@
 {/snippet}
 
 {#if pill}
-  <div class="dock" class:mobile={isMobile}>{@render bar()}</div>
+  <div class="dock" class:mobile={isMobile} {@attach keepClear}>{@render bar()}</div>
 {:else}
   {@render bar()}
 {/if}

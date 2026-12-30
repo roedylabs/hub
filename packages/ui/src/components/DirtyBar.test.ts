@@ -1,7 +1,7 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/DirtyBar.test.ts`).
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import type { ComponentProps } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DirtyBar from './DirtyBar.svelte';
 import { toastLift } from '../toast-lift.svelte.ts';
 
@@ -160,5 +160,154 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
     expect(add).toHaveBeenCalledExactlyOnceWith(bar);
     unmount();
     expect(remove).toHaveBeenCalledOnce();
+  });
+
+  describe('keeps what has the focus in the page clear of itself', () => {
+    /** A phone's page, 800 px high, with a field in it; the pill covers it from 728 px on, 10 px from the sides. */
+    const PAGE = { left: 0, right: 390, top: 0, bottom: 800 };
+    let field: { left: number; right: number; top: number; bottom: number };
+    /** What is watched, and who hears of it when its size changes. */
+    let watched: { target: Element; run: (entries: { target: Element }[]) => void }[];
+    const measure = (target: Element) => {
+      for (const { run } of watched.filter((one) => one.target === target)) run([{ target }]);
+    };
+    let now: number;
+    const scrollIntoView = vi.fn();
+
+    /** The page with the pill in it, the focus in the field, whose place is `field`. */
+    function open(focused = true) {
+      const page = document.body.appendChild(document.createElement('div'));
+      page.innerHTML = '<div><textarea></textarea></div>';
+      const text = page.querySelector('textarea')!;
+      if (focused) text.focus();
+      const view = render(DirtyBar, { target: page, props: { onDiscard: vi.fn(), onSave: vi.fn(), pill: true } });
+      return { ...view, page, text, content: page.firstElementChild! };
+    }
+
+    beforeEach(() => {
+      field = { left: 24, right: 366, top: 700, bottom: 750 };
+      watched = [];
+      now = 5_000;
+      scrollIntoView.mockReset();
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true });
+      vi.spyOn(performance, 'now').mockImplementation(() => now);
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const at = this.matches('textarea')
+          ? field
+          : this.matches('.dock')
+            ? { ...PAGE, top: 788, bottom: 788 }
+            : this.matches('.dock button')
+              ? { left: 290, right: 370, top: 738, bottom: 778 }
+              : PAGE;
+        return { ...at, width: at.right - at.left, height: at.bottom - at.top } as DOMRect;
+      });
+      const pill = (px: number) =>
+        function (this: HTMLElement) {
+          return this.matches('.pill') ? px : 0;
+        };
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(pill(60));
+      vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(pill(10));
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(pill(370));
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          #run: (entries: { target: Element }[]) => void;
+          constructor(run: (entries: { target: Element }[]) => void) {
+            this.#run = run;
+          }
+          observe(target: Element) {
+            watched.push({ target, run: this.#run });
+          }
+          unobserve(target: Element) {
+            watched = watched.filter((one) => one.run !== this.#run || one.target !== target);
+          }
+          disconnect() {
+            watched = watched.filter(({ run }) => run !== this.#run);
+          }
+        },
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      document.body.replaceChildren();
+    });
+
+    it('scrolls a field into view that stands where it comes, as far as it takes', () => {
+      const { text } = open();
+      expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+      expect(scrollIntoView.mock.contexts[0]).toBe(text);
+    });
+
+    it.each([
+      ['above it', { top: 678, bottom: 728 }],
+      ['beside it', { left: 382, right: 390 }],
+      // Its cursor counts then, which the browser keeps in view.
+      ['higher than the room above it', { top: 20, bottom: 760 }],
+    ])('leaves the page where it is for a field %s', (_, at) => {
+      field = { ...field, ...at };
+      open();
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it('leaves the page where it is while nothing in it has the focus, or its own buttons have', () => {
+      const { content } = open(false);
+      measure(content);
+      screen.getByRole('button', { name: 'Save' }).focus();
+      measure(content);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it('follows a field that a message above it moves, also out of sight, but not while the page is scrolled', async () => {
+      field = { ...field, top: 660, bottom: 710 };
+      const { page, content } = open();
+      measure(content);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      await fireEvent.scroll(page);
+      field = { ...field, top: 810, bottom: 860 };
+      now += 150;
+      measure(content);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      now += 50;
+      measure(content);
+      expect(scrollIntoView).toHaveBeenCalledOnce();
+      // Beside the bar there is room down to the page's edge.
+      field = { left: 382, right: 390, top: 740, bottom: 790 };
+      measure(content);
+      expect(scrollIntoView).toHaveBeenCalledOnce();
+      field = { ...field, top: 770, bottom: 820 };
+      measure(content);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves a field where somebody scrolled it until they type on, or the keyboard takes the room', async () => {
+      field = { ...field, top: 660, bottom: 710 };
+      const { page, text, content } = open();
+      field = { ...field, top: 710, bottom: 760 };
+      page.scrollTop = 50;
+      await fireEvent.scroll(page);
+      now += 1_000;
+      measure(content);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      measure(page);
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      await fireEvent.input(text);
+      await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+      // From then on it is followed again.
+      measure(content);
+      expect(scrollIntoView).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not take its own scrolling for somebody’s, and ends with the bar', async () => {
+      const { page, text, content, unmount } = open();
+      await fireEvent.scroll(page);
+      measure(content);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+      unmount();
+      measure(page);
+      await fireEvent.input(text);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    });
   });
 });
