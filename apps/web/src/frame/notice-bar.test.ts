@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MODES } from '@roedy/tokens';
 import { DEFAULT_PREFS } from '@roedy/ui';
-import { violations, zoomPage } from '@roedy/ui/testing';
+import { contrast, hex, over, violations, zoomPage } from '@roedy/ui/testing';
 import { writeSharedPrefs } from '#lib/shared-prefs.ts';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
@@ -227,6 +228,18 @@ describe('look', () => {
   it('tints the link less in the warning tone, where the text’s contrast is the smallest', () => {
     expect(NOTICE_CSS).toMatch(/\.n\.accent\{[^}]*--n-link:14%/);
     expect(NOTICE_CSS).toMatch(/\.n\.warning\{[^}]*--n-link:10%/);
+  });
+
+  it('keeps that contrast under the pointer: there the warning tone gets darker, not lighter', () => {
+    const shares = /\.n\.warning\{[^}]*--n-link:(\d+)%;--n-over:(\d+)%\}/.exec(NOTICE_CSS)!;
+    const [rest, shade] = [Number(shares[1]) / 100, Number(shares[2]) / 100];
+    const darker = 'background:color-mix(in oklab,black var(--n-over),transparent)';
+    expect(NOTICE_CSS).toContain(`.warning :is(.act,.close):hover{${darker}}`);
+    for (const mode of ['light', 'dark'] as const) {
+      const [ground, text] = [hex(MODES[mode]['--danger']), hex(MODES[mode]['--surface'])];
+      expect(contrast(text, over(ground, text, rest)), mode).toBeGreaterThan(4.6);
+      expect(contrast(text, over(ground, [0, 0, 0], shade)), mode).toBeGreaterThan(4.6);
+    }
   });
 });
 

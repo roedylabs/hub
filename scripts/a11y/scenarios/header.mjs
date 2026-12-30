@@ -10,7 +10,8 @@ import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 // its own: the app switcher with apps, without, signed out and not loaded, the bell with notifications, without, while
 // it loads, not loaded, trying again, as high as before, and signed out, the account menu, while it loads, not loaded,
 // signed out and after a choice that was not saved – each on the phone as its sheet. And the notice bar in its tones,
-// those of the area's colour in each area, and while maintenance mode is on, over the banner.
+// those of the area's colour in each area, in "warning" also with the pointer on its link, and while maintenance mode is
+// on, over the banner.
 export default ({ mock, SESSION }) => {
   const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
   const own = (id, topic, title, body, hours) => ({
@@ -244,6 +245,16 @@ export default ({ mock, SESSION }) => {
       prepare: (page) => page.locator('roedy-notice-bar').getByRole('link', { name: 'Learn more' }).waitFor(),
     })),
   );
+  const [warning] = bar.filter(({ id }) => id === 'notice bar start warning');
+  const pointed = {
+    ...warning,
+    id: 'notice bar pointed at',
+    views: ['desktop'],
+    prepare: async (page) => {
+      await warning.prepare(page);
+      await page.locator('roedy-notice-bar').getByRole('link', { name: 'Learn more' }).hover();
+    },
+  };
   // Maintenance mode warns, with the way to its page for administrators.
   const maintenance = languages.map(([lang, suffix]) => ({
     id: `notice bar maintenance${suffix}`,
@@ -268,5 +279,5 @@ export default ({ mock, SESSION }) => {
       await row.getByRole('link', { name: texts.notice_manage }).waitFor();
     },
   }));
-  return [...open, ...frame, ...bar, ...maintenance];
+  return [...open, ...frame, ...bar, pointed, ...maintenance];
 };
