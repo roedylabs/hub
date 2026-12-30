@@ -65,7 +65,11 @@ export async function closeAll(browser: Browser): Promise<string[]> {
   return takePageErrors();
 }
 
-/** WCAG 2.2 AA levels and `best-practice`, the rule set of the Chromium audit (`scripts/a11y/audit.mjs`). */
+/**
+ * WCAG 2.2 AA levels and `best-practice`, the rule set of the Chromium audit (`scripts/a11y/audit.mjs`). Only the audit
+ * rolls a page through and measures what axe leaves open: here a text below the first screen passes unseen, and one with
+ * something over it, such as the link of its row, without a word (`incomplete`).
+ */
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 
 /**

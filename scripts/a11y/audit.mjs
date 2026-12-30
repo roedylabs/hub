@@ -5,6 +5,12 @@
 // 360 × 780, the narrowest one 320 × 640), each in the light and the dark theme.
 // The API is answered with made-up data (`mock` below); nothing reaches a server.
 //
+// axe judges only what is on the screen and leaves some contrasts open. So every
+// state is rolled through afterwards, with the same checks at each stop, and what
+// axe leaves open is measured in pictures or decided (`whole-page.mjs`): without
+// findings, every text of a page has 4.5:1, a large one 3:1. Not checked is what
+// the pointer changes. `scenarios/planted.mjs` tries the audit on planted faults.
+//
 // Usage (starts the Vite dev server for the run):
 //   scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> [--only <part-of-id>[,…]] [--no-shots]
 // Prerequisite: scripts/dev/browser.sh install (Playwright and axe-core).
@@ -19,6 +25,7 @@ import axe from 'axe-core';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { judge, rollThrough } from './whole-page.mjs';
 
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5173';
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
@@ -729,15 +736,7 @@ async function route(page, opts) {
 
 async function runAxe(page) {
   if (!(await page.evaluate(() => !!window.axe))) await page.addScriptTag({ content: axe.source });
-  return page.evaluate(async (tags) => {
-    const r = await window.axe.run(document, { runOnly: { type: 'tag', values: tags } });
-    return r.violations.map((v) => ({
-      id: v.id,
-      impact: v.impact,
-      help: v.help,
-      nodes: v.nodes.map((n) => ({ target: n.target.join(' '), summary: n.failureSummary })),
-    }));
-  }, AXE_TAGS);
+  return judge(page, AXE_TAGS);
 }
 
 /**
@@ -814,6 +813,23 @@ async function focusOn(page) {
   return { text, faint };
 }
 
+/**
+ * Takes a fault planted to try the audit itself (`finds` of a scenario: rule, id and contrast) out of the findings; the
+ * contrast has to be measured to within 0.1. False if it is not among them.
+ */
+function takeOut(violations, [rule, id, ratio]) {
+  for (const v of violations.filter((v) => v.id === rule)) {
+    const at = v.nodes.findIndex(({ target }) => new RegExp(`#${id}(?: \\(|$)`).test(target));
+    if (at < 0) continue;
+    const found = Number(/\(([\d.]+):1\)$/.exec(v.nodes[at].target)?.[1]);
+    if (ratio && !(Math.abs(found - ratio) <= 0.1)) continue;
+    v.nodes.splice(at, 1);
+    if (!v.nodes.length) violations.splice(violations.indexOf(v), 1);
+    return true;
+  }
+  return false;
+}
+
 /** The colours of the hub's areas (`COLORS` in `apps/web/src/lib/brand.ts`), as `--acc` computes in both themes. */
 const ACCENT_BASE = { apricot: '#f5a06e', honey: '#f2c46b', orchid: '#da98d9', lavender: '#b0a2f2' };
 
@@ -887,6 +903,10 @@ async function check(browser, scenario, view, theme) {
       if (text !== scenario.focus) problems.push(`the focus on "${text ?? 'nothing'}", not on "${scenario.focus}"`);
       else if (faint.length) problems.push(`"${text}" has the focus without a visible ring (${faint.join(', ')})`);
     }
+    // Last, as it moves the page: the same checks over whatever was not in view yet.
+    violations.push(...(await rollThrough(page, () => runAxe(page))));
+    for (const fault of scenario.finds ?? [])
+      if (!takeOut(violations, fault)) problems.push(`the planted fault is not found: ${fault.join(' ')}`);
     return { id: scenario.id, view, theme, title, violations, problems, errors };
   } catch (error) {
     return {
