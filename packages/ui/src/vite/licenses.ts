@@ -7,12 +7,12 @@
  *
  * Taken over from Roedy Mail (`apps/web/vite/licenses.ts`).
  */
-import type { LicensePackage } from '@roedy/ui';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { findPackageJSON } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Plugin } from 'vite';
+import type { LicensePackage } from '../licenses.svelte.ts';
 import { CRATE_TEXTS, FIXED_PARTS, LICENSED_BY } from './license-parts.ts';
 
 /** A package with its texts, before `buildLicenseList()` puts indices in their place. */
@@ -58,8 +58,8 @@ const tidy = (text: string) =>
     .trimEnd();
 
 /** Root of a package; with chains like `['vite', 'rolldown']` each link is resolved from the previous one. */
-export function resolvePackageRoot(chain: string[], from: string = import.meta.url): string {
-  let base = from;
+export function resolvePackageRoot(chain: string[], dir: string): string {
+  let base = pathToFileURL(join(dir, 'package.json')).href;
   for (const name of chain) {
     const packageJson = findPackageJSON(name, base);
     if (!packageJson) throw new Error(`package ${name} not found (from ${base})`);
@@ -69,9 +69,9 @@ export function resolvePackageRoot(chain: string[], from: string = import.meta.u
 }
 
 /** Root of the package a module comes from, or `undefined` for own code. */
-export function packageRootOf(id: string): string | undefined {
+export function packageRootOf(id: string, dir: string): string | undefined {
   const virtual = VIRTUAL_MODULES.find(([prefix]) => id.startsWith(prefix));
-  if (virtual) return resolvePackageRoot(virtual[1]);
+  if (virtual) return resolvePackageRoot(virtual[1], dir);
   const path = id.replace(/^\0/, '').split('?')[0]!.replaceAll('\\', '/');
   const at = path.lastIndexOf(NODE_MODULES);
   if (at < 0) return undefined;
@@ -293,10 +293,10 @@ export function licenses({ fileName, include = [], server, append = false }: Lic
       if (!roots && !server && !append) {
         this.info('without the packages of the server: ROEDY_SERVER_LICENSES is not set (just web sets it)');
       }
-      roots ??= new Set(include.map((name) => resolvePackageRoot([name])));
+      roots ??= new Set(include.map((name) => resolvePackageRoot([name], root)));
       for (const file of Object.values(bundle)) {
         for (const id of file.type === 'chunk' ? file.moduleIds : file.originalFileNames) {
-          const packageRoot = packageRootOf(id);
+          const packageRoot = packageRootOf(id, root);
           // Assets name their files relative to the root.
           if (packageRoot) roots.add(resolve(root, packageRoot));
         }

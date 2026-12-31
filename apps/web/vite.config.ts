@@ -3,7 +3,7 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
-import { licenses } from './vite/licenses.ts';
+import { licenses } from '@roedy/ui/vite';
 
 // Backend for `pnpm dev` (cargo run -- serve); /api and the health checks go there.
 const backend = process.env.ROEDY_DEV_BACKEND || 'http://127.0.0.1:8080';
