@@ -42,6 +42,10 @@
       "types": "./src/zoom.ts",
       "default": "./src/zoom.ts"
     },
+    "./vite": {
+      "types": "./src/vite/index.ts",
+      "default": "./src/vite/index.ts"
+    },
     "./base.css": "./base.css"
   },
   "files": [
@@ -73,6 +77,10 @@
         "types": "./dist/types/zoom.d.ts",
         "default": "./dist/src/zoom.js"
       },
+      "./vite": {
+        "types": "./dist/types/vite/index.d.ts",
+        "default": "./dist/src/vite/index.js"
+      },
       "./base.css": "./base.css"
     }
   },
@@ -85,10 +93,14 @@
   },
   "peerDependencies": {
     "axe-core": "^4.14.1",
-    "svelte": "^5.61.1"
+    "svelte": "^5.61.1",
+    "vite": "^8.4.4"
   },
   "peerDependenciesMeta": {
     "axe-core": {
+      "optional": true
+    },
+    "vite": {
       "optional": true
     }
   },

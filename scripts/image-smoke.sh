@@ -156,7 +156,7 @@ check "asset from index.html ($asset)" sh -c "curl -fsS -D - -o /dev/null '$url$
 check "CSP with the hash of the startup script" sh -c "curl -fsS -D - -o /dev/null '$url/' | grep -qi \"^content-security-policy: .*script-src 'self' 'sha256-\""
 check "key file created in the data directory" sh -c "docker logs '$name' 2>&1 | grep -q 'secret.key (newly created)'"
 # The license texts of what others wrote: packages of the web app, crates, and
-# the parts no lockfile names (apps/web/vite/licenses.ts).
+# the parts no lockfile names (packages/ui/src/vite/licenses.ts).
 licenses=$(body /_hub/licenses.json || true)
 licensed() { printf '%s' "$licenses" | grep -qF "\"name\":\"$1\""; }
 for part in svelte @tabler/icons-svelte-runes @fontsource/young-serif @inlang/paraglide-js \

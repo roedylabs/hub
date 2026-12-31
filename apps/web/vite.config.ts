@@ -1,12 +1,14 @@
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
+import { licenses, SERVER_PARTS } from '@roedy/ui/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
-import { licenses } from './vite/licenses.ts';
 
 // Backend for `pnpm dev` (cargo run -- serve); /api and the health checks go there.
 const backend = process.env.ROEDY_DEV_BACKEND || 'http://127.0.0.1:8080';
+
+const { rust, musl, libunwind, zig, caCertificates } = SERVER_PARTS;
 
 export default defineConfig({
   plugins: [
@@ -27,8 +29,10 @@ export default defineConfig({
     }),
     licenses({
       fileName: '_hub/licenses.json',
+      own: /^(@roedy\/|roedy-)/,
       include: ['@inlang/paraglide-js'],
-      server: process.env.ROEDY_SERVER_LICENSES,
+      // Written by `pnpm licenses:server`. Only `just web` sets the variable: cargo-about is not needed for `pnpm build`.
+      server: { about: process.env.ROEDY_SERVER_LICENSES, parts: [rust, musl, libunwind, zig, caCertificates] },
     }),
   ],
   // Small files stay files: the CSP refuses `data:` addresses (crates/server/src/web/security_headers.rs).

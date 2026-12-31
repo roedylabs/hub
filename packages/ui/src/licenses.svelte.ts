@@ -1,8 +1,8 @@
 /**
  * All licenses: the third-party packages an app ships, with their license
- * texts, from the list its build writes (docs/app-contract.md § 7.3, the hub's
- * by its plugin `apps/web/vite/licenses.ts`), opened from a row (the hub's on
- * the page of an app, and its own, in Administration › Apps).
+ * texts, from the list its build writes (docs/app-contract.md § 7.3; the Vite
+ * plugin for it is `vite/licenses.ts`), opened from a row (the hub's on the page
+ * of an app, and its own, in Administration › Apps).
  *
  * `LicenseStore` loads the list on the first open and keeps it; only after an
  * error does the next open or "Try again" reload it. `LicenseDialogState`
@@ -72,7 +72,7 @@ export type LicenseOrigin = 'web' | 'server';
 /** Section of the dialog: the packages of both origins or of one. */
 export type LicenseSection = 'all' | LicenseOrigin;
 
-/** Package as in `licenses.json` (`LicensePackage` in `vite/licenses.ts`). */
+/** Package as in the list (docs/app-contract.md § 7.3). */
 export interface LicensePackage {
   name: string;
   version: string;
