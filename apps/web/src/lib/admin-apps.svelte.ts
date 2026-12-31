@@ -25,8 +25,9 @@
  * App page: the app (`GET admin/apps/:slug`) and, loaded with it, who has
  * access (`GET admin/apps/:slug/users`) and what the update check knows
  * (`GET admin/updates`); a first load shows them together, so nothing jumps
- * in later, and one of the two that fails only leaves its own part out. "New
- * pairing code" (shown once), the access default for new users (`PATCH
+ * in later, and one of the two that fails only leaves its own part out. The
+ * licenses of what the app ships load once their dialog opens. "New pairing
+ * code" (shown once), the access default for new users (`PATCH
  * admin/apps/:slug`; existing access stays as it is, the page says so) and
  * "Remove app" after a confirmation that stays open, busy, until the answer.
  * Each action shows only what it changed: its answer may be older than
@@ -45,10 +46,22 @@
  * still show their toast. 401/403 reload the account (`lostAccess`).
  */
 import { lostAccess } from '#lib/access.ts';
-import { api, failText, fieldsOf, isApiError, isOffline, loadFailText, Loading, network, ui } from '@roedy/ui';
+import {
+  api,
+  failText,
+  fieldsOf,
+  isApiError,
+  isOffline,
+  LicenseDialogState,
+  loadFailText,
+  Loading,
+  network,
+  ui,
+} from '@roedy/ui';
 import { refreshUpdatesBadge, type UpdatesView } from '#lib/admin-updates.svelte.ts';
 import { appName, nameWithEntries, type AccessDefault, type AdminApp, type Pairing } from '#lib/apps.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
+import { licensesOf } from '#lib/licenses.ts';
 import { Aside, Retry } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
@@ -215,7 +228,9 @@ const LIT_MS = 1400;
 export class AppsPage {
   rows = $state<AdminApp[]>([]);
   status = $state<LoadStatus>('loading');
-  failure = $state('');
+  #error = $state.raw<unknown>(null);
+  /** Why it is `failed`: in the current language, and "No connection" only while there is none. */
+  readonly failure = $derived(this.status === 'failed' ? loadFailText(this.#error) : '');
   readonly loading = new Loading();
   add = $state<AddForm | null>(null);
   /** Pairing code of the app just added. */
@@ -265,7 +280,7 @@ export class AppsPage {
       if (seq !== this.#seq || this.#disposed) return;
       lostAccess(error);
       if (this.status !== 'ready') {
-        this.failure = loadFailText(error);
+        this.#error = error;
         this.status = 'failed';
       } else ui.toasts.error(failText(error, m.apps_list_failed()));
     } finally {
@@ -516,12 +531,18 @@ export interface AppPageContext {
 export class AppPage {
   app = $state<AdminApp | null>(null);
   status = $state<AppPageStatus>('loading');
-  failure = $state('');
+  #error = $state.raw<unknown>(null);
+  /** Why it is `failed`, see `AppsPage`. */
+  readonly failure = $derived(this.status === 'failed' ? loadFailText(this.#error) : '');
   readonly loading = new Loading();
   /** Accounts and open invitations, each with their role in the app; only a paired app has them. */
   readonly people: Aside<AppUser[]>;
   /** The installed and the newest versions, as the update check knows them. */
   readonly updates = new Aside(() => api<UpdatesView>('GET', 'admin/updates'));
+  /** The licenses of what the app ships: their dialog and the list (`showLicenses`). */
+  readonly licenses: LicenseDialogState;
+  /** The version of the app that list is of. */
+  #listed: string | null = null;
   /** The pairing code just made (shown once). */
   shown = $state<ShownCode | null>(null);
   /** "New pairing code" is on its way. */
@@ -552,6 +573,7 @@ export class AppPage {
         ...res.invites,
       ]),
     );
+    this.licenses = new LicenseDialogState(licensesOf(slug));
   }
 
   get slug(): string {
@@ -589,12 +611,12 @@ export class AppPage {
     } catch (error) {
       if (!current()) return;
       if (isApiError(error, 404)) {
-        this.status = 'gone';
+        this.#gone();
         return;
       }
       lostAccess(error);
       if (this.status !== 'ready') {
-        this.failure = loadFailText(error);
+        this.#error = error;
         this.status = 'failed';
         return;
       }
@@ -639,11 +661,25 @@ export class AppPage {
     this.shown = null;
   }
 
+  /** Opens the licenses; their list loads once, and again for another version of the app, which ships other packages. */
+  showLicenses = (): void => {
+    const version = this.app?.version ?? null;
+    if (version !== this.#listed) this.licenses.store.reset();
+    this.#listed = version;
+    this.licenses.show();
+  };
+
+  /** "App not found": its licenses go with it. */
+  #gone(): void {
+    this.status = 'gone';
+    this.licenses.close();
+  }
+
   /** A failed action: toast; 404 shows "App not found", 401/403 reload the account, others load the page again. */
   #failed(error: unknown, text?: string): void {
     if (isApiError(error, 404)) {
       ui.toasts.error(m.apps_gone());
-      if (!this.#disposed) this.status = 'gone';
+      if (!this.#disposed) this.#gone();
       return;
     }
     ui.toasts.error(failText(error, text));
@@ -684,6 +720,8 @@ export class AppPage {
       const res = await api<{ app: AdminApp; pairing: Pairing }>('POST', `admin/apps/${this.#slug}/pairing-code`);
       if (this.#disposed) return;
       this.#changed(res.app, { pairing: res.app.pairing });
+      // It is shown only now: it takes the place of the licenses, if those were opened while it was on its way.
+      this.licenses.close();
       this.shown = { slug: this.#slug, name: appName(res.app), pairing: res.pairing, copied: false };
     } catch (error) {
       this.#failed(error);

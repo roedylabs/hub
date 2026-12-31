@@ -21,11 +21,11 @@
   $effect(() => {
     const { open, close } = packages;
     if (!open) return;
-    untrack(() => {
-      ui.pageDialog = () => ({ title: packages.values(name).title, close, content: licenses, tall: true });
-    });
+    const dialog = () => ({ title: packages.values(name).title, close, content: licenses, tall: true });
+    untrack(() => (ui.pageDialog = dialog));
     return () => {
-      ui.pageDialog = null;
+      // Another dialog of the page may stand in its place by now.
+      if (ui.pageDialog === dialog) ui.pageDialog = null;
     };
   });
 </script>

@@ -36,7 +36,7 @@
   import SourceRows from '#lib/components/SourceRows.svelte';
   import VersionRows from '#lib/components/VersionRows.svelte';
   import { HubPage } from '#lib/hub-page.svelte.ts';
-  import { LICENSE, licenses, SOURCE_URL } from '#lib/licenses.ts';
+  import { licenses, SOURCE } from '#lib/licenses.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -229,7 +229,7 @@
     tile={{ icon: 'ti-info-circle', ...PLAIN }}
     {isMobile}
   >
-    <SourceRows name={session.appName} source={SOURCE_URL} license={LICENSE} onlicenses={packages.show} {isMobile} />
+    <SourceRows name={session.appName} source={SOURCE} onlicenses={packages.show} {isMobile} />
   </SettingsCard>
 {/snippet}
 

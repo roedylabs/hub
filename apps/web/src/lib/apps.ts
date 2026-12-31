@@ -101,6 +101,13 @@ export interface AdminEntry {
   search: boolean;
 }
 
+/** Where the source code of an app, or of the hub, is and under which license. */
+export interface SourceCode {
+  url: string;
+  /** Best as an SPDX expression, such as "AGPL-3.0". */
+  license: string;
+}
+
 /** App of the administration (`GET admin/apps`); manifest fields are `null` while it waits for pairing. */
 export interface AdminApp {
   id: string;
@@ -119,6 +126,10 @@ export interface AdminApp {
   search: boolean | null;
   /** The manifest's entries: empty without them (the app is shown as itself). */
   entries: AdminEntry[] | null;
+  /** `null` as well when the manifest does not say. */
+  source: SourceCode | null;
+  /** The app lists the licenses of what it ships (`GET admin/apps/:slug/licenses`). */
+  licenses: boolean | null;
   roles: AppRoleDef[] | null;
   access_default: AccessDefault;
   /** `false` while an administrator has switched the app off (`disabled_at` since when). */

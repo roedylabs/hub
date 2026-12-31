@@ -6,18 +6,19 @@
   wait, the version with what the update check found, the connection, "Pair
   again" and its entries, on the right the access of new users (applied at
   once), its roles, who has access – each row opens the person's page, where
-  access changes – and "Remove app". An app that waits for pairing has its
-  status and connection, beside them how long its code is valid with the way
-  to a new one, and "Remove app".
+  access changes –, where its source code is with the licenses of what it
+  ships, as far as its manifest names them, and "Remove app". An app that
+  waits for pairing has its status and connection, beside them how long its
+  code is valid with the way to a new one, and "Remove app".
 
-  A new pairing code shows this once, in a dialog. "Apps" leads back on the
-  desktop; on the phone the frame's bar does and shows the app's name
-  (`ui.pageName`). A slow first load shows a skeleton, a failed one its card
-  with "Try again", busy until the answer; an address without an app says so,
-  with the way back. Who has access may still be loading when the rest shows,
-  or have failed on its own: its card says which. Flow in
-  `#lib/admin-apps.svelte.ts` (`AppPage`), values in `#lib/app-page.ts`. The
-  hub itself has a page of its own (`../hub`).
+  The licenses, and a new pairing code, which shows this once, open in a
+  dialog. "Apps" leads back on the desktop; on the phone the frame's bar does
+  and shows the app's name (`ui.pageName`). A slow first load shows a
+  skeleton, a failed one its card with "Try again", busy until the answer; an
+  address without an app says so, with the way back. Who has access may still
+  be loading when the rest shows, or have failed on its own: its card says
+  which. Flow in `#lib/admin-apps.svelte.ts` (`AppPage`), values in
+  `#lib/app-page.ts`. The hub itself has a page of its own (`../hub`).
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
@@ -42,7 +43,9 @@
   import { appValues } from '#lib/app-page.ts';
   import { LOGOS } from '#lib/brand.ts';
   import LoadingRow from '#lib/components/LoadingRow.svelte';
+  import PageLicenses from '#lib/components/PageLicenses.svelte';
   import PairingCode from '#lib/components/PairingCode.svelte';
+  import SourceRows from '#lib/components/SourceRows.svelte';
   import VersionRows from '#lib/components/VersionRows.svelte';
   import { m } from '#lib/paraglide/messages.js';
 
@@ -91,14 +94,16 @@
   const shown = $derived(!!p?.shown);
   $effect(() => {
     if (!shown) return;
-    ui.pageDialog = () => ({
+    const dialog = () => ({
       title: m.apps_code_title({ name: p?.shown?.name ?? '' }),
       close: () => p?.closeShown(),
       content: codeDialog,
       bare: true,
     });
+    untrack(() => (ui.pageDialog = dialog));
     return () => {
-      ui.pageDialog = null;
+      // The licenses may stand in its place by now.
+      if (ui.pageDialog === dialog) ui.pageDialog = null;
     };
   });
 
@@ -126,6 +131,7 @@
       { key: 'aacc', col: 'R', card: access },
       { key: 'aroles', col: 'R', card: roles },
       { key: 'awho', col: 'R', card: people },
+      ...(v.source ? [{ key: 'asrc', col: 'R' as const, card: source }] : []),
       { key: 'arm', col: 'R', card: remove },
     ];
   });
@@ -441,7 +447,7 @@
 
 {#snippet people()}
   {#if v}
-    {@const who = v.people}
+    {const who = $derived(v.people)}
     <SettingsCard
       id="awho"
       title={m.apps_sec_users()}
@@ -500,6 +506,25 @@
   {/if}
 {/snippet}
 
+{#snippet source()}
+  {#if p && v?.source}
+    <SettingsCard
+      id="asrc"
+      title={v.source.title}
+      desc={v.source.desc}
+      tile={{ icon: 'ti-info-circle', ...PLAIN }}
+      {isMobile}
+    >
+      <SourceRows
+        name={v.name}
+        source={v.source.code}
+        onlicenses={v.source.licenses ? p.showLicenses : null}
+        {isMobile}
+      />
+    </SettingsCard>
+  {/if}
+{/snippet}
+
 {#snippet removeButton()}
   <SettingsButton
     id="st-dlgo-appRemove"
@@ -552,6 +577,7 @@
   {/if}
 {/snippet}
 
+{#if p}<PageLicenses {name} packages={p.licenses} />{/if}
 <SettingsPage
   title={name || m.nav_apps()}
   cards={slots}

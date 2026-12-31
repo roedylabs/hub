@@ -5,8 +5,9 @@ import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { ASKED, mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import { APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
+import { LICENSES } from '#lib/test/licenses.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
 import { HUB, MAIL_BEHIND, updatesView } from '#lib/test/updates.ts';
 
@@ -675,6 +676,31 @@ describe('Administration › Apps list', () => {
     p.start();
     await vi.waitFor(() => expect(p.status).toBe('failed'));
     expect(refresh).toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  ['the list', 'GET admin/apps', () => new AppsPage()],
+  ['an app', 'GET admin/apps/mail', () => new AppPage('mail', { leave: () => {} })],
+])('Administration › Apps, a failed load: %s', (_page, route, open) => {
+  afterEach(() => network.simulate(false));
+
+  it('says why as it is by now: in another language, and with the connection back', async () => {
+    mockApi({ [route]: [FAILED], ...ASIDE() });
+    const p = open();
+    expect(p.failure).toBe('');
+    network.simulate(true);
+    p.start();
+    await vi.waitFor(() => expect(p.status).toBe('failed'));
+    expect(p.failure).toBe('No connection. Please try again.');
+    prefs.set({ lang: 'de' });
+    expect(p.failure).toBe('Keine Verbindung. Bitte versuchen Sie es erneut.');
+    // The hub is there again, but this page has not loaded yet.
+    network.simulate(false);
+    expect(p.failure).toBe('Das hat nicht geklappt. Bitte versuchen Sie es erneut.');
+    prefs.set({ lang: 'en' });
+    expect(p.failure).toBe('That didn’t work. Please try again.');
+    p.dispose();
   });
 });
 
@@ -1362,6 +1388,67 @@ describe('Administration › Apps › an app', () => {
     ui.confirmOk();
     await vi.waitFor(() => expect(updatesBadge.count).toBe(0));
     expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the licenses of what it ships', () => {
+    const LIST = 'admin/apps/mail/licenses';
+    const MAIL = { body: { app: pairedApp() } };
+    const asks = (calls: Call[]) => calls.filter((c) => c.path === LIST).length;
+
+    it('load once they are opened, and again only for another version of the app', async () => {
+      const { p, calls } = await app({
+        'GET admin/apps/mail': [MAIL, MAIL, { body: { app: pairedApp({ version: '1.3.0' }) } }],
+        [`GET ${LIST}`]: [{ body: LICENSES }, { body: LICENSES }],
+      });
+      expect(asks(calls)).toBe(0);
+      const opened = async () => {
+        p.showLicenses();
+        await vi.waitFor(() => expect(p.licenses.store.status).toBe('ok'));
+        p.licenses.close();
+        return asks(calls);
+      };
+      expect(await opened()).toBe(1);
+      p.reload();
+      await vi.waitFor(() => expect(calls.filter((c) => c.path === 'admin/apps/mail')).toHaveLength(2));
+      await tick();
+      expect(await opened()).toBe(1);
+      p.reload();
+      await vi.waitFor(() => expect(p.app?.version).toBe('1.3.0'));
+      expect(await opened()).toBe(2);
+    });
+
+    it('stay as they are while they are open, also when another version of the app comes meanwhile', async () => {
+      const { p, calls } = await app({
+        'GET admin/apps/mail': [MAIL, { body: { app: pairedApp({ version: '1.3.0' }) } }],
+        [`GET ${LIST}`]: [{ body: LICENSES }, { body: LICENSES }],
+      });
+      p.showLicenses();
+      await vi.waitFor(() => expect(p.licenses.store.status).toBe('ok'));
+      p.reload();
+      await vi.waitFor(() => expect(p.app?.version).toBe('1.3.0'));
+      expect([p.licenses.open, p.licenses.store.status, asks(calls)]).toEqual([true, 'ok', 1]);
+      p.licenses.close();
+      p.showLicenses();
+      expect(asks(calls)).toBe(2);
+    });
+
+    it('reload the account when the role was lost, not for an app that does not answer', async () => {
+      const refresh = vi.spyOn(session, 'refreshUser').mockResolvedValue();
+      refresh.mockClear();
+      const { p } = await app({
+        'GET admin/apps/mail': [MAIL],
+        [`GET ${LIST}`]: [
+          { status: 503, body: { error: 'app_unavailable' } },
+          { status: 403, body: { error: 'forbidden' } },
+        ],
+      });
+      p.showLicenses();
+      await vi.waitFor(() => expect(p.licenses.store.status).toBe('unavailable'));
+      expect(refresh).not.toHaveBeenCalled();
+      p.showLicenses();
+      await vi.waitFor(() => expect(p.licenses.store.status).toBe('fail'));
+      expect(refresh).toHaveBeenCalledOnce();
+    });
   });
 
   it('shows "not found" when the app goes while acting on it', async () => {

@@ -12,12 +12,13 @@
 // administrator once that user has signed in, the hub's and an app's, change
 // nothing there, sign nobody out and follow → the administrator requires
 // multi-factor of everyone, that account without an
-// app sets one up at sign-in → switching the example off (503 page) and on
-// again → every page state in desktop and mobile, light and dark → adding a
-// passkey with Chromium's virtual authenticator, signing in with it (button,
-// fresh sign-in, autofill) and removing it → sign-out closes the streams and
-// clears the site data. axe checks every page state. The tests build on each
-// other (serial) and share the run's hub.
+// app sets one up at sign-in → switching the example off (503 page, its
+// licenses still come from it) and on again → every page state in desktop and
+// mobile, light and dark → adding a passkey with Chromium's virtual
+// authenticator, signing in with it (button, fresh sign-in, autofill) and
+// removing it → sign-out closes the streams and clears the site data. axe
+// checks every page state. The tests build on each other (serial) and share
+// the run's hub.
 import { isIP } from 'node:net';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import de from '../../web/messages/de.json' with { type: 'json' };
@@ -314,6 +315,10 @@ test('pairing the example app from Administration › Apps', async ({ browser })
   await state(page, 'Example', 'app details');
   await expect(page.getByText('roedy.example')).toBeVisible();
   await expect(page.getByRole('link', { name: `${admin.name}, Administrator: change access` })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Source code of Example/ })).toHaveAttribute(
+    'href',
+    'https://github.com/roedylabs/hub/tree/main/crates/example-app',
+  );
 
   // Another code would pair it again: shown in a dialog as after adding, gone once that is closed.
   await button(page, 'New pairing code').click();
@@ -1373,6 +1378,20 @@ test('switching the example off answers 503, on again it is back', async ({ brow
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(dialog).toBeHidden();
   await expectAccessible(page, 'app switched off');
+
+  // The hub asks the app itself for the licenses of what it ships: they are there all the same.
+  const row = page.getByRole('link', { name: 'Licenses of all packages' });
+  await row.click();
+  const licenses = page.getByRole('dialog', { name: 'All licenses' });
+  await expect(licenses.getByText('2 packages that Example ships')).toBeVisible();
+  await licenses.getByRole('button', { name: /^net-core 3\.0\.1/ }).click();
+  await expect(licenses.getByRole('region', { name: 'License text of net-core (1 of 2)' })).toContainText(
+    'Apache License',
+  );
+  await expectAccessible(page, 'licenses of the example');
+  await page.keyboard.press('Escape');
+  await expect(licenses).toBeHidden();
+  await focused(row);
 
   // The hub answers for the app, even for the administrator, and lists it nowhere.
   const off = await page.goto('/example/');
