@@ -83,7 +83,7 @@
     /** In the monospaced font: a path, an address, a key. */
     mono?: boolean | undefined;
     hint?: string | undefined;
-    /** The sentence under the field, or one per problem. */
+    /** The sentence under the field, or one per problem; the same one twice shows once. */
     error?: string | readonly string[] | undefined;
     /** Red border; by default with an `error`, on its own for one whose text shows elsewhere. */
     invalid?: boolean | undefined;
@@ -231,7 +231,7 @@
     <FieldMessage id="{id}-err" role="alert" text={error} />
   {:else if error?.length}
     <div id="{id}-err" class="msgs" role="alert">
-      {#each error as text (text)}<FieldMessage {text} />{/each}
+      {#each new Set(error) as text (text)}<FieldMessage {text} />{/each}
     </div>
   {:else if hint}
     <p id="{id}-hint" class="hint">{hint}</p>

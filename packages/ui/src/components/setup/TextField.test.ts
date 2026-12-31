@@ -111,6 +111,17 @@ describe('TextField', () => {
     expect(view.getByRole('textbox')).not.toHaveAttribute('aria-describedby');
   });
 
+  it('says a problem once that is listed twice, and leaves what is still wrong as it is', async () => {
+    const view = field({ error: ['No digits.', 'Too long.', 'No digits.'] });
+    const lines = () => within(view.getByRole('alert')).getAllByText(/\.$/);
+    expect(lines().map((line) => line.textContent)).toEqual(['No digits.', 'Too long.']);
+    // The same element: written anew, a screen reader would read it out once more.
+    const still = lines()[1];
+    await view.rerender({ error: ['Too long.'] });
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toBe(still);
+  });
+
   it('is red on its own where the text of the error shows elsewhere', () => {
     const view = field({ invalid: true });
     expect(view.getByRole('textbox')).toHaveAttribute('aria-invalid', 'true');
