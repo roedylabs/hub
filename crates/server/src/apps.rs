@@ -369,7 +369,9 @@ pub(crate) async fn ask(request: reqwest::RequestBuilder, max: usize) -> Result<
         if error.is_timeout() {
             "no answer in time".to_owned()
         } else {
-            format!("no answer: {error}")
+            // Without the address: for the search it holds what somebody looks for.
+            let error = anyhow::Error::from(error.without_url());
+            format!("no answer: {error:#}")
         }
     };
     let mut response = request.send().await.map_err(failed)?;
@@ -477,6 +479,12 @@ mod tests {
             let error = ask(path, max).await.unwrap_err();
             assert!(error.starts_with(why), "{path}: {error}");
         }
+
+        // Nobody listens there: the log says so, but not what somebody searched for.
+        let request = client.get("http://127.0.0.1:1/search?q=confidential");
+        let error = super::ask(request, 10).await.unwrap_err();
+        assert!(error.contains("Connection refused"), "{error}");
+        assert!(!error.contains("confidential"), "{error}");
     }
 
     #[test]
