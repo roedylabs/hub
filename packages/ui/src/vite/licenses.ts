@@ -192,7 +192,7 @@ export function readCargoAbout(
   const found = new Map<string, string[]>();
   for (const { id, text, source_path: file, used_by } of about.licenses) {
     // It also takes a short source file with a notice at its top for a license text. And where it finds no file, it
-    // gives the license's template, which only those can do with: in the others the copyright line is missing.
+    // gives the license's template: enough if everyone has the same text, but in the others the copyright line is missing.
     if (file ? SOURCE_FILE.test(file) : !SAME_FOR_ALL.test(id)) continue;
     for (const { crate } of used_by) {
       found.set(versionOf(crate), [...(found.get(versionOf(crate)) ?? []), tidy(text)]);
@@ -272,8 +272,8 @@ function packagesOf(list: LicenseFile): CollectedPackage[] {
 /** What others wrote in the app's server, or in its image beside it. */
 export interface ServerLicenses {
   /**
-   * The file `cargo about generate --format json` has written, from Vite's root. Where there is none, as on a
-   * developer's machine, it is `undefined`: then nothing of the server is in the list, which says so (`incomplete`).
+   * Path from Vite's root to what `cargo about generate --format json` has written. `undefined` where it did not run, as
+   * on a developer's machine: then nothing of the server is in the list, which says so (`incomplete`).
    */
   about: string | undefined;
   /** What no lockfile names, such as the C library: those of `SERVER_PARTS` that are in it, and the app's own. */
