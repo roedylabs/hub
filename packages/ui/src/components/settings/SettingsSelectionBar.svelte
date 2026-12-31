@@ -16,11 +16,13 @@
 
   The page renders it while something is selected, right after its
   `SettingsPage` (with `bar="selection"`, which leaves the room): like the
-  pill of `DirtyBar` it lies over the page instead of taking room in it.
+  pill of `DirtyBar` it lies over the page instead of taking room in it, and
+  the check box it came with scrolls clear of it (`keepClear`).
 -->
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import Icon from '../Icon.svelte';
+  import { keepClear } from '../../actions/keep-clear.ts';
   import { formatNumber } from '../../date.ts';
   import { texts } from '../../i18n.ts';
   import type { SettingsSelectionAction } from '../../settings-frame.ts';
@@ -51,6 +53,7 @@
 
   let { count, actions, onclear, above, isMobile }: Props = $props();
 
+  const clear = keepClear();
   let dock = $state<HTMLElement>();
   let row = $state<HTMLElement>();
   /** The pill does not fit the panel (a narrow window, a tablet): the bar takes the phone's form. */
@@ -94,7 +97,7 @@
   }
 </script>
 
-<div class={['dock', { mob: isMobile, compact }]} bind:this={dock}>
+<div class={['dock', { mob: isMobile, compact }]} bind:this={dock} {@attach clear}>
   <div class="bar" role="toolbar" tabindex="-1" aria-label={t.label()} onkeydown={keydown} {@attach bottomBar}>
     <div class="sum">
       <span class="count" role="status">

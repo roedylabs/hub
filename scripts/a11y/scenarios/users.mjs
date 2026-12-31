@@ -1,10 +1,11 @@
 // Administration › Users (canvas board `verwaltung-benutzer`): the list, "Invite people" with marked addresses and
-// the apps' menus, its result for invitations created without system mail and not sent, the selection with its list
-// of roles and with "App access", no system mail, an empty search, the status filter scrolled to its last chip (on
-// the phone one line that scrolls sideways), a failed first load and "No connection" over the list. A person's page
-// (`/hub/admin/users/<id>`): an account, the own one, a suspended one, a user's app access (Admin greyed, "No
-// access"), a password link kept after the browser refused to copy it, invitations pending, requested again, expired,
-// not sent and without system mail, the devices loading and failed, an unknown ID and the list failed.
+// the apps' menus, its result for invitations created without system mail and not sent, the selection with its bar clear
+// of the row at the page's lower edge, with its list of roles and with "App access", no system mail, an empty search,
+// the status filter scrolled to its last chip (on the phone one line that scrolls sideways), a failed first load and
+// "No connection" over the list. A person's page (`/hub/admin/users/<id>`): an account, the own one, a suspended one, a
+// user's app access (Admin greyed, "No access"), a password link kept after the browser refused to copy it, invitations
+// pending, requested again, expired, not sent and without system mail, the devices loading and failed, an unknown ID and
+// the list failed.
 import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 
 export default ({ mock, button, USER }) => {
@@ -192,6 +193,33 @@ export default ({ mock, button, USER }) => {
       path,
       opts: api(unsent(true)),
       prepare: (page) => invited(page, 'Invitation couldn’t be sent'),
+    },
+    {
+      // The bar comes with the first one selected, here right where it goes: at the page's lower edge.
+      id: 'users selection at the lower edge',
+      path,
+      opts: api(),
+      prepare: async (page) => {
+        await page.setViewportSize({ width: page.viewportSize().width, height: 560 });
+        await loaded(page);
+        const box = page.getByRole('checkbox', { name: 'Select Sam Rivera' }).first();
+        await box.evaluate((el) => {
+          el.dataset.chosen = '';
+          const main = el.closest('main');
+          main.scrollTop += el.getBoundingClientRect().bottom - main.getBoundingClientRect().bottom;
+        });
+        const { x, y, width, height } = await box.boundingBox();
+        await page.mouse.click(x + width / 2, y + height / 2);
+        await page.getByRole('toolbar').waitFor();
+        // Its way in ends before the bar is where it stays.
+        await page.waitForTimeout(500);
+        const covered = await page.locator('[data-chosen]').evaluate((el) => {
+          const row = el.closest('li');
+          const { left, right, top, bottom } = row.getBoundingClientRect();
+          return [top + 2, bottom - 2].some((y) => !row.contains(document.elementFromPoint((left + right) / 2, y)));
+        });
+        if (covered) throw new Error('users.mjs: the bar covers the row it came with');
+      },
     },
     {
       id: 'users selection change role',

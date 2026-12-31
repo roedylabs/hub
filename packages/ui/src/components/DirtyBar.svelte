@@ -18,17 +18,18 @@
   as a soft pill and "Save". It lies over the page instead of taking room in
   it: place it right after the page (`SettingsPage` with `bar="unsaved"`
   leaves the room and fills the panel). On the phone over the whole width
-  without tile and text, the two buttons side by side. It covers what has the
-  focus in the page only where the window is too low for both (`keepClear`).
+  without tile and text, the two buttons side by side. It never covers what has
+  the focus in the page: that scrolls clear of it, and where the window is too
+  low for both, as on a phone held sideways with its keyboard, the pill stands
+  at the end of the page instead of over it (`keepClear`), and toasts take
+  their usual place.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/DirtyBar.svelte`);
   `pill` is the hub's.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
+  import { keepClear } from '../actions/keep-clear.ts';
   import { unsavedBar } from '../toast-lift.svelte.ts';
-  import { rectOf } from '../zoom.ts';
   import Icon from './Icon.svelte';
   import { texts } from '../i18n.ts';
 
@@ -70,87 +71,18 @@
     if (!saving) onSave();
   }
 
-  /** How long after the page last scrolled somebody may still be scrolling it (ms). */
-  const SCROLLING = 200;
-
-  /**
-   * The pill comes with the first change in a field, which may stand where the pill goes. Later a message above it can
-   * move the field there, and the phone's keyboard takes the room it stood in. It then scrolls into view, clear of the
-   * pill (`scroll-padding-bottom`) – while the page is being scrolled only once that has ended, and where somebody
-   * scrolled it away themselves only once they type on.
-   */
-  const keepClear: Attachment<HTMLElement> = (dock) => {
-    const page = dock.parentElement;
-    const pill = dock.firstElementChild;
-    if (!page || !(pill instanceof HTMLElement)) return;
-    let scrolled = -SCROLLING;
-    /** Runs until the page has come to rest, where something in it has moved meanwhile. */
-    let resting: ReturnType<typeof setTimeout> | undefined;
-    /** Where the page was scrolled to from here, until somebody scrolls on. */
-    let own = -1;
-    /** What had the focus when somebody scrolled it out of sight. */
-    let away: Element | null = null;
-
-    /** What has the focus in the page, if the pill or the page's lower edge covers some of it. */
-    const covered = (): Element | null => {
-      const focused = document.activeElement;
-      if (!focused || !page.contains(focused) || dock.contains(focused)) return null;
-      const at = rectOf(focused);
-      const room = rectOf(page);
-      // Where the pill stands once it is in place, not where it pops up from.
-      const line = rectOf(dock);
-      const top = line.bottom - pill.offsetHeight;
-      const left = line.left + pill.offsetLeft;
-      // One that is higher than the room above the pill stays where the browser shows its cursor.
-      if (at.height > top - room.top) return null;
-      const under = at.bottom > top && at.right > left && at.left < left + pill.offsetWidth;
-      return under || at.bottom > room.bottom ? focused : null;
-    };
-    const keep = () => {
-      const focused = covered();
-      if (!focused) return;
-      focused.scrollIntoView({ block: 'nearest' });
-      own = page.scrollTop;
-      away = null;
-    };
-    const onscroll = () => {
-      if (page.scrollTop === own) return;
-      // Somebody who scrolls back to that very place later on brings the field back as well.
-      own = -1;
-      scrolled = performance.now();
-      away = covered();
-    };
-    const moved = () => {
-      clearTimeout(resting);
-      const rest = scrolled + SCROLLING - performance.now();
-      if (rest > 0) resting = setTimeout(moved, rest);
-      else if (document.activeElement !== away) keep();
-    };
-    // After what the page changes because of it, and before the browser looks for the cursor alone.
-    const oninput = () => void tick().then(keep);
-
-    page.addEventListener('scroll', onscroll, { passive: true });
-    page.addEventListener('input', oninput);
-    let observer: ResizeObserver | undefined;
-    if (typeof ResizeObserver === 'function') {
-      observer = new ResizeObserver((entries) => {
-        if (entries.some(({ target }) => target === page)) keep();
-        else moved();
-      });
-      for (const el of [page, pill, dock.previousElementSibling]) if (el) observer.observe(el);
-    }
-    keep();
-    return () => {
-      page.removeEventListener('scroll', onscroll);
-      page.removeEventListener('input', oninput);
-      clearTimeout(resting);
-      observer?.disconnect();
-    };
-  };
+  /** The pill stands at the end of the page: the window is too low for it beside what has the focus. */
+  let atEnd = $state(false);
+  const dock = keepClear((there) => (atEnd = there));
 </script>
 
 {#snippet bar()}
-  <div role="region" aria-label={t.unsaved()} class={['dirty', { pill, mobile: isMobile }]} {@attach unsavedBar}>
+  <div
+    role="region"
+    aria-label={t.unsaved()}
+    class={['dirty', { pill, mobile: isMobile }]}
+    {@attach !atEnd && unsavedBar}
+  >
     {#if !isMobile}
       <span class="dirty-text">
         {#if pill}<span class="dirty-tile" aria-hidden="true"><Icon name="ti-pencil" /></span>{/if}
@@ -167,7 +99,7 @@
 {/snippet}
 
 {#if pill}
-  <div class={['dock', { mobile: isMobile }]} {@attach keepClear}>{@render bar()}</div>
+  <div class={['dock', { mobile: isMobile, end: atEnd }]} {@attach dock}>{@render bar()}</div>
 {:else}
   {@render bar()}
 {/if}
@@ -295,8 +227,13 @@
     padding: 0 10px;
   }
 
+  /* At the end of the page, where the pill stands anyway once all of it is scrolled */
+  .dock.end {
+    position: relative;
+  }
+
   /* What the focus brings into view in the page stays clear of the pill: 60 px high at most, 12 px above the edge */
-  :global(*):has(> .dock) {
+  :global(*):has(> .dock:not(.end)) {
     scroll-padding-bottom: 72px;
   }
 

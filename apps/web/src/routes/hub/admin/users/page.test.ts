@@ -177,7 +177,10 @@ describe('Administration › Users', () => {
     expect(within(bar).queryByRole('button', { name: 'Suspend' })).toBeNull();
     // No paired app: no "App access".
     expect(within(bar).queryByRole('button', { name: 'App access' })).toBeNull();
-    expect(view.getByRole('checkbox', { name: 'Deselect Sophie Taylor' })).toHaveAttribute('aria-checked', 'true');
+    const one = view.getByRole('checkbox', { name: 'Deselect Sophie Taylor' });
+    expect(one).toHaveAttribute('aria-checked', 'true');
+    // The bar keeps clear of what has the focus; Safari gives it to no button that is clicked.
+    expect(one).toHaveFocus();
     const all = view.getByRole('checkbox', { name: 'Select all' });
     expect(all).toHaveAttribute('aria-checked', 'mixed');
     await fireEvent.click(all);

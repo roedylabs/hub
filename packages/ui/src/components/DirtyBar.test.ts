@@ -1,6 +1,6 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/DirtyBar.test.ts`).
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import type { ComponentProps } from 'svelte';
+import { tick, type ComponentProps } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DirtyBar from './DirtyBar.svelte';
 import { toastLift } from '../toast-lift.svelte.ts';
@@ -164,7 +164,7 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
 
   describe('keeps what has the focus in the page clear of itself', () => {
     /** A phone's page, 800 px high, with a field in it; the pill covers it from 728 px on, 10 px from the sides. */
-    const PAGE = { left: 0, right: 390, top: 0, bottom: 800 };
+    let room: { left: number; right: number; top: number; bottom: number };
     let field: { left: number; right: number; top: number; bottom: number };
     /** What is watched, and who hears of it when its size changes. */
     let watched: { target: Element; run: (entries: { target: Element }[]) => void }[];
@@ -185,6 +185,7 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
     }
 
     beforeEach(() => {
+      room = { left: 0, right: 390, top: 0, bottom: 800 };
       field = { left: 24, right: 366, top: 700, bottom: 750 };
       watched = [];
       now = 5_000;
@@ -195,10 +196,10 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
         const at = this.matches('textarea')
           ? field
           : this.matches('.dock')
-            ? { ...PAGE, top: 788, bottom: 788 }
+            ? { ...room, top: room.bottom - 12, bottom: room.bottom - 12 }
             : this.matches('.dock button')
               ? { left: 290, right: 370, top: 738, bottom: 778 }
-              : PAGE;
+              : room;
         return { ...at, width: at.right - at.left, height: at.bottom - at.top } as DOMRect;
       });
       const pill = (px: number) =>
@@ -243,8 +244,6 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
     it.each([
       ['above it', { top: 678, bottom: 728 }],
       ['beside it', { left: 382, right: 390 }],
-      // Its cursor counts then, which the browser keeps in view.
-      ['higher than the room above it', { top: 20, bottom: 760 }],
     ])('leaves the page where it is for a field %s', (_, at) => {
       field = { ...field, ...at };
       open();
@@ -274,6 +273,102 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
       field = { ...field, top: 770, bottom: 820 };
       measure(content);
       expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    });
+
+    describe('in a window too low for both', () => {
+      const dock = () => document.querySelector('.dock')!;
+      /** The page is `px` high from now on: the phone's keyboard comes or goes. */
+      const keyboard = async (page: Element, px: number) => {
+        room = { ...room, bottom: px };
+        measure(page);
+        await tick();
+      };
+      /** The strip that the browser keeps free around the field, for its ring. */
+      const strip = (px: number) => {
+        const styles = getComputedStyle;
+        vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+          el.matches('textarea')
+            ? ({ scrollMarginBottom: `${px}px` } as CSSStyleDeclaration)
+            : styles.call(window, el, pseudo),
+        );
+      };
+
+      it('stands at the end of the page instead of over it, and toasts at their usual place, until there is room', async () => {
+        const leave = vi.fn();
+        const add = vi.spyOn(toastLift, 'add').mockReturnValue(leave);
+        const { page, text } = open();
+        await keyboard(page, 122);
+        expect(dock()).not.toHaveClass('end');
+        expect(leave).not.toHaveBeenCalled();
+        scrollIntoView.mockReset();
+        // The field takes 50 px, the pill and the gap under it 72.
+        await keyboard(page, 121);
+        expect(dock()).toHaveClass('end');
+        expect(leave).toHaveBeenCalledOnce();
+        // The field had scrolled clear of the pill, now it is only the page's edge that counts.
+        await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' }));
+        expect(scrollIntoView.mock.contexts[0]).toBe(text);
+        field = { ...field, top: 60, bottom: 110 };
+        measure(page);
+        expect(scrollIntoView).toHaveBeenCalledOnce();
+
+        await keyboard(page, 122);
+        expect(dock()).not.toHaveClass('end');
+        expect(add).toHaveBeenCalledTimes(2);
+        await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+      });
+
+      it('counts the strip that is kept free around the field, and puts the field in the middle where it is tight', async () => {
+        strip(8);
+        const { page } = open();
+        await keyboard(page, 129);
+        expect(dock()).toHaveClass('end');
+        await keyboard(page, 130);
+        expect(dock()).not.toHaveClass('end');
+        await vi.waitFor(() => expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center' }));
+        await keyboard(page, 138);
+        expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest' });
+      });
+
+      it('makes way for a field that gets the focus there, and leaves what is higher than the page to the browser', async () => {
+        const { page, text } = open(false);
+        await keyboard(page, 100);
+        expect(dock()).not.toHaveClass('end');
+        text.focus();
+        await tick();
+        expect(dock()).toHaveClass('end');
+        await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledOnce());
+        // Its cursor counts then, which the browser keeps in view.
+        await keyboard(page, 40);
+        expect(dock()).toHaveClass('end');
+        expect(scrollIntoView).toHaveBeenCalledOnce();
+      });
+
+      it('stays there while its own buttons have the focus', async () => {
+        const { page } = open();
+        await keyboard(page, 121);
+        screen.getByRole('button', { name: 'Save' }).focus();
+        await keyboard(page, 100);
+        expect(dock()).toHaveClass('end');
+        await keyboard(page, 800);
+        expect(dock()).not.toHaveClass('end');
+      });
+
+      it('does not make way for the page itself, which takes the focus as what scrolls', async () => {
+        const { page } = open(false);
+        page.tabIndex = 0;
+        page.focus();
+        await keyboard(page, 121);
+        expect(page).toHaveFocus();
+        expect(dock()).not.toHaveClass('end');
+      });
+    });
+
+    it('leaves the scrolling to the browser for a field that gets the focus where there is room', async () => {
+      const { text } = open(false);
+      text.focus();
+      await tick();
+      expect(scrollIntoView).not.toHaveBeenCalled();
     });
 
     describe('while the page is being scrolled', () => {

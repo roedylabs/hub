@@ -1,7 +1,7 @@
 // The bar of a selection: the count, Clear, the actions, a list above it, and toasts above the bar.
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { connectSettings } from '../../settings.svelte.ts';
 import type { SettingsSelectionAction } from '../../settings-frame.ts';
 import { violations } from '../../testing/axe.ts';
@@ -247,6 +247,38 @@ describe('SettingsSelectionBar', () => {
     resize();
     await waitFor(() => expect(view.container.querySelector('.dock')).toHaveClass('compact'));
     expect(document.activeElement).toBe(lock);
+  });
+
+  it('scrolls the check box it came with clear of itself', () => {
+    const scrollIntoView = vi.fn();
+    vi.stubGlobal('ResizeObserver', undefined);
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true });
+    onTestFinished(() => void Reflect.deleteProperty(Element.prototype, 'scrollIntoView'));
+    // The page, 800 px high; the bar covers its last 72 px.
+    const page = document.body.appendChild(document.createElement('div'));
+    onTestFinished(() => page.remove());
+    page.innerHTML = '<div><button role="checkbox" aria-checked="true">Alex</button></div>';
+    const box = page.querySelector('button')!;
+    let top = 700;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this === box) return new DOMRect(24, top, 40, 40);
+      return this.matches('.dock') ? new DOMRect(0, 788, 390, 0) : new DOMRect(0, 0, 390, 800);
+    });
+    const size = (px: number) =>
+      function (this: HTMLElement) {
+        return this.matches('.bar') ? px : 0;
+      };
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(size(60));
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(size(390));
+    box.focus();
+    const props = { count: 1, actions: actions(), onclear: vi.fn(), isMobile: true };
+    render(SettingsSelectionBar, { target: page, props }).unmount();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+    expect(scrollIntoView.mock.contexts[0]).toBe(box);
+    // One above the bar stays where it is.
+    top = 688;
+    render(SettingsSelectionBar, { target: page, props });
+    expect(scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it('registers as a bar toasts sit above, and leaves again', () => {
