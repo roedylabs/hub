@@ -9,16 +9,17 @@
   the page's flow goes on, a quiet green line says nothing entered is lost; a
   status panel counts down to the next attempt (`RetryCountdown`); "Try now"
   attempts at once. Panel and button never change size, so nothing moves between
-  waiting and checking. The focus moves to the button and stays there, with Tab
-  and with a press beside it; closing puts it back, in a question onto the
-  dialog, which then places it itself. In a window too low for all of it
+  waiting and checking. The focus moves to the button and stays there, with Tab,
+  with a press beside it and when something behind takes it or drops it (a
+  change of page that ends only now); closing puts it back, in a question onto
+  the dialog, which then places it itself. In a window too low for all of it
   everything scrolls but the button (`DialogRoom`), with the arrow keys too.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/NoConnection.svelte`),
   in the setup's design.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import ConnectionScene from './ConnectionScene.svelte';
   import Icon from './Icon.svelte';
   import RetryCountdown from './RetryCountdown.svelte';
@@ -71,8 +72,26 @@
     return false;
   }
 
+  /** Where the focus goes back to: what had it before, or has wanted it since. */
+  let before: HTMLElement | null = null;
+
+  /**
+   * The focus goes onto "Try now", as the message opens and whenever something behind it takes or drops the focus: a
+   * change of page as it ends, a menu that opens in the same moment. Once that is done, not in its midst.
+   */
+  function hold() {
+    queueMicrotask(() => {
+      const now = focused();
+      // Of two messages the one in front has it: they would take it from each other for ever.
+      const front = [...document.querySelectorAll('[data-over]')].at(-1);
+      if (!button?.isConnected || now === button || front !== layer) return;
+      if (now && now !== document.body) before = now;
+      button.focus({ preventScroll: true });
+    });
+  }
+
   onMount(() => {
-    const before = focused();
+    before = focused();
     const own = box;
     const cover = layer;
     if (cover) {
@@ -87,7 +106,7 @@
       cover.addEventListener('keydown', onKey);
       cover.addEventListener('mousedown', onPress);
     }
-    void tick().then(() => button?.focus({ preventScroll: true }));
+    hold();
     return () => {
       cover?.remove();
       // Not onto a question's action or into its field: Enter, meant for "Try now", would answer it.
@@ -123,11 +142,15 @@
   }
 </script>
 
+<svelte:window onfocus={hold} />
+<svelte:document onfocusincapture={hold} onfocusoutcapture={hold} />
+
 <!--
   The error tones (the rose plug chip) also outside the page's frame. `data-pop`: a press here is not one beside the
-  shell's open menu, which waits behind it and gets the focus back.
+  shell's open menu, which waits behind it and gets the focus back. `data-over`: nor does a dialog that opens only now
+  make it inert.
 -->
-<div bind:this={layer} class="layer" data-pop="1" style={errorTones(ui.dark)}>
+<div bind:this={layer} class="layer" data-pop="1" data-over style={errorTones(ui.dark)}>
   <div
     bind:this={box}
     class="box"
