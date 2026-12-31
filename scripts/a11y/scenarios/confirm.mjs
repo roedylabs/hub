@@ -83,7 +83,7 @@ export default ({ mock, button, fits }) => {
         // The page's time stands still, so that no attempt starts during the checks.
         await page.clock.setFixedTime(await page.evaluate(() => Date.now()));
         await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-        await page.getByRole('alertdialog', { name: m.net_title }).waitFor();
+        await page.getByRole('alertdialog', { name: m === de ? 'Keine Verbindung' : 'No connection' }).waitFor();
       },
       extra: { clock: true },
     },

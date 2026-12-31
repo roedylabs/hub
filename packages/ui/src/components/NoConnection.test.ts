@@ -1,8 +1,29 @@
 // "No connection" lies over the page: it has the focus until the connection is back, and then gives it back.
-import { Reconnect } from '@roedy/ui';
 import { fireEvent, render, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import NoConnection from '#lib/components/auth/NoConnection.svelte';
+import { flushSync } from 'svelte';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { Reconnect } from '../no-connection.svelte.ts';
+import { connectSettings } from '../settings.svelte.ts';
+import { violations } from '../testing/axe.ts';
+import NoConnection from './NoConnection.svelte';
+
+/** The message's own texts; the page passes the one under the title. */
+const TEXTS = {
+  en: {
+    title: 'No connection',
+    kept: 'Your details are kept.',
+    next: 'Trying again in 5 seconds',
+    now: 'Try now',
+    checking: 'Checking the connection …',
+  },
+  de: {
+    title: 'Keine Verbindung',
+    kept: 'Ihre Angaben bleiben erhalten.',
+    next: 'Neuer Versuch in 5 Sekunden',
+    now: 'Jetzt versuchen',
+    checking: 'Verbindung wird geprüft …',
+  },
+};
 
 /** The message over the page, once it has the focus. */
 async function covered() {
@@ -12,6 +33,16 @@ async function covered() {
   const button = within(box).getByRole('button', { name: 'Try now' });
   await vi.waitFor(() => expect(button).toHaveFocus());
   return { view, box, button, ground: box.parentElement! };
+}
+
+/** The message as its page opens it, the countdown running; an attempt gets no answer until the message closes. */
+function opened() {
+  const net = new Reconnect({ probe: () => new Promise(() => {}) });
+  net.show();
+  onTestFinished(() => net.close());
+  const view = render(NoConnection, { net, text: 'Check your connection.' });
+  const box = view.getByRole('alertdialog');
+  return { view, box, status: () => box.querySelector('.panel-status')!.textContent.trim() };
 }
 
 /** A press of the mouse as in a browser: unless it is prevented, the focus goes to the button there, else nowhere. */
@@ -34,7 +65,45 @@ function inside() {
 }
 
 describe('NoConnection', () => {
-  afterEach(() => document.body.replaceChildren());
+  afterEach(() => {
+    document.body.replaceChildren();
+    connectSettings({});
+  });
+
+  it.each(['en', 'de'] as const)('says what is going on in the language of the settings (%s)', async (lang) => {
+    const t = TEXTS[lang];
+    connectSettings({ lang: () => lang });
+    const { box, status } = opened();
+    expect(box).toHaveAccessibleName(t.title);
+    expect(box).toHaveAccessibleDescription(`Check your connection. ${t.kept}`);
+    expect(box.querySelector('.kept-line')).toHaveTextContent(t.kept);
+    expect(status()).toBe(t.next);
+    const button = within(box).getByRole('button', { name: t.now });
+    await fireEvent.click(button);
+    expect(button).toHaveAccessibleName(t.checking);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(status()).toBe(t.checking);
+  });
+
+  it('follows the language while it lies over the page, and takes what is kept in the page’s own words', async () => {
+    connectSettings({ lang: () => 'en' });
+    const { view, box, status } = opened();
+    connectSettings({ lang: () => 'de' });
+    flushSync();
+    expect(box).toHaveAccessibleName(TEXTS.de.title);
+    expect(box).toHaveAccessibleDescription(`Check your connection. ${TEXTS.de.kept}`);
+    expect(status()).toBe(TEXTS.de.next);
+    await view.rerender({ kept: 'Nothing is lost.' });
+    expect(box).toHaveAccessibleDescription('Check your connection. Nothing is lost.');
+    expect(box.querySelector('.kept-line')).toHaveTextContent('Nothing is lost.');
+  });
+
+  it('has no axe violations, waiting and checking', async () => {
+    const { view, box } = opened();
+    expect(await violations(view.baseElement)).toEqual([]);
+    await fireEvent.click(within(box).getByRole('button'));
+    expect(await violations(view.baseElement)).toEqual([]);
+  });
 
   it.each(['ground', 'text'])('keeps the focus, and the keys from the page, when its %s is pressed', async (where) => {
     const { box, button, ground } = await covered();

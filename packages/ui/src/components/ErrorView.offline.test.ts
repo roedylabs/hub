@@ -48,8 +48,8 @@ function offline(retry: (signal?: AbortSignal) => unknown = () => Promise.resolv
 
 type View = ReturnType<typeof offline>;
 
-const status = (view: View) => view.container.querySelector('.status-line')!.textContent.trim();
-const bar = (view: View) => view.container.querySelector<HTMLElement>('.track-fill')!;
+const status = (view: View) => view.container.querySelector('.panel-status')!.textContent.trim();
+const bar = (view: View) => view.container.querySelector<HTMLElement>('.fill')!;
 const tryNow = (view: View) => view.getByRole('button', { name: 'Try now' });
 
 /** `Element.animate`, which jsdom lacks: the card's shake. */
@@ -78,15 +78,15 @@ describe.each([
       expect(within(top).getByText('Offline')).toHaveClass('kicker');
       // The scene in place of the tile: this device, the plug chip in the broken line, the server.
       expect(card.querySelector('.tile')).toBeNull();
-      const scene = card.querySelector('.scene')!;
+      const scene = card.querySelector('.pic')!;
       expect(scene).toHaveAttribute('aria-hidden', 'true');
-      expect(scene).not.toHaveClass('checking');
-      expect(scene.querySelector('.here .tabler-icon-device-desktop')).not.toBeNull();
+      expect(scene).not.toHaveClass('busy');
+      expect(scene.querySelector(`.here .tabler-icon-device-${mobile ? 'mobile' : 'desktop'}`)).not.toBeNull();
       expect(scene.querySelector('.gap .tabler-icon-plug-connected-x')).not.toBeNull();
       expect(scene.querySelector('.there .tabler-icon-server')).not.toBeNull();
       // The status panel counts down to the first attempt, its bar full.
       expect(status(view)).toBe(waiting);
-      expect(card.querySelector('.status-line .tabler-icon-clock')).not.toBeNull();
+      expect(card.querySelector('.panel-status .tabler-icon-clock')).not.toBeNull();
       expect(parseFloat(bar(view).style.width)).toBe(100);
       // "Try now" alone: in the card, on the phone in the bar at the bottom; no "Go to overview", no link.
       const button = view.getByRole('button', { name: action });
@@ -112,9 +112,9 @@ describe.each([
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button.querySelector('.turn .tabler-icon-loader-2')).not.toBeNull();
     expect(status(view)).toBe(checking);
-    expect(view.container.querySelector('.status-line .tabler-icon-refresh')).not.toBeNull();
+    expect(view.container.querySelector('.panel-status .tabler-icon-refresh')).not.toBeNull();
     // The line runs, the chip spins, the bar sweeps.
-    expect(view.container.querySelector('.scene')).toHaveClass('checking');
+    expect(view.container.querySelector('.pic')).toHaveClass('busy');
     expect(view.container.querySelector('.gap .tabler-icon-loader-2')).not.toBeNull();
     expect(bar(view)).toHaveClass('sweep');
     expect(bar(view)).toHaveInlineStyle({ width: '34%' });
@@ -173,7 +173,7 @@ describe('the offline page’s attempts', () => {
     expect(view.getByRole('button', { name: 'Checking the connection …' })).toHaveAttribute('aria-busy', 'true');
     await vi.advanceTimersByTimeAsync(1);
     expect(tryNow(view)).toHaveAttribute('aria-busy', 'false');
-    expect(view.container.querySelector('.scene')).not.toHaveClass('checking');
+    expect(view.container.querySelector('.pic')).not.toHaveClass('busy');
   });
 
   it('shakes the card when "Try now" gets no answer, says when the next attempt comes and waits for it', async () => {
@@ -261,7 +261,7 @@ describe('the offline page’s attempts', () => {
     const view = offline(retry);
     await view.rerender({ code: '500' });
     expect(view.getByRole('heading', { level: 1, name: 'Something went wrong' })).toHaveFocus();
-    expect(view.container.querySelector('.scene')).toBeNull();
+    expect(view.container.querySelector('.pic')).toBeNull();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(retry).not.toHaveBeenCalled();
     // "Try again" there found no connection: the countdown from the start, the focus on "Try now".
@@ -359,7 +359,7 @@ describe('the offline page for the keyboard and the screen reader', () => {
     const view = offline();
     expect(tryNow(view)).toHaveAccessibleDescription(`No connection ${TEXT.en}`);
     // The countdown changes every second: in no live region. The only one is empty until a "Try now" gets no answer.
-    const panel = view.container.querySelector('.status')!;
+    const panel = view.container.querySelector('.panel')!;
     expect(panel.closest('[aria-live], [role="status"], [role="alert"], [role="log"], [role="timer"]')).toBeNull();
     expect(
       panel.querySelector('[aria-live], [role="status"], [role="alert"], [role="log"], [role="timer"]'),

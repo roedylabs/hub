@@ -1,44 +1,52 @@
 <!--
-  "No connection" of the guest pages (`Reconnect`; the page passes its own
-  probe: the setup status, or `public/config`): the screen behind blurs and
-  pales, the message sits centred in front of it and covers everything, so
-  nothing behind it takes input: the header, the tabs and an open sheet too,
-  whichever part of the page shows it. Calm, not alarming, and it says what is
-  going on: a small scene shows this device and the server with the line
-  between them broken (a rose plug chip in the gap); while checking the line
-  runs in the accent towards the server and the chip spins. Under the text,
-  which says how the page's flow goes on, a quiet green line says nothing
-  entered is lost; a status panel counts down to the next attempt, its bar
-  running empty (sweeping while checking); "Try now" attempts at once. Panel
-  and button never change size, so nothing moves between waiting and
-  checking. The focus moves to the button and stays there, with Tab and with a
-  press beside it; closing puts it back, in a question onto the dialog, which
-  then places it itself. In a window too low for all of it everything scrolls
-  but the button (`DialogRoom`), with the arrow keys too.
+  "No connection" over the whole page while the page's `Reconnect` is open (its
+  `probe` is the page's own: a request that the server answers in any state):
+  the screen behind blurs and pales, the message sits centred in front of it
+  and covers everything, so nothing behind it takes input: the header, the tabs
+  and an open sheet too, whichever part of the page shows it. Calm, not
+  alarming, and it says what is going on: a small scene shows this device, the
+  broken line and the server (`ConnectionScene`). Under the text, which says how
+  the page's flow goes on, a quiet green line says nothing entered is lost; a
+  status panel counts down to the next attempt (`RetryCountdown`); "Try now"
+  attempts at once. Panel and button never change size, so nothing moves between
+  waiting and checking. The focus moves to the button and stays there, with Tab
+  and with a press beside it; closing puts it back, in a question onto the
+  dialog, which then places it itself. In a window too low for all of it
+  everything scrolls but the button (`DialogRoom`), with the arrow keys too.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/NoConnection.svelte`),
   in the setup's design.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { DialogRoom, errorTones, Icon, type Reconnect, ui, waitText } from '@roedy/ui';
-  import { m } from '#lib/paraglide/messages.js';
+  import ConnectionScene from './ConnectionScene.svelte';
+  import Icon from './Icon.svelte';
+  import RetryCountdown from './RetryCountdown.svelte';
+  import { connectionTexts } from '../connection-texts.ts';
+  import { DialogRoom } from '../dialog-room.svelte.ts';
+  import { ERRS } from '../errors.ts';
+  import { texts } from '../i18n.ts';
+  import type { Reconnect } from '../no-connection.svelte.ts';
+  import { ui } from '../state/ui.svelte.ts';
+  import { errorTones } from '../theme.ts';
+
+  const t = texts({
+    en: { kept: 'Your details are kept.' },
+    de: { kept: 'Ihre Angaben bleiben erhalten.' },
+  });
 
   let {
     net,
     box = $bindable(),
     text,
-    kept = m.net_kept(),
-    device = 'ti-device-desktop',
+    kept,
   }: {
     net: Reconnect;
     box?: HTMLDivElement | undefined;
     /** Text under the title: check the connection, and how the page's flow goes on. */
     text: string;
-    /** The quiet green line: what is kept (default: "Your details are kept."). */
-    kept?: string;
-    /** The icon of this device in the scene (on the phone in the hub's frame: `ti-device-mobile`). */
-    device?: 'ti-device-desktop' | 'ti-device-mobile';
+    /** The quiet green line: what is kept ("Your details are kept." unless given). */
+    kept?: string | undefined;
   } = $props();
 
   let layer: HTMLDivElement | undefined = $state();
@@ -46,12 +54,8 @@
   const low = new DialogRoom();
 
   const busy = $derived(net.busy);
-  const status = $derived(busy ? m.net_checking() : m.net_next({ time: waitText(Math.max(1, net.left)) }));
-  /** The bar of the status panel runs empty towards the next attempt. */
-  const barW = $derived(
-    busy ? '34%' : `${((100 * Math.min(net.left, net.total)) / Math.max(1, net.total)).toFixed(2)}%`,
-  );
-  const barTr = $derived(busy || net.left >= net.total || !ui.motion ? 'none' : 'width 1s linear');
+  /** What the green line says: the page's own words, or the message's. */
+  const line = $derived(kept ?? t.kept());
 
   /** What has the focus: inside a custom element (the bell's panel) the document names only that element. */
   function focused(): HTMLElement | null {
@@ -132,26 +136,13 @@
     aria-labelledby="net-t"
     aria-describedby="net-d"
   >
-    <div class="scroll" class:tight={low.tight} {@attach low.room}>
+    <div class={['scroll', { tight: low.tight }]} {@attach low.room}>
       <div class="all">
-        <!-- This device (accent, tilted like the logo) – the broken line – the server (card-coloured, tilted the other way) -->
-        <div class="pic" class:busy aria-hidden="true">
-          <span class="line"><span class="dash"></span><span class="dash far"></span></span>
-          <span class="end here"><Icon name={device} /></span>
-          <span class="gap">
-            <span class="gap-icon"><Icon name={busy ? 'ti-loader-2' : 'ti-plug-connected-x'} /></span>
-          </span>
-          <span class="end there"><Icon name="ti-server" /></span>
-        </div>
-        <h2 id="net-t">{m.net_title()}</h2>
-        <p id="net-d">{text} <span class="sr-only">{kept}</span></p>
-        <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{kept}</span>
-        <div class="panel">
-          <span class="panel-status"><Icon name={busy ? 'ti-refresh' : 'ti-clock'} /><span>{status}</span></span>
-          <span class="track-bar" aria-hidden="true">
-            <span class="fill" class:sweep={busy} style:width={barW} style:transition={barTr}></span>
-          </span>
-        </div>
+        <ConnectionScene checking={busy} />
+        <h2 id="net-t">{ERRS.offline.title()}</h2>
+        <p id="net-d">{text} <span class="sr-only">{line}</span></p>
+        <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{line}</span>
+        <div class="wait"><RetryCountdown {net} checking={busy} /></div>
         <div class="foot">
           <button
             bind:this={button}
@@ -161,8 +152,8 @@
             aria-busy={busy ? 'true' : 'false'}
             onclick={() => void net.attempt(true)}
           >
-            <span class="bi" class:spinning={busy}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span><span>
-              {busy ? m.net_checking() : m.net_retry()}
+            <span class={['bi', { spinning: busy }]}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span><span>
+              {busy ? connectionTexts.checking() : connectionTexts.try_now()}
             </span>
           </button>
         </div>
@@ -252,110 +243,6 @@
     box-shadow: inset 0 1px 0 var(--bd);
   }
 
-  .pic {
-    position: relative;
-    width: 100%;
-    max-width: 264px;
-    height: 76px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .line {
-    position: absolute;
-    left: 64px;
-    right: 64px;
-    top: 50%;
-    height: 4px;
-    margin-top: -2px;
-    display: flex;
-    justify-content: space-between;
-  }
-
-  .dash {
-    width: calc(50% - 24px);
-    height: 100%;
-    border-radius: 9999px;
-    background-image: repeating-linear-gradient(90deg, var(--bdhi) 0 8px, transparent 8px 14px);
-    background-size: 28px 100%;
-    transition: opacity 300ms;
-  }
-
-  .dash.far {
-    opacity: 0.55;
-  }
-
-  .pic.busy .dash {
-    background-image: repeating-linear-gradient(90deg, var(--acc) 0 8px, transparent 8px 14px);
-    animation: suFlow 700ms linear infinite;
-  }
-
-  .pic.busy .dash.far {
-    opacity: 1;
-  }
-
-  .end {
-    position: relative;
-    width: 56px;
-    height: 56px;
-    flex-shrink: 0;
-    border-radius: 19px;
-    display: grid;
-    place-items: center;
-    font-size: 26px;
-    transition: background-color 300ms;
-  }
-
-  .end.here {
-    background: var(--acc);
-    color: var(--accink);
-    transform: rotate(-6deg);
-    /* fixed value (tile edge) */
-    box-shadow:
-      inset 0 -3px 0 rgba(0, 0, 0, 0.08),
-      var(--sh1);
-  }
-
-  .end.there {
-    background: var(--surface2);
-    color: var(--fg);
-    transform: rotate(6deg);
-    box-shadow: var(--sh-edge), var(--sh1);
-  }
-
-  .gap {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 38px;
-    height: 38px;
-    margin: -19px 0 0 -19px;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    background: var(--errsoft);
-    color: var(--errfg);
-    font-size: 19px;
-    box-shadow: 0 0 0 5px var(--surface);
-    transition:
-      background-color 300ms,
-      color 300ms;
-  }
-
-  .gap-icon {
-    display: grid;
-  }
-
-  .pic.busy .gap {
-    background: var(--accsoft);
-    color: var(--deep);
-  }
-
-  .pic.busy .gap-icon {
-    animation: suSpin 900ms linear infinite;
-  }
-
   .kept-line {
     margin-top: 10px;
     display: inline-flex;
@@ -371,69 +258,9 @@
     font-size: 17px;
   }
 
-  .panel {
+  .wait {
     margin-top: 20px;
     width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    padding: 12px 14px 13px;
-    border-radius: 18px;
-    background: var(--surface2);
-    text-align: left;
-    transition: background-color 300ms;
-  }
-
-  .panel-status {
-    min-height: 18px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13.5px;
-    font-weight: 700;
-    line-height: 1.3;
-    color: var(--mfg);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .panel-status :global(svg) {
-    font-size: 16px;
-  }
-
-  .track-bar {
-    position: relative;
-    height: 6px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    overflow: hidden;
-  }
-
-  .fill {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    border-radius: 9999px;
-    background: var(--acc);
-  }
-
-  .fill.sweep {
-    animation: suSweep 1100ms cubic-bezier(0.45, 0, 0.35, 1) infinite;
-  }
-
-  @keyframes suFlow {
-    to {
-      background-position: 28px 0;
-    }
-  }
-
-  @keyframes suSweep {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(300%);
-    }
   }
 
   h2 {

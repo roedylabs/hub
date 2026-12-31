@@ -14,7 +14,7 @@ import Page from './+page.svelte';
 // The stand-in is imported lazily: the page loads `$app/state` before it.
 vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.ts')).page }));
 const shake = vi.hoisted(() => vi.fn());
-vi.mock('#lib/shake.ts', () => ({ shake }));
+vi.mock('@roedy/ui', async (importOriginal) => ({ ...(await importOriginal<typeof import('@roedy/ui')>()), shake }));
 
 type Routes = Parameters<typeof mockApi>[0];
 

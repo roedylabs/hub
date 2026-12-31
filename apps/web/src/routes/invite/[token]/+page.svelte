@@ -21,8 +21,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { isSetupMobile, Reconnect, ui } from '@roedy/ui';
-  import NoConnection from '#lib/components/auth/NoConnection.svelte';
+  import { isSetupMobile, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
   import InviteAccount from '#lib/components/invite/InviteAccount.svelte';
   import InviteNotice from '#lib/components/invite/InviteNotice.svelte';
   import InviteStep1 from '#lib/components/invite/InviteStep1.svelte';
@@ -34,7 +33,6 @@
   import { InviteFlow } from '#lib/invite.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
-  import { shake } from '#lib/shake.ts';
   import { forgetAccount, loadSignedIn } from '#lib/state/account.ts';
   import { session } from '#lib/state/session.svelte.ts';
   import type { Focus } from '#lib/wizard.svelte.ts';
@@ -154,7 +152,7 @@
 
   const net = new Reconnect({
     probe,
-    stayed: () => shake(netBox, undefined),
+    stayed: () => shake(netBox),
     // Loading the invitation or step 4's key asks again for what got no answer.
     answered: () => flow.online(),
   });

@@ -76,7 +76,7 @@ export default (helpers) => {
   };
   /** "No connection": the page's time stands still, so that no attempt starts during the checks. */
   const offline = async (page, m) => {
-    await page.getByRole('alertdialog', { name: m.net_title }).waitFor();
+    await page.getByRole('alertdialog', { name: m === de ? 'Keine Verbindung' : 'No connection' }).waitFor();
     await page.clock.setFixedTime(await page.evaluate(() => Date.now()));
   };
   /** The connection is lost with the request `path`: "No connection" lies over the page it came from. */

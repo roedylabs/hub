@@ -67,8 +67,8 @@ export default ({ mock, SESSION }) => {
   /** "No connection" lies over everything – the header's two ends and, on the phone, the tabs – and can be used. */
   const disconnect = async (page) => {
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-    const message = page.getByRole('alertdialog', { name: en.net_title });
-    await message.getByRole('button', { name: en.net_retry }).click({ trial: true });
+    const message = page.getByRole('alertdialog', { name: 'No connection' });
+    await message.getByRole('button', { name: 'Try now' }).click({ trial: true });
     const covers = await message.evaluate((box) => {
       const points = [
         [40, 30],

@@ -19,6 +19,7 @@ export { default as Header } from './components/Header.svelte';
 export { default as Icon } from './components/Icon.svelte';
 export { default as LicensesDialog } from './components/LicensesDialog.svelte';
 export { default as LoadCard } from './components/LoadCard.svelte';
+export { default as NoConnection } from './components/NoConnection.svelte';
 export { default as PickerList } from './components/PickerList.svelte';
 export { default as SettingsNav } from './components/SettingsNav.svelte';
 export { default as SettingsBar } from './components/settings/SettingsBar.svelte';
@@ -104,6 +105,7 @@ export {
   type SetupLook,
   type SetupMobLevel,
 } from './setup-layout.ts';
+export * from './shake.ts';
 export * from './shell.ts';
 export * from './state/devlog.svelte.ts';
 export * from './state/network.svelte.ts';

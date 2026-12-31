@@ -165,8 +165,9 @@ const TEXTS = {
     badDoc: m.login_doc_linkbad({}, german),
     badText: m.login_link_bad_text({}, german),
     newLink: m.login_new_link({}, german),
-    net: m.net_title({}, german),
-    netText: `${m.net_text_reset({}, german)} ${m.net_kept({}, german)}`,
+    // The title and what is kept: the message's own texts (`@roedy/ui`).
+    net: 'Keine Verbindung',
+    netText: `${m.net_text_reset({}, german)} Ihre Angaben bleiben erhalten.`,
   },
 } satisfies Record<Lang, Record<string, string>>;
 type Word = keyof (typeof TEXTS)['en'];
@@ -535,6 +536,10 @@ describe.each([
       await fireEvent(window, new Event('offline'));
       const dialog = await view.findByRole('alertdialog', { name: t.net });
       expect(dialog).toHaveAccessibleDescription(t.netText);
+      // The scene shows the device at hand.
+      expect(
+        dialog.querySelector(`.here .tabler-icon-device-${layout === 'phone' ? 'mobile' : 'desktop'}`),
+      ).not.toBeNull();
       // Screen readers do not see the page behind it.
       expect(view.container.querySelector('.root')).toHaveAttribute('aria-hidden', 'true');
       view.unmount();

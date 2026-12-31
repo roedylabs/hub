@@ -1,6 +1,6 @@
 import { render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_PREFS, Reconnect } from '@roedy/ui';
+import { DEFAULT_PREFS, NoConnection, Reconnect } from '@roedy/ui';
 import { pointer, violations } from '@roedy/ui/testing';
 import de from '../../messages/de.json';
 import en from '../../messages/en.json';
@@ -8,7 +8,6 @@ import { BELL_CSS } from './bell-styles.ts';
 import { BELL_MESSAGES } from './messages.ts';
 import { icon } from './icons.ts';
 import { PREFS_KEY, setTimeFormat } from './time.ts';
-import NoConnection from '#lib/components/auth/NoConnection.svelte';
 import { NOTIFICATIONS_PATH } from '#lib/routes.ts';
 import { writeSharedPrefs } from '#lib/shared-prefs.ts';
 

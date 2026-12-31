@@ -89,7 +89,7 @@ export default ({ mock, pending, silentFrom }) => {
     at('no connection', 'general', FAILED, {
       before: silentFrom('settings'),
       prepare: async (page) => {
-        await page.getByRole('alertdialog', { name: en.net_title }).waitFor();
+        await page.getByRole('alertdialog', { name: 'No connection' }).waitFor();
         await page.locator('main .empty').getByText(en.settings_load_failed).waitFor();
       },
     }),

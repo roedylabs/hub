@@ -2,8 +2,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { goto } from '$app/navigation';
-import { Reconnect, ui } from '@roedy/ui';
-import NoConnection from '#lib/components/auth/NoConnection.svelte';
+import { NoConnection, Reconnect, ui } from '@roedy/ui';
 import type { ListedSession, MfaOverview } from '#lib/security.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
