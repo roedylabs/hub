@@ -1,6 +1,6 @@
 /**
  * What Administration › Apps says about the source code of the hub, and the licenses of everything that the hub and the
- * apps ship. The hub's list is from its build (`vite/licenses.ts`); an app has its own, and the hub asks it for that
+ * apps ship. The hub's list is from its build (`vite.config.ts`); an app has its own, and the hub asks it for that
  * (`api::licenses` of the server).
  */
 import { API_BASE, ApiError, appFetch, LicenseStore } from '@roedy/ui';

@@ -1,5 +1,5 @@
-import { defineConfig, type Plugin } from 'vite';
 import { licenses } from '@roedy/ui/vite';
+import { defineConfig, type Plugin } from 'vite';
 
 /**
  * Library mode puts every file the frame imports into its code as a `data:` address, whatever `assetsInlineLimit` says,
