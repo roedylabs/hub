@@ -168,6 +168,8 @@ crates)
   for crate in "${crates[@]}"; do
     file="${CARGO_TARGET_DIR:-target}/package/$crate-$version.crate"
     [[ -f $file ]] || die "$file missing"
+    # The text itself: in the repository the crate only links to it.
+    tar -xzOf "$file" "$crate-$version/LICENSE" | cmp -s - LICENSE || die "$file has no LICENSE"
     echo "$file: $(tar -tzf "$file" | wc -l) files"
   done
   ;;
