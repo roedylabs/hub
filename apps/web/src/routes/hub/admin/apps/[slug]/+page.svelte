@@ -94,16 +94,14 @@
   const shown = $derived(!!p?.shown);
   $effect(() => {
     if (!shown) return;
-    const dialog = () => ({
+    ui.pageDialog = () => ({
       title: m.apps_code_title({ name: p?.shown?.name ?? '' }),
       close: () => p?.closeShown(),
       content: codeDialog,
       bare: true,
     });
-    untrack(() => (ui.pageDialog = dialog));
     return () => {
-      // The licenses may stand in its place by now.
-      if (ui.pageDialog === dialog) ui.pageDialog = null;
+      ui.pageDialog = null;
     };
   });
 
