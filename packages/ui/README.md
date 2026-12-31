@@ -301,9 +301,16 @@ the `texts` of `server`:
 texts: { 'some-package': [new URL('./licenses/some-package.txt', import.meta.url)] }
 ```
 
-Code that gets into the build from elsewhere than `node_modules`, such as the
-runtime that Paraglide writes into the app, needs its package's name in
-`include`.
+The plugin sees what the app's JavaScript imports, and every file of a package
+beside it in the output. What else gets into the build needs its package's name
+in `include`:
+
+- code from elsewhere than `node_modules`, such as the runtime that Paraglide
+  writes into the app,
+- styles that CSS takes in with `@import` (or import them from JavaScript),
+- files so small that Vite embeds them (`build.assetsInlineLimit`), unless
+  JavaScript imports them,
+- code that only a Web Worker imports.
 
 `LicensesDialog` is the dialog the hub shows a list in. An app that wants to
 show its list itself, too, serves the same file with its web app, and one store

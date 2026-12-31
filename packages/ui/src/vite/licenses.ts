@@ -296,8 +296,8 @@ export interface LicensesOptions {
    */
   own?: RegExp | undefined;
   /**
-   * Packages whose code is in the build without being in the module graph, such as the runtime Paraglide writes to
-   * src/lib/paraglide.
+   * Packages with something in the build that is neither in the module graph nor a file there: the runtime Paraglide
+   * writes to src/lib/paraglide, styles from an `@import` in CSS, small files that Vite embeds, code of a Web Worker.
    */
   include?: string[];
   /** Texts for npm packages without a license file, or beside it. */
@@ -343,9 +343,10 @@ export function licenses(options: LicensesOptions): Plugin {
       }
       roots ??= new Set(include.map((name) => resolvePackageRoot([name], root)));
       for (const file of Object.values(bundle)) {
-        for (const id of file.type === 'chunk' ? file.moduleIds : file.originalFileNames) {
+        // Assets name their files from Vite's root: without a slash in front, if `node_modules` is right there.
+        const ids = file.type === 'chunk' ? file.moduleIds : file.originalFileNames.map((name) => resolve(root, name));
+        for (const id of ids) {
           const packageRoot = packageRootOf(id, root);
-          // Assets name their files relative to the root.
           if (packageRoot) roots.add(resolve(root, packageRoot));
         }
       }

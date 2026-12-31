@@ -367,7 +367,7 @@ describe('licenses', () => {
     ...(text ? { [`node_modules/${name}/LICENSE`]: text } : {}),
   });
 
-  /** Builds an app that imports these packages; its list, and what the plugin said meanwhile. */
+  /** Builds an app that imports these packages, or what its own main.js does; its list, and what the plugin said. */
   async function app(files: Record<string, string>, options: Partial<LicensesOptions> = {}) {
     const imports = Object.keys(files)
       .flatMap((file) => /^node_modules\/(.+)\/package\.json$/.exec(file)?.[1] ?? [])
@@ -399,6 +399,43 @@ describe('licenses', () => {
     const all = { '@acme/icons': ['MIT, by Acme'], '@roedy/ui': ['AGPL'], demo: ['MIT, by D'] };
     expect((await app(files)).texts).toEqual(all);
     expect((await app(files, { own: /^@acme\// })).texts).toEqual({ '@roedy/ui': ['AGPL'], demo: ['MIT, by D'] });
+  });
+
+  // `node_modules` as npm has it, directly in Vite's root: in pnpm's there is a second one further back in the path.
+  it('has the packages of which only a font gets into the build', async () => {
+    const font = (name: string) => ({
+      ...npm(name, `OFL, ${name}`),
+      [`node_modules/${name}/index.css`]: `@font-face { font-family: ${name}; src: url('./font.woff2'); }`,
+      // Too large for Vite to write it into the style sheet.
+      [`node_modules/${name}/font.woff2`]: name.repeat(5000),
+    });
+    const { texts } = await app({
+      ...font('by-import'),
+      ...font('@by/url'),
+      ...font('by-script'),
+      'main.js': `
+        import './own.css';
+        console.log(new URL('./node_modules/by-script/font.woff2', import.meta.url).href);`,
+      'own.css': `
+        @import 'by-import/index.css';
+        @font-face { font-family: own; src: url('@by/url/font.woff2'); }`,
+    });
+    expect(texts).toEqual({
+      '@by/url': ['OFL, @by/url'],
+      'by-import': ['OFL, by-import'],
+      'by-script': ['OFL, by-script'],
+    });
+  });
+
+  it('has a package that Vite does not tell of once the app includes it', async () => {
+    const files = {
+      'node_modules/reset/package.json': JSON.stringify({ name: 'reset', version: '1.0.0', license: 'MIT' }),
+      'node_modules/reset/LICENSE': 'MIT, by R',
+      'node_modules/reset/index.css': 'html { line-height: 1.15; }',
+      'main.js': `import './own.css';`,
+      'own.css': `@import 'reset/index.css';`,
+    };
+    expect((await app(files, { include: ['reset'] })).texts).toEqual({ reset: ['MIT, by R'] });
   });
 
   it('stops at a package without a license text, until the app names a file with it', async () => {
