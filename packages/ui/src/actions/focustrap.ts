@@ -220,8 +220,11 @@ function restore(trap: Trap): void {
   const go = () => {
     const rebuilt = !opener.isConnected && path === location.pathname;
     const target = rebuilt ? document.getElementById(opener.id) : opener;
-    // The page stays where it is; only what it has built anew may be elsewhere by now, out of sight.
-    if (target?.isConnected && !isInert(target)) target.focus({ preventScroll: !rebuilt });
+    if (!target?.isConnected || isInert(target)) return;
+    // The page stays where it is; only what it has built anew may be elsewhere by now, out of sight. Not left to
+    // `focus`: WebKit scrolls a moment later, and by then a dialog that takes a sheet's place has the focus.
+    target.focus({ preventScroll: true });
+    if (rebuilt) target.scrollIntoView?.({ block: 'nearest' });
   };
   go();
   // The opener still lies behind a sheet that Svelte releases in a moment (`behind`).
