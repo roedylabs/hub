@@ -1,11 +1,12 @@
-// "All licenses" over the hub's page in Administration › Apps, opened from its row: the list with all packages, those of
-// the web app, a package opened with two texts, a search and one without a match, a list without the server's packages,
-// while it loads, and failed: with an error of the hub's and without a connection. Over the page of an app: its own list,
-// a section without packages, and an app that does not answer. On the desktop, the narrow desktop and the phone, the list
-// and the app that does not answer also in German and at the least width. In windows too low for the head and the search above the
-// list (a phone on its side, with its keyboard) everything scrolls: the search field is in sight when the keyboard opens
-// and while one types, the list stays where it is when the keyboard closes, and the last package can be reached. A toast
-// (the new order of the apps, which could not be saved) lies over the dialog and clear of the field, there too.
+// "All licenses" over the hub's page in Administration › Apps, opened from its row: the list with all packages, those
+// of the web app, a package opened with two texts, a search and one without a match, a list without the server's
+// packages, while it loads, and failed: with an error of the hub's and without a connection. Over the page of an app:
+// its own list, a section without packages, and an app that does not answer. On the desktop, the narrow desktop and the
+// phone, the list and the app that does not answer also in German and at the least width. In windows too low for the
+// head and the search above the list (a phone on its side, with its keyboard) everything scrolls: the search field is
+// in sight when the keyboard opens and while one types, the list stays where it is when the keyboard closes, and the
+// last package can be reached. A toast (the new order of the apps, which could not be saved) lies over the dialog and
+// clear of the field, there too.
 import { ADMIN_APPS, ICONS } from '../apps-data.mjs';
 
 export default ({ mock, USER }) => {
