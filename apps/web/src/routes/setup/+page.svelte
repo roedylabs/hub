@@ -23,8 +23,7 @@
   import StepReview from '#lib/components/setup/StepReview.svelte';
   import StepToken from '#lib/components/setup/StepToken.svelte';
   import { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { NET_PROBE_MS, Reconnect, ui } from '@roedy/ui';
-  import { isMobileWidth } from '#lib/auth-layout.ts';
+  import { isSetupMobile, NET_PROBE_MS, Reconnect, ui } from '@roedy/ui';
   import { choicesOf, SetupFlow, storeChoice, type Focus } from '#lib/setup.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
@@ -89,7 +88,7 @@
   function focus(target: Focus, entering = true) {
     // "No connection" keeps the focus until it closes.
     if (net.open) return;
-    const mobile = isMobileWidth(ui.width);
+    const mobile = isSetupMobile(ui.width);
     const keyboard = target !== 'heading';
     const el = targets.get(mobile && entering && keyboard ? 'heading' : target) ?? targets.get('heading');
     if (!el || (el instanceof HTMLInputElement && el.disabled)) return;

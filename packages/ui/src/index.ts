@@ -42,6 +42,11 @@ export { default as SettingsSelect } from './components/settings/SettingsSelect.
 export { default as SettingsSelectionBar } from './components/settings/SettingsSelectionBar.svelte';
 export { default as SettingsSidebar } from './components/settings/SettingsSidebar.svelte';
 export { default as SettingsSwitch } from './components/settings/SettingsSwitch.svelte';
+export { default as CardFrame } from './components/setup/CardFrame.svelte';
+export { default as FieldMessage } from './components/setup/FieldMessage.svelte';
+export { default as SetupShell } from './components/setup/SetupShell.svelte';
+export { default as SetupSummary } from './components/setup/SetupSummary.svelte';
+export { default as TextField } from './components/setup/TextField.svelte';
 export { default as Sheet } from './components/Sheet.svelte';
 export { sheetClose } from './sheet-close.ts';
 export { default as ShortcutsDialog } from './components/ShortcutsDialog.svelte';
@@ -84,6 +89,21 @@ export * from './no-connection.svelte.ts';
 export * from './prefs.ts';
 export * from './settings.svelte.ts';
 export * from './settings-frame.ts';
+export type * from './setup-frame.ts';
+export {
+  deskLevels,
+  isSetupMobile,
+  mobLevels,
+  SETUP_FIT,
+  stepLook,
+  SUMMARY_DESK,
+  SUMMARY_MOB,
+  type SetupDeskLevel,
+  type SetupFitTable,
+  type SetupHead,
+  type SetupLook,
+  type SetupMobLevel,
+} from './setup-layout.ts';
 export * from './shell.ts';
 export * from './state/devlog.svelte.ts';
 export * from './state/network.svelte.ts';

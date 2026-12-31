@@ -22,10 +22,9 @@
   import SignInPasskey from '#lib/components/signin/SignInPasskey.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { capsLockAt } from '#lib/components/auth/caps.svelte.ts';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import PasswordField from '#lib/components/auth/PasswordField.svelte';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import { emailParts, Icon, plainClick } from '@roedy/ui';
+  import { emailParts, FieldMessage, Icon, plainClick } from '@roedy/ui';
   import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
@@ -155,7 +154,13 @@
       <!-- eslint-enable svelte/no-navigation-without-resolve -->
     </div>
     {#if note}
-      <MessageBox id="si-form-msg" top="-4px" role="alert" text={note} sr={locked ? m.login_locked_sr() : undefined} />
+      <FieldMessage
+        id="si-form-msg"
+        top="-4px"
+        role="alert"
+        text={note}
+        sr={locked ? m.login_locked_sr() : undefined}
+      />
     {/if}
   {/snippet}
   {#snippet alt()}

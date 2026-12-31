@@ -62,6 +62,7 @@ import {
   NUMBER_FORMATS,
   regionOfTag,
   resolveFormats,
+  textLang,
   TIME_FORMATS,
   WEEK_STARTS,
   type DateFormat,
@@ -705,17 +706,12 @@ function conflictOf(error: unknown): Omit<StoredSettings, 'id'> | null {
 
 export const prefs = new Prefs();
 
-/**
- * Language the texts render in for one pass of the setup's height fit (the language not chosen), otherwise `null`.
- * Only the texts follow it; `prefs.lang` and everything derived from it stay.
- */
-export const fitLang = $state<{ value: Lang | null }>({ value: null });
-
 // UI language from the settings; via `$state` templates and `$derived` follow a change. `@roedy/ui` follows the
-// same language and the other settings: its dark theme, motion, undo delay, formats and time zone.
-overwriteGetLocale(() => fitLang.value ?? prefs.lang);
+// same language and the other settings: its dark theme, motion, undo delay, formats and time zone. The hub's own
+// texts are in the language of the package's, also while a guest page is measured in the other one.
+overwriteGetLocale(textLang);
 connectSettings({
-  lang: () => fitLang.value ?? prefs.lang,
+  lang: () => prefs.lang,
   mode: () => prefs.values.mode,
   fontSize: () => prefs.values.font_size,
   density: () => prefs.values.density,

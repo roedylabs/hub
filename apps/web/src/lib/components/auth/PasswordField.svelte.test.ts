@@ -2,11 +2,13 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { connectSettings } from '@roedy/ui';
 import { overwriteGetLocale, type Locale } from '#lib/paraglide/runtime.js';
 import PasswordField from '#lib/components/auth/PasswordField.svelte';
 
 let lang: Locale = 'en';
 overwriteGetLocale(() => lang);
+connectSettings({ lang: () => lang });
 
 const base = {
   id: 'pw',

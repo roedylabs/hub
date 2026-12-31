@@ -33,8 +33,7 @@
   import { SignInTargets } from '#lib/components/signin/targets.ts';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { Reconnect, ui } from '@roedy/ui';
-  import { isMobileWidth } from '#lib/auth-layout.ts';
+  import { isSetupMobile, Reconnect, ui } from '@roedy/ui';
   import { LoginFlow, type Field, type LoginPageValues, type LoginRoute } from '#lib/login.svelte.ts';
   import { leaveTo } from '#lib/navigate.ts';
   import { isReauth, nextOf } from '#lib/next.ts';
@@ -72,7 +71,7 @@
       // "No connection" keeps the focus until it closes.
       if (net.open) return;
       const shell = SHELL_FIELDS.includes(field);
-      const mobile = isMobileWidth(ui.width);
+      const mobile = isSetupMobile(ui.width);
       if (mobile && !entering && !asked && CODE_FIELDS.includes(field)) return;
       const el = targets.get(shell && mobile && entering ? 'heading' : field);
       if (!el || (el instanceof HTMLInputElement && el.disabled)) return;
@@ -94,7 +93,7 @@
     missing: (field) => focus(field, false, true),
     // Only with a pointer and keyboard: on mobile the focus stays where it is.
     unlocked: (field) => {
-      if (!isMobileWidth(ui.width)) focus(field, true);
+      if (!isSetupMobile(ui.width)) focus(field, true);
     },
     navigate: (to) => navigate(to),
     home: () => home(),

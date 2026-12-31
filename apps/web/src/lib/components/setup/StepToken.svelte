@@ -15,14 +15,11 @@
   import { onDestroy } from 'svelte';
   import AuthShell from '#lib/components/auth/AuthShell.svelte';
   import CodeField from '#lib/components/auth/CodeField.svelte';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
-  import { Icon, TERMINAL_BG, ui } from '@roedy/ui';
+  import { deskLevels, FieldMessage, Icon, mobLevels, type SetupLook, TERMINAL_BG, ui } from '@roedy/ui';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
   import { Copied } from '#lib/clipboard.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
-  import type { Look } from '#lib/auth-layout.ts';
-  import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
   import { LOG_CMD, LOG_LINES, type SetupFlow } from '#lib/setup.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -155,7 +152,7 @@
   }}
   reg={targets.reg}
 >
-  {#snippet fields(look: Look, level: number)}
+  {#snippet fields(look: SetupLook, level: number)}
     {@const x = (look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!}
     {@const narrow = look.mobile}
     <div class="tok" style:--sage={SAGE} style:--sage-ink={SAGE_INK}>
@@ -232,7 +229,7 @@
         />
 
         {#if te}
-          <MessageBox
+          <FieldMessage
             id="su-token-err"
             role="alert"
             strong
@@ -240,7 +237,7 @@
             sr={te === 'locked' ? `${m.limit_title()} ${m.setup_token_locked_text()}` : undefined}
           />
         {:else if ok}
-          <MessageBox id="su-token-ok" role="status" tone="ok" strong text={m.setup_token_accepted()} />
+          <FieldMessage id="su-token-ok" role="status" tone="ok" strong text={m.setup_token_accepted()} />
         {/if}
       </div>
     </div>

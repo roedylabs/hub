@@ -28,7 +28,7 @@ describe('invitationHeads', () => {
   it('names who invited in the first step’s intro, or the administration', () => {
     const intros = (inviter: string | null) => {
       const heads = invitationHeads('Roedy Hub', inviter);
-      return [heads[0]!, heads[6]!].map((h) => h.short.join(''));
+      return [heads[0]!, heads[6]!].map((h) => h.short);
     };
     expect(intros('Alex Example')).toEqual([
       'Alex Example has invited you.',

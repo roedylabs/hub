@@ -83,9 +83,11 @@ and `connectAccount({ id, refused })`.
 ```
 
 The app's page loads the tokens' style sheet (`@roedy/tokens/tokens.css`) and
-the package's base (`@roedy/ui/base.css`: the utility classes `sr-only` and
-`no-scrollbar`, and the focus ring); the components use the tokens' custom
-properties for colours, fonts and motion, in light and dark.
+the package's base (`@roedy/ui/base.css`), which the components build on: the
+page's ground and font, buttons and fields without the browser's look, links,
+the utility classes `sr-only` and `no-scrollbar`, and the focus ring. The
+components use the tokens' custom properties for colours, fonts and motion, in
+light and dark.
 
 `base.css` rings whatever the keyboard has reached, in the app's own markup too.
 A component styles `:focus-visible` only where it differs:
@@ -129,7 +131,8 @@ tokens: README of `@roedy/tokens` › Focus ring.
 | Shell state | `ui` (layout by the window's width, `width` and `height` in the pixels of the zoomed page, `isTight` where a small window or a large font leaves less room than the layout is drawn for, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more and names the page's account; `pollVisible`), `devLog` (developer log) |
 | Shared settings and account | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`), `account` (whose the page is: `pageAccount`, `ACCOUNT_HEADER`, `connectAccount`) |
 | Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries, see [A lost connection](#a-lost-connection)), `DialogRoom` (a dialog in a window too low for it, see [Room for a dialog](#room-for-a-dialog)), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
-| Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()` |
+| Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()`, `textLang()` (the language the texts are in: the chosen one, except while a setup is measured in the other one) |
+| A setup (see [The setup of an app](#the-setup-of-an-app)) | `SetupShell` (a step), `CardFrame` (the card alone), `TextField`, `FieldMessage`, `SetupSummary`; for the sizes `deskLevels()`, `mobLevels()`, `SETUP_FIT`, `stepLook()` and `isSetupMobile()` |
 | Testing (`@roedy/ui/testing`, needs `axe-core`) | `pointer`/`swipe` gestures and a zoomed page (`zoomPage()`) in jsdom, WCAG contrast, whether an app's colour carries its texts (`accentProblems()`), axe-core (`violations()`) |
 
 `Icon` takes the name of a registered icon (`ti-…`, `icons.ts`: names in data –
@@ -278,6 +281,266 @@ For everything to recover without a reload:
   (`signal`) is over, nor if the body of an `appFetch` breaks off, which the
   caller reads: whoever has to load again after these as well compares
   `network.returns`.
+
+## The setup of an app
+
+An app that needs a setup before its first use shows it in the same frame as the
+hub does its own: one `SetupShell` per step, with `TextField`, `FieldMessage`
+and, on the last step, `SetupSummary`. Two steps of Roedy Board, an example,
+from the pairing code (`docs/app-contract.md` › Pairing) to the end:
+
+```svelte
+<script lang="ts">
+  import {
+    appFetch,
+    applyTheme,
+    connectSettings,
+    FieldMessage,
+    settings,
+    SetupShell,
+    SetupSummary,
+    SUMMARY_DESK,
+    SUMMARY_MOB,
+    TextField,
+    texts,
+    themeOf,
+    ui,
+    type AppLogo,
+    type Lang,
+    type ModeName,
+  } from '@roedy/ui';
+
+  const logo: AppLogo = {
+    key: 'board',
+    plate: { base: '#8fb8de', ink: '#0d2438' },
+    mark: [
+      { layer: 'back', d: 'M18 6h24v26H18z' },
+      { layer: 'front', d: 'M6 16h24v26H6z' },
+    ],
+  };
+
+  const en = {
+    step: ({ n }: { n: number }) => `Step ${n} of 2`,
+    steps: 'Setup steps',
+    back: 'Back',
+    pair: 'Set up Roedy Board',
+    pair_intro: 'Pair Board with Roedy Hub. The hub then looks after sign-in, users, and access.',
+    code: 'Pairing code',
+    code_hint: 'It’s valid for 15 minutes and works once.',
+    show: 'Show pairing code',
+    hide: 'Hide pairing code',
+    next: 'Continue',
+    review: 'All set?',
+    review_intro: 'Review the details.',
+    data: 'Database',
+    by_app: 'Created by Roedy Board',
+    finish: 'Finish setup',
+    wrong_code: 'This code is wrong or has expired.',
+    no_answer: 'Something went wrong.',
+  };
+  const de: typeof en = {
+    step: ({ n }) => `Schritt ${n} von 2`,
+    steps: 'Ablauf der Einrichtung',
+    back: 'Zurück',
+    pair: 'Roedy Board einrichten',
+    pair_intro: 'Koppeln Sie Board mit Roedy Hub. Der Hub kümmert sich dann um Anmeldung, Benutzer und Zugriff.',
+    code: 'Kopplungscode',
+    code_hint: 'Er gilt 15 Minuten und nur einmal.',
+    show: 'Kopplungscode anzeigen',
+    hide: 'Kopplungscode verbergen',
+    next: 'Weiter',
+    review: 'Alles bereit?',
+    review_intro: 'Prüfen Sie die Angaben.',
+    data: 'Datenbank',
+    by_app: 'Von Roedy Board angelegt',
+    finish: 'Einrichtung abschließen',
+    wrong_code: 'Dieser Code ist falsch oder abgelaufen.',
+    no_answer: 'Etwas ist schiefgelaufen.',
+  };
+  const t = texts({ en, de });
+  const heads = [en, de].flatMap((x) => [
+    { title: x.pair, long: x.pair_intro },
+    { title: x.review, long: x.review_intro },
+  ]);
+
+  // Language and colour scheme chosen here hold for this page, everything else as the app has connected it.
+  const app = settings();
+  let lang = $state<Lang>();
+  let mode = $state<ModeName>();
+  connectSettings({ ...app, lang: () => lang ?? app.lang(), mode: () => mode ?? app.mode() });
+  $effect(() => () => connectSettings(app));
+  $effect.pre(() => {
+    document.documentElement.lang = lang ?? app.lang();
+    applyTheme(document.documentElement, themeOf({ mode: mode ?? app.mode() }, ui.systemDark.current));
+  });
+
+  let step = $state(1);
+  let code = $state('');
+  let busy = $state(false);
+  /** What went wrong, not its text: that follows the language. */
+  let failed = $state<'wrong_code' | 'no_answer'>();
+  let field = $state<HTMLInputElement>();
+  let paired = '';
+  let moved = false;
+
+  function go(to: number) {
+    busy = false;
+    failed = undefined;
+    moved = true;
+    step = to;
+  }
+
+  /**
+   * To the app's own server, which pairs with the code (`POST /internal/v1/pair`) and stores what it gets. After a
+   * success the page stays busy until what follows is there: the next step, or the app in place of the setup.
+   */
+  async function send(path: string, body?: object) {
+    busy = true;
+    failed = undefined;
+    try {
+      const headers = { 'content-type': 'application/json' };
+      const answer = await appFetch(path, { method: 'POST', headers, body: JSON.stringify(body ?? {}) });
+      if (!answer.ok) failed = answer.status === 422 ? 'wrong_code' : 'no_answer';
+    } catch {
+      failed = 'no_answer';
+    }
+    busy = !failed;
+    return !failed;
+  }
+
+  async function pair() {
+    // A code works once: back on this step, the same one is not sent again.
+    if (code !== paired) {
+      if (!(await send('setup/pair', { code }))) return field?.focus();
+      paired = code;
+    }
+    go(2);
+  }
+
+  async function finish() {
+    // In place of the setup, so that the browser's "Back" does not lead into it again.
+    if (await send('setup/finish')) location.replace('.');
+  }
+
+  const frame = $derived({
+    logo,
+    appName: 'Roedy Board',
+    onlang: (to: Lang) => void (lang = to),
+    onmode: (to: ModeName) => void (mode = to),
+    bars: { n: step, total: 2, label: t.step({ n: step }) },
+    overview: { label: t.steps(), items: [t.pair(), t.review()], current: step },
+    heads,
+    contentKey: failed,
+    // After "Continue" and "Back" the focus goes to the new step's heading, which a screen reader then reads.
+    reg: (key: 'heading' | 'card') => (el: HTMLElement) => {
+      if (key === 'heading' && moved) el.focus();
+    },
+  });
+</script>
+
+<svelte:head><title>{t.step({ n: step })} · Roedy Board</title></svelte:head>
+
+{#if step === 1}
+  <SetupShell
+    {...frame}
+    title={t.pair()}
+    intro={t.pair_intro()}
+    primary={{ label: t.next(), busy, disabled: !code.trim() }}
+    onsubmit={pair}
+    onblocked={() => field?.focus()}
+  >
+    {#snippet fields()}
+      <TextField
+        id="setup-code"
+        name="pairing-code"
+        label={t.code()}
+        icon="ti-key"
+        mono
+        placeholder="XXXX-XXXX-XXXX-XXXX"
+        autocomplete="off"
+        readonly={busy}
+        secret={{ show: t.show(), hide: t.hide() }}
+        hint={t.code_hint()}
+        error={failed && t[failed]()}
+        value={code}
+        oninput={(value) => {
+          code = value;
+          failed = undefined;
+        }}
+        bind:input={field}
+      />
+    {/snippet}
+  </SetupShell>
+{:else}
+  <SetupShell
+    {...frame}
+    title={t.review()}
+    intro={t.review_intro()}
+    desk={SUMMARY_DESK}
+    mob={SUMMARY_MOB}
+    back={{ label: t.back(), onback: () => go(1) }}
+    primary={{ label: t.finish(), icon: 'ti-check', busy, long: true }}
+    onsubmit={finish}
+  >
+    {#snippet fields(look, level)}
+      <SetupSummary
+        rows={[
+          { key: 'hub', icon: 'ti-plug-connected', label: 'Roedy Hub', value: location.host, onchange: () => go(1) },
+          { key: 'data', icon: 'ti-database', label: t.data(), value: '/data', done: t.by_app() },
+        ]}
+        {look}
+        {level}
+        {busy}
+      />
+      {#if failed}<FieldMessage role="alert" text={t[failed]()} top={look.gapM} />{/if}
+    {/snippet}
+  </SetupShell>
+{/if}
+```
+
+What the frame does by itself, and what is up to the app:
+
+- **Width.** Below 520 px the page has the phone's layout, from 1000 px (in a low
+  window from 800 px) two columns, with the overview on the left. These are not
+  the widths of the app's other pages: ask `isSetupMobile(ui.width)`, not
+  `ui.isMobile`, and in `fields` `look.mobile` and `look.two`.
+- **Height.** A step that is too high for the window gets denser by itself, level
+  by level: smaller type and gaps, then the short intro and no hints, at last no
+  intro. What a step has of its own goes along with it, by `look` (`look.gapM`,
+  `look.hint` …) or by `level`. `deskLevels()` and `mobLevels()` add values of its
+  own to each level, for `desk` and `mob`. What else makes a step higher, such as
+  an error, belongs in `contentKey`: the frame then measures again.
+- **One height for all steps.** `SETUP_FIT` holds the heights of the hub's own
+  steps. Where an app's highest step is another, it passes a table of its own to
+  every step: `fit={{ ...SETUP_FIT, wide: { need: […], card: […] } }}`. Per width
+  (`SetupFitTable`) `need` is the height of the window from which each level fits
+  the highest step, and `card` the height of the card there, both in px, in the
+  language with the longer texts and at the narrowest window of that width.
+- **Both languages** get the same level, so that nothing jumps when the language
+  changes: the frame measures in one, then in the other. The texts have to follow
+  that. `texts()` does; an app with Paraglide calls `overwriteGetLocale(textLang)`
+  once. `heads` keeps the room for the heading and intro of every step in every
+  language: the overview below them stays where it is.
+- **Language and colour scheme.** The two buttons show what the connected settings
+  say and hand the choice to `onlang` and `onmode`. Setting the scheme on the page
+  is up to the app too, as in the example (`applyTheme()`): without it the page
+  stays dark. Until it is paired the app's server does not know who is there, but
+  the page does, from the browser (`connectHub()`): the example starts with that
+  and keeps what is chosen for as long as the page is open.
+- **Focus.** `reg` gives an attachment for the heading and the card, which the frame
+  runs once as each of them appears. The example moves the focus to the new step's
+  heading with it.
+- **Busy.** `primary.busy` locks the button and "Back", `busy` of the summary its
+  "Change". Leave both on after "Finish setup" until the app has loaded, as the
+  example does: there is nothing left to send or to change.
+- **The page around it.** The frame is a whole page with its own `<main>`, so it
+  does not go into a layout that has one. Fields take their border and fill from
+  `--field-bd` and `--field-bg`, if the app sets these, else from its accent. A page
+  that reaches under the phone's bars (`viewport-fit=cover`) sets `--sat` and
+  `--sab`, the insets at the top and the bottom divided by `--zoom`.
+
+`CardFrame` is the card with its top row alone, for a page that is no form, as the
+hub's sign-in is.
 
 ## Development
 

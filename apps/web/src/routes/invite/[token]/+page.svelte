@@ -21,7 +21,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { Reconnect, ui } from '@roedy/ui';
+  import { isSetupMobile, Reconnect, ui } from '@roedy/ui';
   import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import InviteAccount from '#lib/components/invite/InviteAccount.svelte';
   import InviteNotice from '#lib/components/invite/InviteNotice.svelte';
@@ -31,7 +31,6 @@
   import StepPassword from '#lib/components/setup/StepPassword.svelte';
   import StepReview from '#lib/components/setup/StepReview.svelte';
   import { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { isMobileWidth } from '#lib/auth-layout.ts';
   import { InviteFlow } from '#lib/invite.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
@@ -146,7 +145,7 @@
   function focus(target: Focus, entering = true) {
     // "No connection" keeps the focus until it closes.
     if (net.open) return;
-    const mobile = isMobileWidth(ui.width);
+    const mobile = isSetupMobile(ui.width);
     const keyboard = target !== 'heading';
     const el = targets.get(mobile && entering && keyboard ? 'heading' : target) ?? targets.get('heading');
     if (!el || (el instanceof HTMLInputElement && el.disabled)) return;

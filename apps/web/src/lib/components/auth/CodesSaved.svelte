@@ -9,8 +9,7 @@
 -->
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
-  import { Icon } from '@roedy/ui';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
+  import { FieldMessage, Icon } from '@roedy/ui';
   import { m } from '#lib/paraglide/messages.js';
 
   interface Props {
@@ -45,7 +44,7 @@
     <span class="label">{m.invite_saved()}</span>
   </button>
   {#if error}
-    <MessageBox id={errId} role="alert" text={m.invite_saved_required()} />
+    <FieldMessage id={errId} role="alert" text={m.invite_saved_required()} />
   {/if}
 </div>
 

@@ -31,8 +31,7 @@
  * Design: the "Roedy Hub" design canvas, page "Sign-in", artboards
  * "Required: authenticator app" and "Required: recovery codes".
  */
-import { api, failText, isApiError } from '@roedy/ui';
-import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
+import { api, failText, isApiError, type SetupHead } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 import {
@@ -74,21 +73,20 @@ export const SESSION_PREFIX = 'roedy.hub.mfa.';
 const SESSION = new TabSession<SessionKey>(SESSION_PREFIX);
 
 /** Heading and intro of both steps in every language (the space the shell keeps above the overview). */
-export function mfaSetupHeads(): StepHead[] {
+export function mfaSetupHeads(): SetupHead[] {
   return locales.flatMap((locale) => {
     const o = { locale };
-    const plain = (text: string): IntroParts => [text, '', ''];
     return [
       {
         // The common size with soft hyphens, as in the setup: the overview stays where it is on both steps.
         title: m.setup_mfa_title_hyphenated({}, o),
-        long: plain(m.login_setup_mfa_intro({}, o)),
-        short: plain(m.setup_mfa_intro_short({}, o)),
+        long: m.login_setup_mfa_intro({}, o),
+        short: m.setup_mfa_intro_short({}, o),
       },
       {
         title: m.setup_codes_title({}, o),
-        long: plain(m.setup_codes_intro({}, o)),
-        short: plain(m.setup_codes_intro_short({}, o)),
+        long: m.setup_codes_intro({}, o),
+        short: m.setup_codes_intro_short({}, o),
       },
     ];
   });

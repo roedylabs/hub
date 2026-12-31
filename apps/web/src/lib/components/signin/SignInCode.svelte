@@ -21,10 +21,8 @@
   import SignInAppField from '#lib/components/signin/SignInAppField.svelte';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import CodeField from '#lib/components/auth/CodeField.svelte';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
-  import { Icon, ui } from '@roedy/ui';
-  import { isMobileWidth } from '#lib/auth-layout.ts';
+  import { FieldMessage, Icon, isSetupMobile, ui } from '@roedy/ui';
   import { appUsedText, type LoginFlow } from '#lib/login.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
@@ -55,7 +53,7 @@
   /** Another app: the code is cleared; on to the boxes, on mobile back to the field (the keyboard stays shut). */
   function pickApp(id: string) {
     flow.pickApp(id);
-    const mobile = isMobileWidth(ui.width);
+    const mobile = isSetupMobile(ui.width);
     void tick().then(() => (mobile ? appButton : codeInput)?.focus({ preventScroll: true }));
   }
 </script>
@@ -118,7 +116,7 @@
         bind:input={codeInput}
       />
       {#if note}
-        <MessageBox id="si-otp-err" role="alert" text={note} sr={locked ? flow.codeLockSr : undefined} />
+        <FieldMessage id="si-otp-err" role="alert" text={note} sr={locked ? flow.codeLockSr : undefined} />
       {/if}
       <div id="si-otp-hint" class="hint">
         <span class="hint-icon"><Icon name={rc ? 'ti-info-circle' : 'ti-clock'} /></span>

@@ -7,46 +7,45 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/invite-heads.ts`) in the
  * setup's six steps (`#lib/setup-heads.ts`).
  */
-import type { IntroParts, StepHead } from '#lib/auth-layout.ts';
+import type { SetupHead } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { locales } from '#lib/paraglide/runtime.js';
 
-export function invitationHeads(app: string, inviter: string | null): StepHead[] {
+export function invitationHeads(app: string, inviter: string | null): SetupHead[] {
   return locales.flatMap((locale) => {
     const o = { locale };
-    const plain = (text: string): IntroParts => [text, '', ''];
     const from = inviter || m.invite_from_fallback_subject({}, o);
     return [
       {
         title: m.invite_join_title({ app }, o),
-        long: plain(m.invite_join_intro({ from }, o)),
-        short: plain(m.invite_join_intro_short({ from }, o)),
+        long: m.invite_join_intro({ from }, o),
+        short: m.invite_join_intro_short({ from }, o),
       },
       {
         title: m.invite_account_title({}, o),
-        long: plain(m.invite_account_intro({}, o)),
-        short: plain(m.invite_account_intro_short({}, o)),
+        long: m.invite_account_intro({}, o),
+        short: m.invite_account_intro_short({}, o),
       },
       {
         title: m.setup_pw_title({}, o),
-        long: plain(m.invite_pw_intro({}, o)),
-        short: plain(m.setup_pw_intro_short({}, o)),
+        long: m.invite_pw_intro({}, o),
+        short: m.setup_pw_intro_short({}, o),
       },
       {
         // The common size with soft hyphens, as in the setup: the overview stays where it is on every step.
         title: m.setup_mfa_title_hyphenated({}, o),
-        long: plain(m.invite_mfa_intro({}, o)),
-        short: plain(m.setup_mfa_intro_short({}, o)),
+        long: m.invite_mfa_intro({}, o),
+        short: m.setup_mfa_intro_short({}, o),
       },
       {
         title: m.setup_codes_title({}, o),
-        long: plain(m.setup_codes_intro({}, o)),
-        short: plain(m.setup_codes_intro_short({}, o)),
+        long: m.setup_codes_intro({}, o),
+        short: m.setup_codes_intro_short({}, o),
       },
       {
         title: m.setup_review_title({}, o),
-        long: plain(m.invite_review_intro({}, o)),
-        short: plain(m.setup_review_intro_short({}, o)),
+        long: m.invite_review_intro({}, o),
+        short: m.setup_review_intro_short({}, o),
       },
     ];
   });

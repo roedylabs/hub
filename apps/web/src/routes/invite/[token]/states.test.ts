@@ -71,7 +71,6 @@ const until = (locale: string) =>
 /** The document's title of a step, and of a page beside the steps. */
 const stepDoc = (step: string) => m.invite_doc_title({ step }, german);
 const pageDoc = (screen: string) => m.invite_doc_screen({ screen, app }, german);
-const change = (label: string) => m.setup_review_edit_label({ label }, german);
 /** The still sentence of a lock. `@roedy/ui` words the wait in the page's language only; the browser says it the same. */
 const lockedStill = (minutes: number) => {
   const wait = minutes.toLocaleString('de-DE', { style: 'unit', unit: 'minute', unitDisplay: 'long' });
@@ -152,10 +151,10 @@ const TEXTS = {
     reviewDoc: 'Review · Invitation',
     reviewIntro: 'Review the details. After you finish, the invitation is no longer valid.',
     details: 'Your details',
-    changeName: 'Change Name',
-    changePw: 'Change Password',
-    changeApp: 'Change Authenticator app',
-    changeCodes: 'Change Recovery codes',
+    detailName: 'Name',
+    detailPw: 'Password',
+    detailApp: 'Authenticator app',
+    detailCodes: 'Recovery codes',
     codesKept: '10 codes saved',
     notSetUp: 'Not set up',
     notSetUpSub: 'Later under Account › Security',
@@ -260,10 +259,10 @@ const TEXTS = {
     reviewDoc: stepDoc(m.setup_step_review({}, german)),
     reviewIntro: m.invite_review_intro({}, german),
     details: m.setup_review_summary({}, german),
-    changeName: change(m.invite_review_name({}, german)),
-    changePw: change(m.setup_review_pw({}, german)),
-    changeApp: change(m.setup_review_app({}, german)),
-    changeCodes: change(m.setup_review_codes({}, german)),
+    detailName: m.invite_review_name({}, german),
+    detailPw: m.setup_review_pw({}, german),
+    detailApp: m.setup_review_app({}, german),
+    detailCodes: m.setup_review_codes({}, german),
     codesKept: m.setup_review_codes_value({}, german),
     notSetUp: m.invite_review_app_later({}, german),
     notSetUpSub: m.invite_review_app_later_sub({}, german),
@@ -840,20 +839,26 @@ describe.each([
     expect(
       rows.getAllByRole('listitem').map((row) => {
         const button = within(row).queryByRole('button');
+        const label = row.querySelector('.label')!.textContent;
+        // `@roedy/ui` words "Change"; it names its entry, for the mouse as well.
+        if (button) {
+          expect(button.getAttribute('aria-label')).toContain(label);
+          expect(button).toHaveAttribute('title', button.getAttribute('aria-label'));
+        }
         return [
           row.querySelector('.value')!.textContent.trim(),
-          button?.getAttribute('aria-label') ?? null,
+          button && label,
           // A pencil on the phone, where the values need the width.
           !!button?.querySelector('svg'),
         ];
       }),
     ).toEqual([
       ['Alex Example', null, false],
-      ['Jordan Hale', t.changeName, layout === 'phone'],
+      ['Jordan Hale', t.detailName, layout === 'phone'],
       ['jordan@example.com', null, false],
-      ['••••••••••', t.changePw, layout === 'phone'],
-      ['iPhone', t.changeApp, layout === 'phone'],
-      [t.codesKept, t.changeCodes, layout === 'phone'],
+      ['••••••••••', t.detailPw, layout === 'phone'],
+      ['iPhone', t.detailApp, layout === 'phone'],
+      [t.codesKept, t.detailCodes, layout === 'phone'],
     ]);
   });
 

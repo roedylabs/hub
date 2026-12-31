@@ -1,11 +1,60 @@
 /*
- * The focus ring, the same in every app, and the utility classes that the
- * components of @roedy/ui use: an app loads this sheet once, after
+ * What the components of @roedy/ui build on: the page's ground and font, bare
+ * buttons and fields, links, the focus ring, the same in every app, and the
+ * utility classes. An app loads this sheet once, after
  * @roedy/tokens/tokens.css.
  *
  * Moved here from the hub's web app (apps/web/src/app.css), taken over from
  * Roedy Mail.
  */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--cnv);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  transition:
+    background-color 300ms,
+    color 300ms;
+}
+
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--mfg);
+  opacity: 1;
+}
+
+a {
+  color: var(--deep);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
 
 /*
  * What the keyboard has reached. Where a panel would cut the ring off, an entry of a menu or a list, it goes inside:

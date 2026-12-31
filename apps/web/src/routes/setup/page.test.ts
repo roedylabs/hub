@@ -1223,10 +1223,11 @@ describe('Step 6: review', () => {
       `${DE.authenticator} iPhone`,
       `${m.setup_review_codes({}, german)} ${m.setup_review_codes_value({}, german)}`,
     ]);
-    const changeApp = m.setup_review_edit_label({ label: DE.authenticator }, german);
-    const change = view.getByRole('button', { name: changeApp });
-    expect(change).toHaveAttribute('title', changeApp);
-    expect(change).not.toHaveTextContent(m.setup_review_edit({}, german));
+    // `@roedy/ui` words "Change"; it names its entry, for the mouse as well, and is a pencil on the phone.
+    const change = within(rows[4]!).getByRole('button');
+    expect(change.getAttribute('aria-label')).toContain(DE.authenticator);
+    expect(change).toHaveAttribute('title', change.getAttribute('aria-label'));
+    expect(change).toHaveTextContent(/^$/);
     await next(m.setup_finish({}, german));
     await vi.waitFor(() => expect(view.getByRole('alert')).toHaveTextContent(m.setup_server_error({}, german)));
   });

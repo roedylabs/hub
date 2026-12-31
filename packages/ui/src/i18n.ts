@@ -13,7 +13,7 @@
  * The German table must have exactly the English keys (checked by the type).
  * A text reads the language on every call, so templates follow a change.
  */
-import { settings } from './settings.svelte.ts';
+import { textLang } from './settings.svelte.ts';
 
 /** A text: fixed, or a function of its parameters. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the parameters differ per text
@@ -34,7 +34,7 @@ export function texts<T extends Record<string, Text>>(tables: TextTables<T>): Te
   const out: Record<string, (params?: unknown) => string> = {};
   for (const key of Object.keys(tables.en)) {
     out[key] = (params) => {
-      const text: Text | undefined = tables[settings().lang()][key];
+      const text: Text | undefined = tables[textLang()][key];
       return typeof text === 'function' ? text(params) : (text ?? '');
     };
   }

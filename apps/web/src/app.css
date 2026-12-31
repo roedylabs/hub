@@ -1,17 +1,12 @@
 /*
- * Base styles of the hub. Colours, fonts and keyframes come from @roedy/tokens
- * (packages/tokens, the source for all Roedy apps).
+ * Base styles of the hub on top of the ones every app has (@roedy/ui/base.css).
+ * Colours, fonts and keyframes come from @roedy/tokens (packages/tokens, the
+ * source for all Roedy apps).
  *
  * Taken over from Roedy Mail (apps/web/src/app.css).
  */
 @import '@roedy/tokens/tokens.css';
 @import '@roedy/ui/base.css';
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
 
 /*
  * Edge to edge (viewport-fit=cover): the page draws behind the phone's navigation bar, so its canvas colours
@@ -28,50 +23,8 @@
 
 html,
 body {
-  margin: 0;
   min-height: 100%;
   overscroll-behavior: none;
-}
-
-body {
-  background: var(--cnv);
-  color: var(--fg);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  transition:
-    background-color 300ms,
-    color 300ms;
-}
-
-button {
-  border: 0;
-  background: none;
-  padding: 0;
-  margin: 0;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-
-input,
-textarea {
-  font: inherit;
-  color: inherit;
-}
-
-input::placeholder,
-textarea::placeholder {
-  color: var(--mfg);
-  opacity: 1;
-}
-
-a {
-  color: var(--deep);
-  text-decoration: none;
-}
-
-a:hover {
-  text-decoration: underline;
 }
 
 ::-webkit-scrollbar {

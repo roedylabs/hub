@@ -12,8 +12,7 @@
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { Icon, ui } from '@roedy/ui';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
+  import { FieldMessage, Icon, ui } from '@roedy/ui';
   import { Copied } from '#lib/clipboard.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { qrSymbol } from '#lib/qr.ts';
@@ -129,9 +128,9 @@
       {/if}
       <div class="fail-text" class:wide={narrow}>
         {#if locked}
-          <MessageBox strong text={lockText ?? ''} sr={lockSr} />
+          <FieldMessage strong text={lockText ?? ''} sr={lockSr} />
         {:else}
-          <MessageBox strong text={m.setup_server_error()} />
+          <FieldMessage strong text={m.setup_server_error()} />
           <p>{failText}</p>
         {/if}
         <button

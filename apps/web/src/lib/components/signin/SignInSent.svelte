@@ -17,8 +17,7 @@
 -->
 <script lang="ts">
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
-  import { AppIcon, Icon } from '@roedy/ui';
+  import { AppIcon, FieldMessage, Icon } from '@roedy/ui';
   import { LOGOS } from '#lib/brand.ts';
   import type { SignInTargets } from '#lib/components/signin/targets.ts';
   import type { LoginFlow, LoginPageValues } from '#lib/login.svelte.ts';
@@ -94,7 +93,7 @@
       </button>
     </div>
     {#if note}
-      <MessageBox
+      <FieldMessage
         id="si-sent"
         role={note.tone === 'ok' ? 'status' : 'alert'}
         tone={note.tone}

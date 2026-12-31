@@ -19,8 +19,7 @@
   import PasswordField from '#lib/components/auth/PasswordField.svelte';
   import { setupFrame } from '#lib/components/setup/frame.ts';
   import type { SetupTargets } from '#lib/components/setup/targets.ts';
-  import type { Look } from '#lib/auth-layout.ts';
-  import { deskLevels, mobLevels } from '#lib/components/setup/frame.ts';
+  import { type SetupLook, deskLevels, mobLevels } from '@roedy/ui';
   import { m } from '#lib/paraglide/messages.js';
   import { tooLong } from '#lib/password.ts';
   import { errorText, type WizardFlow } from '#lib/wizard.svelte.ts';
@@ -65,7 +64,7 @@
   onblocked={() => flow.submitPw()}
   reg={targets.reg}
 >
-  {#snippet fields(look: Look, level: number)}
+  {#snippet fields(look: SetupLook, level: number)}
     {@const table = look.mobile ? mob : desk}
     {@const tile = table[Math.min(level, table.length - 1)]!.tile}
     <!-- Password check, live while typing; the rules stay at every level (they say what Continue waits for). -->

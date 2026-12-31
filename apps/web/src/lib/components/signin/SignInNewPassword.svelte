@@ -20,7 +20,7 @@
 -->
 <script lang="ts">
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
-  import MessageBox from '#lib/components/auth/MessageBox.svelte';
+  import { FieldMessage } from '@roedy/ui';
   import PasswordCheck from '#lib/components/auth/PasswordCheck.svelte';
   import PasswordField from '#lib/components/auth/PasswordField.svelte';
   import { capsLockAt } from '#lib/components/auth/caps.svelte.ts';
@@ -110,7 +110,7 @@
     />
     <span id="si-np2-ok" class="sr-only" aria-live="polite">{match ? m.setup_pw_match() : ''}</span>
     {#if note}
-      <MessageBox
+      <FieldMessage
         id="si-form-msg"
         top="-4px"
         role="alert"
