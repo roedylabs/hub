@@ -665,9 +665,10 @@ describe('SettingsIndex', () => {
     const boxes = [...view.container.querySelectorAll('.group')];
     expect(boxes).toHaveLength(2);
     expect(boxes[0]).toHaveClass('plain');
-    expect(boxes[0]!.querySelector('.glabel')).toBeNull();
     expect(boxes[1]).not.toHaveClass('plain');
-    expect(boxes[1]!.querySelector('.glabel')).toHaveTextContent('System');
+    // The label is a heading, to get from group to group.
+    const headings = view.getAllByRole('heading', { level: 2 });
+    expect(headings.map((h) => [h.textContent, h.parentElement])).toEqual([['System', boxes[1]]]);
     const updates = view.getByRole('link', {
       name: 'Updates New versions of the hub and the apps 1 update available',
     });

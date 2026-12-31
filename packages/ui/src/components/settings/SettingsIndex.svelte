@@ -8,8 +8,9 @@
   stays free while it is not known yet, so that the name does not move. What
   has no room in one line takes a second one, an address as a whole where the
   line holds it; with little room (`ui.isTight`) a long word breaks at its soft
-  hyphens. A group may come without a label. The heading is for screen readers;
-  the bar above names the area ("Account", "Administration").
+  hyphens. A group's label is a heading; it may come without one. The page's is
+  for screen readers; the bar above names the area ("Account",
+  "Administration").
 -->
 <script lang="ts">
   import Icon from '../Icon.svelte';
@@ -60,7 +61,7 @@
   {/if}
   {#each groups as group, gi (gi)}
     <div class={['group', { plain: !group.label }]}>
-      {#if group.label}<span class="glabel">{group.label}</span>{/if}
+      {#if group.label}<h2 class="glabel">{group.label}</h2>{/if}
       <div class="box">
         {#each group.rows as row (row.id)}
           <a class="row" href={row.href} onclick={row.onclick}>
