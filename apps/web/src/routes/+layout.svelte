@@ -1099,7 +1099,6 @@
         {net}
         text={netArea === 'account' ? m.account_net_text() : m.admin_net_text()}
         kept={netArea === 'account' ? m.account_net_kept() : m.admin_net_kept()}
-        device={ui.isMobile ? 'ti-device-mobile' : 'ti-device-desktop'}
       />
     {/if}
     {@render overlays()}

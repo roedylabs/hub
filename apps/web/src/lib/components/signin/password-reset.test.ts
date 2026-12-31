@@ -536,6 +536,10 @@ describe.each([
       await fireEvent(window, new Event('offline'));
       const dialog = await view.findByRole('alertdialog', { name: t.net });
       expect(dialog).toHaveAccessibleDescription(t.netText);
+      // The scene shows the device at hand.
+      expect(
+        dialog.querySelector(`.here .tabler-icon-device-${layout === 'phone' ? 'mobile' : 'desktop'}`),
+      ).not.toBeNull();
       // Screen readers do not see the page behind it.
       expect(view.container.querySelector('.root')).toHaveAttribute('aria-hidden', 'true');
       view.unmount();

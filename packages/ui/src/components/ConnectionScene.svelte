@@ -1,30 +1,25 @@
 <!--
   The scene of a lost connection, for "No connection" over a page and the
   offline page (`NoConnection`, `ErrorView`; not exported): this device (accent,
-  tilted like the logo) – the broken line with a rose plug chip in its gap – the
-  server (card-coloured, tilted the other way). While an attempt runs
-  (`checking`) the line runs in the accent towards the server and the chip
-  spins. Without a margin, which is the page's; the rose comes from the error
-  tones around it (`errorTones`).
+  tilted like the logo; a phone in the phone's layout, otherwise a screen) – the
+  broken line with a rose plug chip in its gap – the server (card-coloured,
+  tilted the other way). While an attempt runs (`checking`) the line runs in the
+  accent towards the server and the chip spins. Without a margin, which is the
+  page's; the rose comes from the error tones around it (`errorTones`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/NoConnection.svelte`).
 -->
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { ERRS } from '../errors.ts';
+  import { ui } from '../state/ui.svelte.ts';
 
-  interface Props {
-    checking: boolean;
-    /** The icon of this device. */
-    device?: 'ti-device-desktop' | 'ti-device-mobile' | undefined;
-  }
-
-  let { checking, device = 'ti-device-desktop' }: Props = $props();
+  let { checking }: { checking: boolean } = $props();
 </script>
 
 <div class={['pic', { busy: checking }]} aria-hidden="true">
   <span class="line"><span class="dash"></span><span class="dash far"></span></span>
-  <span class="end here"><Icon name={device} /></span>
+  <span class="end here"><Icon name={ui.isMobile ? 'ti-device-mobile' : 'ti-device-desktop'} /></span>
   <span class="gap">
     <span class="gap-icon"><Icon name={checking ? 'ti-loader-2' : ERRS.offline.icon} /></span>
   </span>

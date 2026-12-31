@@ -40,7 +40,6 @@
     box = $bindable(),
     text,
     kept,
-    device,
   }: {
     net: Reconnect;
     box?: HTMLDivElement | undefined;
@@ -48,8 +47,6 @@
     text: string;
     /** The quiet green line: what is kept ("Your details are kept." unless given). */
     kept?: string | undefined;
-    /** The icon of this device in the scene (on the phone in the hub's frame: `ti-device-mobile`). */
-    device?: 'ti-device-desktop' | 'ti-device-mobile';
   } = $props();
 
   let layer: HTMLDivElement | undefined = $state();
@@ -141,7 +138,7 @@
   >
     <div class={['scroll', { tight: low.tight }]} {@attach low.room}>
       <div class="all">
-        <ConnectionScene checking={busy} {device} />
+        <ConnectionScene checking={busy} />
         <h2 id="net-t">{ERRS.offline.title()}</h2>
         <p id="net-d">{text} <span class="sr-only">{line}</span></p>
         <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{line}</span>

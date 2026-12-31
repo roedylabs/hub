@@ -348,12 +348,7 @@
 </div>
 
 {#if net.open}
-  <NoConnection
-    {net}
-    text={m.inbox_net_text()}
-    kept={m.home_net_kept()}
-    device={isMobile ? 'ti-device-mobile' : 'ti-device-desktop'}
-  />
+  <NoConnection {net} text={m.inbox_net_text()} kept={m.home_net_kept()} />
 {/if}
 
 <style>

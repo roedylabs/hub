@@ -81,7 +81,7 @@ describe.each([
       const scene = card.querySelector('.pic')!;
       expect(scene).toHaveAttribute('aria-hidden', 'true');
       expect(scene).not.toHaveClass('busy');
-      expect(scene.querySelector('.here .tabler-icon-device-desktop')).not.toBeNull();
+      expect(scene.querySelector(`.here .tabler-icon-device-${mobile ? 'mobile' : 'desktop'}`)).not.toBeNull();
       expect(scene.querySelector('.gap .tabler-icon-plug-connected-x')).not.toBeNull();
       expect(scene.querySelector('.there .tabler-icon-server')).not.toBeNull();
       // The status panel counts down to the first attempt, its bar full.
