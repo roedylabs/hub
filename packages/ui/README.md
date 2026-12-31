@@ -15,8 +15,9 @@ npm install @roedy/ui @roedy/tokens
 The package is published as Svelte source with type declarations
 (`svelte-package`): the app's Svelte compiles the components. It needs
 `svelte` 5.61.1 or newer as a peer dependency; `@roedy/ui/testing` needs
-`axe-core`, whatever a test takes from it. Tests in jsdom need `matchMedia` and
-`ResizeObserver` stubs (see `vitest-setup.ts`).
+`axe-core`, whatever a test takes from it, and `@roedy/ui/vite` needs `vite`.
+Tests in jsdom need `matchMedia` and `ResizeObserver` stubs (see
+`vitest-setup.ts`).
 
 What an app does not get here: the hub's frame (the app switcher, the
 notification bell, the account menu and the notice bar) comes at run time from
@@ -134,6 +135,7 @@ tokens: README of `@roedy/tokens` › Focus ring.
 | Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()`, `textLang()` (the language the texts are in: the chosen one, except while a setup is measured in the other one) |
 | A setup (see [The setup of an app](#the-setup-of-an-app)) | `SetupShell` (a step), `CardFrame` (the card alone), `TextField`, `FieldMessage`, `SetupSummary`; for the sizes `deskLevels()`, `mobLevels()`, `SETUP_FIT`, `stepLook()` and `isSetupMobile()` |
 | Testing (`@roedy/ui/testing`, needs `axe-core`) | `pointer`/`swipe` gestures and a zoomed page (`zoomPage()`) in jsdom, WCAG contrast, whether an app's colour carries its texts (`accentProblems()`), axe-core (`violations()`) |
+| Build (`@roedy/ui/vite`, needs `vite`) | `licenses()`, a Vite plugin that writes the list of what others wrote in the app (see [The licences of an app](#the-licences-of-an-app)), and `SERVER_PARTS`, what no tool finds in its server |
 
 `Icon` takes the name of a registered icon (`ti-…`, `icons.ts`: names in data –
 the apps' manifests, the audit log – mean the same icon everywhere) or
@@ -208,12 +210,100 @@ sight instead.
 ## The licences of an app
 
 The hub shows the packages of others that an app ships, with their licence
-texts, on the app's page in Administration › Apps. For that the app needs
-nothing from this package: its build writes the list, its manifest names
-`licenses`, and its server answers `GET /<slug>/_roedy/v1/licenses` with the
-file (`docs/app-contract.md` § 7.3, with the format). How the hub's build
-collects its own, from the bundle and with `cargo about`, is in
-`apps/web/vite/licenses.ts`.
+texts, on the app's page in Administration › Apps. The app's build writes the
+list, and its server hands it over (`docs/app-contract.md` § 7.3, with the
+format). For an app with a server in Rust and a web app built with Vite:
+
+1. The plugin goes into the web app's `vite.config.ts`:
+
+   ```ts
+   import { licenses, SERVER_PARTS } from '@roedy/ui/vite';
+   import adapter from '@sveltejs/adapter-static';
+   import { sveltekit } from '@sveltejs/kit/vite';
+   import { defineConfig } from 'vite';
+
+   const { rust, musl, libunwind } = SERVER_PARTS;
+
+   export default defineConfig({
+     plugins: [
+       sveltekit({ adapter: adapter({ fallback: 'index.html' }) }),
+       licenses({
+         fileName: 'licenses.json',
+         // The app's own packages and crates, here all of Roedy's. Without it they are in the list like any other.
+         own: /^(@roedy\/|roedy-)/,
+         server: { about: process.env.SERVER_LICENSES, parts: [rust, musl, libunwind] },
+       }),
+     ],
+   });
+   ```
+
+   It finds the npm packages in the bundle. An app without anything by others in
+   its server says `server: false` instead.
+
+2. `cargo about generate` ([cargo-about](https://github.com/EmbarkStudios/cargo-about))
+   lists the crates, before the web app is built:
+
+   ```sh
+   mkdir -p target
+   cargo about generate -c about.toml --manifest-path server/Cargo.toml \
+     --locked --fail --format json -o target/licenses-server.json
+   SERVER_LICENSES="$PWD/target/licenses-server.json" npm run build
+   ```
+
+   Where the variable is not set, as in most builds on a developer's machine,
+   the list has the web app's packages only and says so (`incomplete`).
+   `about.toml` says which licences the app accepts:
+
+   ```toml
+   accepted = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
+   ignore-build-dependencies = true
+   ignore-dev-dependencies = true
+   private = { ignore = true }
+   targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
+
+   # The hub's crate with the contract, if the server uses it.
+   [roedy-hub-contract]
+   accepted = ["AGPL-3.0-only"]
+   ```
+
+3. The server answers `GET /<slug>/_roedy/v1/licenses` with the file, as
+   `application/json`.
+4. The manifest names the app's own code and says that there is a list:
+
+   ```json
+   "source": { "url": "https://github.com/roedylabs/mail", "license": "AGPL-3.0" },
+   "licenses": {}
+   ```
+
+What the server or its image contains and no lockfile names goes into `parts`.
+`SERVER_PARTS` has the usual ones, with the texts of Rust 1.101.0 and Zig
+0.17.0:
+
+| Part | Belongs in the list if |
+|---|---|
+| `rust` | the server is written in Rust: its standard library is in every binary |
+| `musl`, `libunwind` | the binary is linked statically (the targets that end in `-musl`) |
+| `zig` | `cargo zigbuild` links it |
+| `caCertificates` | the image has the certificates of Alpine's `ca-certificates` |
+
+Anything else, such as a database in the image, is a part of the app's own:
+
+```ts
+{ name: 'Example DB', version: '2.1.0', license: 'MIT', url: 'https://db.example',
+  texts: [new URL('./licenses/example-db.txt', import.meta.url)] }
+```
+
+Every package needs its licence text: the build stops at one without, and names
+it. The app then has a file with the text and says so in `texts`, for a crate in
+the `texts` of `server`:
+
+```ts
+texts: { 'some-package': [new URL('./licenses/some-package.txt', import.meta.url)] }
+```
+
+Code that gets into the build from elsewhere than `node_modules`, such as the
+runtime that Paraglide writes into the app, needs its package's name in
+`include`.
 
 `LicensesDialog` is the dialog the hub shows a list in. An app that wants to
 show its list itself, too, serves the same file with its web app, and one store

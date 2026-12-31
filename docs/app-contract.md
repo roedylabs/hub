@@ -1441,6 +1441,9 @@ a text. Unknown fields are ignored. If the app answers with another status, not
 within 10 s or with more than 4 MiB, the hub says that the app is not answering;
 if the body is no such list, that loading it failed.
 
+In a build with Vite the plugin `licenses()` of `@roedy/ui/vite` writes this
+file (see the README of `@roedy/ui`).
+
 Requests from outside never reach this path ([§ 3.1](#31-path-prefix)). An app
 that wants to show the list itself serves it at an address of its own as well.
 
