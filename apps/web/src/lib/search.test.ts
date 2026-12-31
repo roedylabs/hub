@@ -282,7 +282,7 @@ describe('search across apps', () => {
     overwriteGetLocale(locale);
   });
 
-  it('finds Apps by the source code and the licenses on an app’s page as well, which its row does not show', () => {
+  it('finds General and Apps by the source code and the licenses as well, which their rows do not show', () => {
     const s = make();
     const found = (q: string, hub = ADMIN) => {
       s.setQuery(q);
@@ -291,13 +291,15 @@ describe('search across apps', () => {
     const locale = getLocale;
     for (const lang of ['en', 'de'] as const) {
       overwriteGetLocale(() => lang);
-      const apps = [[m.switcher_admin(), [m.nav_apps(), m.search_page_apps()]]];
-      for (const q of [m.apps_licenses(), m.apps_source(), 'open source', 'Open-Source', 'agpl'])
-        expect(found(q), q).toEqual(apps);
+      const general = [m.switcher_account(), [m.nav_general(), m.search_page_general()]];
+      const apps = [m.switcher_admin(), [m.nav_apps(), m.search_page_apps()]];
+      for (const q of [m.apps_licenses(), m.apps_source(), 'open source', 'Open-Source', 'agpl']) {
+        expect(found(q), q).toEqual([general, apps]);
+        expect(found(q, USER), q).toEqual([general]);
+      }
     }
     overwriteGetLocale(locale);
     expect(found('licence')).toEqual(found('license'));
-    expect(found('license', USER)).toEqual([]);
   });
 
   it('finds Account and Admin by their longer names too, after what is found by name', () => {

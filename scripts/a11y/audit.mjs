@@ -70,7 +70,11 @@ const THEMES = ['light', 'dark'];
 // --- Made-up data (only against the mocked API) ---------------------------
 
 // The public configuration as the server sends it.
-const CONFIG = { setup_required: false, system_mail_configured: true };
+const CONFIG = {
+  setup_required: false,
+  system_mail_configured: true,
+  source: { url: 'https://github.com/roedylabs/hub', license: 'AGPL-3.0' },
+};
 /** Without a system mail (Administration › Email not set up): the pages say so instead of promising an email. */
 const NO_MAIL = { 'GET public/config': { body: { ...CONFIG, system_mail_configured: false } } };
 const USER = {
@@ -132,6 +136,8 @@ function mock({ setup = false, signedIn = false, routes = {} } = {}) {
     'POST auth/logout': { status: 204 },
     // The notice bar of the hub's pages; scenarios with notices override it.
     'GET notices': { body: { maintenance: null, banner: null } },
+    // The account may open no app; scenarios with apps override it.
+    'GET apps': { body: { apps: [] } },
     ...routes,
   };
 }

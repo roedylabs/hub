@@ -463,7 +463,8 @@ const PAGE_WORDS: Readonly<Record<PanelRoute, () => string>> = {
 
 /** Further words a page is found by, which its row does not show. */
 const ALSO: Readonly<Partial<Record<PanelRoute, () => string>>> = {
-  '/hub/admin/apps': m.search_also_apps,
+  '/hub/account/general': m.search_also_source,
+  '/hub/admin/apps': m.search_also_source,
 };
 
 /** A page the search finds by its name and by what is on it (`words`). */

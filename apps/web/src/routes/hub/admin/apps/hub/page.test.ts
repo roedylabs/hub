@@ -9,7 +9,7 @@ import { licenses } from '#lib/licenses.ts';
 import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
-import { session } from '#lib/state/session.svelte.ts';
+import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
 import { LICENSES } from '#lib/test/licenses.ts';
 import { renderSignedIn, resetSignedIn, setPhone, setWidth, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { HUB, updatesView } from '#lib/test/updates.ts';
@@ -33,9 +33,10 @@ afterEach(() => {
   licenses.reset();
 });
 
-function open(api: ApiRoutes = {}) {
+function open(api: ApiRoutes = {}, config: Partial<PublicConfig> = {}) {
   return renderSignedIn(DialogHost, {
     path: '/hub/admin/apps/hub',
+    config,
     api: {
       'GET users': Array.from({ length: 3 }, () => ({ body: { users: USERS } })),
       'GET admin/updates': Array.from({ length: 3 }, () => ({ body: updatesView({ items: [BEHIND] }) })),
@@ -219,6 +220,17 @@ describe('Administration › Apps › the hub', () => {
     expect(view.getByRole('link', { name: 'Apps' })).toHaveAttribute('href', '/hub/admin/apps');
     // The hub is no paired app: there is none to ask for.
     expect(view.calls.map((c) => c.path).sort()).toEqual(['admin/updates', 'users']);
+  });
+
+  it('leads to the source code that the operator of a changed hub names', async () => {
+    const view = open({}, { source: { url: 'https://git.example.com/hub', license: 'AGPL-3.0' } });
+    await view.findByText('Built in');
+    expect(rowsOf(view, 'Source code and licenses')[0]).toEqual([
+      'Source code',
+      'Under the AGPL-3.0 license, on git.example.com.',
+    ]);
+    const link = view.getByRole('link', { name: /^Source code of Roedy Hub/ });
+    expect(link).toHaveAttribute('href', 'https://git.example.com/hub');
   });
 
   it('leads to its releases while it is up to date, and keeps its version while nothing is known of it', async () => {

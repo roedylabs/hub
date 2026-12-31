@@ -12,13 +12,14 @@
 // administrator once that user has signed in, the hub's and an app's, change
 // nothing there, sign nobody out and follow → the administrator requires
 // multi-factor of everyone, that account without an
-// app sets one up at sign-in → switching the example off (503 page, its
-// licenses still come from it) and on again → every page state in desktop and
-// mobile, light and dark → adding a passkey with Chromium's virtual
-// authenticator, signing in with it (button, fresh sign-in, autofill) and
-// removing it → sign-out closes the streams and clears the site data. axe
-// checks every page state. The tests build on each other (serial) and share
-// the run's hub.
+// app sets one up at sign-in → it finds the source code of the hub and, once
+// it has access, of the example app in Account › General → switching the
+// example off (503 page, its licenses still come from it) and on again →
+// every page state in desktop and mobile, light and dark → adding a passkey
+// with Chromium's virtual authenticator, signing in with it (button, fresh
+// sign-in, autofill) and removing it → sign-out closes the streams and clears
+// the site data. axe checks every page state. The tests build on each other
+// (serial) and share the run's hub.
 import { isIP } from 'node:net';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import de from '../../web/messages/de.json' with { type: 'json' };
@@ -1358,6 +1359,57 @@ test('multi-factor required of everyone: an account without an app sets one up a
   await required.getByRole('radio', { name: 'Nobody' }).click();
   await expect(required.getByRole('radio', { name: 'Nobody' })).toHaveAttribute('aria-checked', 'true');
   await expect(adminPage.getByText('Requirement saved')).toBeVisible();
+});
+
+test('everyone finds the source code of the hub and of their apps in Account › General', async ({ browser }) => {
+  const adminPage = await newPage(
+    await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session')),
+  );
+  await adminPage.goto('/hub/start');
+  /** The administrator gives the member access to the example (`PUT`) or takes it away again (`DELETE`). */
+  const access = async (method: 'PUT' | 'DELETE') => {
+    const status = await adminPage.evaluate(
+      async ([method, email]) => {
+        const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' };
+        const list = (await (await fetch('/api/v1/users', { headers })).json()) as {
+          users: { id: string; email: string }[];
+        };
+        const id = list.users.find((u) => u.email === email)?.id ?? '';
+        const body = method === 'PUT' ? '{}' : null;
+        return (await fetch(`/api/v1/users/${id}/apps/example`, { method, headers, body })).status;
+      },
+      [method, member.email] as const,
+    );
+    expect(status, `${method} access to the example`).toBe(200);
+  };
+
+  // The member is no administrator.
+  const context = await newContext(browser, { view: 'mobile', theme: 'dark' }, need(member.state, 'member session'));
+  const page = await newPage(context);
+  /** Account › General with the member's apps, and where the links of its card "Source code" lead. */
+  const sources = async () => {
+    await Promise.all([page.waitForResponse('**/api/v1/apps'), page.goto('/hub/account/general')]);
+    const card = page.getByRole('region', { name: 'Source code' });
+    const link = (name: string) => card.getByRole('link', { name: `Source code of ${name}`, exact: true });
+    return { all: card.getByRole('link'), hub: link('Roedy Hub'), example: link('Example') };
+  };
+  const without = await sources();
+  await expect(without.hub).toHaveAttribute('href', 'https://github.com/roedylabs/hub');
+  await expect(without.all).toHaveCount(1);
+
+  // The app's is where its manifest says.
+  await access('PUT');
+  const withExample = await sources();
+  await expect(withExample.example).toHaveAttribute(
+    'href',
+    'https://github.com/roedylabs/hub/tree/main/crates/example-app',
+  );
+  await expect(withExample.hub).toBeVisible();
+  await expect(withExample.all).toHaveCount(2);
+  await state(page, 'General', 'general with the source code');
+
+  // Back to no access for the tests that follow.
+  await access('DELETE');
 });
 
 test('switching the example off answers 503, on again it is back', async ({ browser }) => {

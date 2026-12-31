@@ -1,14 +1,9 @@
 /**
- * What Administration › Apps says about the source code of the hub, and the licenses of everything that the hub and the
- * apps ship. The hub's list is from its build (`vite.config.ts`); an app has its own, and the hub asks it for that
- * (`api::licenses` of the server).
+ * The licenses of everything that the hub and the apps ship, as Administration › Apps shows them. The hub's list is from
+ * its build (`vite.config.ts`); an app has its own, and the hub asks it for that (`api::licenses` of the server).
  */
 import { API_BASE, ApiError, appFetch, LicenseStore } from '@roedy/ui';
 import { lostAccess } from '#lib/access.ts';
-import type { SourceCode } from '#lib/apps.ts';
-
-/** The source code of the hub. */
-export const SOURCE: SourceCode = { url: 'https://github.com/roedylabs/hub', license: 'AGPL-3.0' };
 
 /** The hub's, loaded when the dialog opens for the first time, and kept. */
 export const licenses = new LicenseStore({ url: '/_hub/licenses.json', fetch: appFetch });
