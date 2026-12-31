@@ -361,6 +361,33 @@ pub(crate) fn client_with(connect: Duration, total: Duration) -> anyhow::Result<
         .map_err(|error| anyhow::anyhow!("HTTP client not created: {error}"))
 }
 
+/// Sends a request to an app and reads the body of its `200`, at most `max`
+/// bytes; otherwise what went wrong, for the log. How long it may take is up
+/// to the client ([`client_with`]).
+pub(crate) async fn ask(request: reqwest::RequestBuilder, max: usize) -> Result<Vec<u8>, String> {
+    let failed = |error: reqwest::Error| {
+        if error.is_timeout() {
+            "no answer in time".to_owned()
+        } else {
+            // Without the address: for the search it holds what somebody looks for.
+            let error = anyhow::Error::from(error.without_url());
+            format!("no answer: {error:#}")
+        }
+    };
+    let mut response = request.send().await.map_err(failed)?;
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(format!("answered {}", response.status()));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        if body.len() + chunk.len() > max {
+            return Err(format!("answered more than {max} bytes"));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 /// `GET /<slug>/readyz` at the internal address: online on a 2xx answer,
 /// offline on any other answer, without an answer and after the timeout.
 pub async fn check_health(client: &reqwest::Client, app: &App) -> Health {
@@ -404,6 +431,60 @@ mod tests {
         ] {
             assert_eq!(check_slug(invalid), Err("invalid"), "{invalid}");
         }
+    }
+
+    #[tokio::test]
+    async fn asks_an_app_and_says_why_it_has_no_answer() {
+        use axum::{Router, body::Body, http::StatusCode, response::Redirect, routing::get};
+        use futures_util::{StreamExt as _, stream};
+
+        /// Its first bytes at once, then `rest`.
+        fn begun(
+            rest: impl stream::Stream<Item = std::io::Result<&'static str>> + Send + 'static,
+        ) -> Body {
+            Body::from_stream(stream::iter([Ok("01234")]).chain(rest))
+        }
+
+        let app = Router::new()
+            .route("/whole", get(|| async { "0123456789" }))
+            .route("/error", get(|| async { (StatusCode::NOT_FOUND, "0123") }))
+            .route("/moved", get(|| async { Redirect::temporary("/whole") }))
+            .route(
+                "/late",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    "0123"
+                }),
+            )
+            .route("/stuck", get(|| async { begun(stream::pending()) }))
+            .route(
+                "/broken",
+                get(|| async { begun(stream::iter([Err(std::io::Error::other("gone"))])) }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = client_with(Duration::from_secs(5), Duration::from_millis(500)).unwrap();
+        let ask = |path: &str, max| ask(client.get(format!("http://{address}{path}")), max);
+
+        assert_eq!(ask("/whole", 10).await.unwrap(), b"0123456789");
+        for (path, max, why) in [
+            ("/whole", 9, "answered more than 9 bytes"),
+            ("/error", 10, "answered 404 Not Found"),
+            ("/moved", 10, "answered 307 Temporary Redirect"),
+            ("/late", 10, "no answer in time"),
+            ("/stuck", 10, "no answer in time"),
+            ("/broken", 10, "no answer: "),
+        ] {
+            let error = ask(path, max).await.unwrap_err();
+            assert!(error.starts_with(why), "{path}: {error}");
+        }
+
+        // Nobody listens there: the log says so, but not what somebody searched for.
+        let request = client.get("http://127.0.0.1:1/search?q=confidential");
+        let error = super::ask(request, 10).await.unwrap_err();
+        assert!(error.contains("Connection refused"), "{error}");
+        assert!(!error.contains("confidential"), "{error}");
     }
 
     #[test]

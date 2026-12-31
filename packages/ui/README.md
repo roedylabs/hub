@@ -207,10 +207,17 @@ sight instead.
 
 ## The licences of an app
 
-`LicensesDialog` shows the packages of others that an app ships, with their
-licence texts, as the hub's page in Administration › Apps does. The app's build
-writes the list, its server serves the file with the web app, and one store per
-session loads it when the dialog opens for the first time:
+The hub shows the packages of others that an app ships, with their licence
+texts, on the app's page in Administration › Apps. For that the app needs
+nothing from this package: its build writes the list, its manifest names
+`licenses`, and its server answers `GET /<slug>/_roedy/v1/licenses` with the
+file (`docs/app-contract.md` § 7.3, with the format). How the hub's build
+collects its own, from the bundle and with `cargo about`, is in
+`apps/web/vite/licenses.ts`.
+
+`LicensesDialog` is the dialog the hub shows a list in. An app that wants to
+show its list itself, too, serves the same file with its web app, and one store
+per session loads it when the dialog opens for the first time:
 
 ```svelte
 <script module lang="ts">
@@ -232,22 +239,7 @@ session loads it when the dialog opens for the first time:
 {/if}
 ```
 
-On the desktop the page closes it on Escape (`lic.close`). The file:
-
-```json
-{
-  "version": 1,
-  "packages": [
-    { "name": "a-package", "version": "2.1.1", "license": "MIT", "url": "https://example.com", "origin": "web", "texts": [0] },
-    { "name": "a-crate", "version": "0.8.9", "license": "MIT OR Apache-2.0", "origin": "server", "texts": [1] }
-  ],
-  "texts": ["MIT License …", "Apache License …"]
-}
-```
-
-`origin` is `web` or `server`; `texts` of a package are places in the file's
-`texts`, which has each text once. How the hub's build collects them, from the
-bundle and with `cargo about`, is in its `apps/web/vite/licenses.ts`.
+On the desktop the page closes it on Escape (`lic.close`).
 
 ## Texts
 

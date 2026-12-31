@@ -108,11 +108,11 @@ mod tests {
         }
     }
 
-    /// What the manifest accepts (`is_update_url`), the feed client can
+    /// What the manifest accepts (`is_https_url`), the feed client can
     /// parse; what it rejects for its host, the URL parser rejects too.
     #[test]
     fn the_contract_and_the_url_parser_agree() {
-        use roedy_hub_contract::manifest::is_update_url;
+        use roedy_hub_contract::manifest::is_https_url;
         for url in [
             "https://updates.example.com/app.json",
             "https://example.com:8443/feed?app=mail",
@@ -121,7 +121,7 @@ mod tests {
             "https://updates.example.com./app.json",
             "https://192.0.2.1./x",
         ] {
-            assert!(is_update_url(url), "{url}");
+            assert!(is_https_url(url), "{url}");
             assert!(Url::parse(url).is_ok_and(|u| u.host().is_some()), "{url}");
         }
         for url in [
@@ -131,7 +131,7 @@ mod tests {
             "https://example.com:65536/feed.json",
             "https://[not-an-ip]/feed.json",
         ] {
-            assert!(!is_update_url(url), "{url}");
+            assert!(!is_https_url(url), "{url}");
             assert!(Url::parse(url).is_err(), "{url}");
         }
     }

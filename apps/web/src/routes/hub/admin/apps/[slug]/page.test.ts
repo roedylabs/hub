@@ -1,6 +1,7 @@
 // Administration › Apps › an app in every state: paired, offline, switched off, waiting for pairing, the new pairing
-// code, the questions before switching off and removing, not found and the failed load. `DialogHost` renders the dialog
-// and the questions as the layout does.
+// code, the licenses of what it ships, the questions before switching off and removing, not found and the failed load.
+// `DialogHost` renders the dialogs and the questions as the layout does; what is in the list of licenses is tested in
+// `@roedy/ui`.
 import { cleanup, fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { network, ui } from '@roedy/ui';
@@ -8,8 +9,9 @@ import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
+import { LICENSES } from '#lib/test/licenses.ts';
 import { page } from '#lib/test/page.svelte.ts';
-import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
+import { renderSignedIn, resetSignedIn, setPhone, setWidth, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { app as updateOf, HUB, updatesView } from '#lib/test/updates.ts';
 import DialogHost from './DialogHost.svelte';
 
@@ -93,7 +95,18 @@ const agoInGerman = (n: number, unit: 'minute' | 'hour') => new Intl.RelativeTim
 /** The page's texts per language: English as it reads, German from its catalogue and the app's own. */
 const TEXTS = {
   en: {
-    cards: ['Status', 'Version', 'Connection', 'Pairing', 'Entries', 'Access', 'Roles', 'Who has access', 'Remove'],
+    cards: [
+      'Status',
+      'Version',
+      'Connection',
+      'Pairing',
+      'Entries',
+      'Access',
+      'Roles',
+      'Who has access',
+      'Source code and licenses',
+      'Remove',
+    ],
     facts: ['Online', '/webmail', '4 users', 'Version 1.2.0'],
     on: ['Switched on', 'People with access see the app on the start page and in the app switcher.'],
     online: ['Status', 'Online', 'Last contact 2 min ago'],
@@ -129,6 +142,13 @@ const TEXTS = {
       ['Sam Rivera', 'Suspended', 'sam@example.com', 'User'],
       ['Without access (1)', 'Robin Park'],
     ],
+    source: {
+      both: 'Where its source code is, and what it is built on.',
+      code: ['Source code', 'Where its source code is.', 'Under the AGPL-3.0 license, on GitHub.'],
+      licenses: ['Licenses', 'What it is built on.', 'All packages that Webmail ships, with their license texts.'],
+      links: ['Source code of Webmail', 'Licenses of all packages'],
+    },
+    list: ['All licenses', 'The app isn’t answering. Please try again.', 'Try again', '2 packages that Mail ships'],
     remove: [['Remove app', 'Ends the pairing and everyone’s access.']],
     offline: ['Status', 'Offline', 'Last online 3 hours ago'],
     events: ['Events are waiting', 'Events can’t be delivered (first failure 2 hours ago, 4 waiting).'],
@@ -165,6 +185,7 @@ const TEXTS = {
       m.apps_sec_access({}, german),
       m.apps_roles({}, german),
       m.apps_sec_users({}, german),
+      m.apps_sec_source({}, german),
       m.apps_sec_remove({}, german),
     ],
     facts: [
@@ -212,6 +233,27 @@ const TEXTS = {
       ['kim@example.com', m.users_status_invited({}, german), m.users_pending({}, german), USER_ROLE],
       ['Sam Rivera', m.users_status_locked({}, german), 'sam@example.com', USER_ROLE],
       [m.apps_without({ n: 1 }, german), 'Robin Park'],
+    ],
+    source: {
+      both: m.apps_sec_source_desc({}, german),
+      code: [
+        m.apps_source({}, german),
+        m.apps_sec_code_desc({}, german),
+        m.apps_source_desc({ license: 'AGPL-3.0', host: 'GitHub' }, german),
+      ],
+      licenses: [
+        m.apps_licenses({}, german),
+        m.apps_sec_licenses_desc({}, german),
+        m.apps_licenses_desc({ name: 'Webmail' }, german),
+      ],
+      links: [m.apps_source_open({ name: 'Webmail' }, german), m.apps_licenses_open({}, german)],
+    },
+    // The dialog's own texts, from `@roedy/ui`.
+    list: [
+      'Alle Lizenzen',
+      'Die App antwortet nicht. Bitte versuchen Sie es erneut.',
+      m.prof_retry({}, german),
+      '2 Pakete, die Mail mitliefert',
     ],
     remove: [[m.apps_remove({}, german), m.apps_remove_desc({}, german)]],
     offline: [
@@ -266,10 +308,10 @@ const TEXTS = {
 
 describe.each(['en', 'de'] as const)('Administration › Apps › an app in every state (%s)', (lang) => {
   const t = TEXTS[lang];
-  const [status, version, connection, pairing, entries, access, roles, people, remove] = t.cards;
+  const [status, version, connection, pairing, entries, access, roles, people, source, remove] = t.cards;
   beforeEach(() => prefs.set({ lang }));
 
-  it('paired: its status, version, connection, pairing and entries, its access, roles and who has access', async () => {
+  it('paired: its status, version, connection, pairing and entries, access, roles, people and source code', async () => {
     const view = open('webmail', { 'GET admin/apps/webmail': [{ body: { app: entriesApp() } }] });
     expect(await view.findByRole('heading', { level: 1, name: 'Webmail' })).toBeInTheDocument();
     expect(titles(view)).toEqual(t.cards);
@@ -283,8 +325,50 @@ describe.each(['en', 'de'] as const)('Administration › Apps › an app in ever
     expect(rowsOf(view, roles)).toEqual(t.roles);
     expect(card(view, people)).toHaveTextContent(t.count);
     expect(rowsOf(view, people)).toEqual(t.people);
+    expect(card(view, source)).toHaveTextContent(t.source.both);
+    expect(rowsOf(view, source)).toEqual([
+      [t.source.code[0], t.source.code[2]],
+      [t.source.licenses[0], t.source.licenses[2]],
+    ]);
+    const [code, licenses] = t.source.links;
+    expect(view.getByRole('link', { name: new RegExp(`^${code}`) })).toHaveAttribute(
+      'href',
+      'https://github.com/example/webmail',
+    );
+    expect(within(card(view, source)).getByRole('link', { name: licenses })).toBeVisible();
     expect(rowsOf(view, remove)).toEqual(t.remove);
     expect(view.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(['code', 'licenses'] as const)('names only its %s: the card is about that', async (only) => {
+    const app = entriesApp(only === 'code' ? { licenses: false } : { source: null });
+    const view = open('webmail', { 'GET admin/apps/webmail': [{ body: { app } }] });
+    await view.findByRole('heading', { level: 1, name: 'Webmail' });
+    const [title, lead, text] = t.source[only];
+    expect(titles(view)).toEqual([...t.cards.slice(0, -2), title, remove]);
+    expect(card(view, title)).toHaveTextContent(lead);
+    expect(card(view, title)).not.toHaveTextContent(t.source.both);
+    expect(rowsOf(view, title)).toEqual([[title, text]]);
+  });
+
+  it('names neither: no card about it', async () => {
+    const app = entriesApp({ source: null, licenses: false });
+    const view = open('webmail', { 'GET admin/apps/webmail': [{ body: { app } }] });
+    await view.findByRole('heading', { level: 1, name: 'Webmail' });
+    expect(titles(view)).toEqual([...t.cards.slice(0, -2), remove]);
+  });
+
+  it('the licenses of an app that does not answer: says so, and tries again on request', async () => {
+    const view = open('mail', {
+      'GET admin/apps/mail': [{ body: { app: offlineApp({ slug: 'mail', name: { en: 'Mail', de: 'Mail' } }) } }],
+      'GET admin/apps/mail/licenses': [{ status: 503, body: { error: 'app_unavailable' } }, { body: LICENSES }],
+    });
+    const [title, silent, again, count] = t.list;
+    await fireEvent.click(await view.findByRole('link', { name: t.source.links[1] }));
+    const dialog = view.getByRole('dialog', { name: title });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(silent);
+    await fireEvent.click(within(dialog).getByRole('button', { name: again }));
+    expect(await within(dialog).findByText(count)).toBeInTheDocument();
   });
 
   it('offline: the icon in grey, since when, and that its events wait', async () => {
@@ -689,5 +773,97 @@ describe('Administration › Apps › an app', () => {
     network.simulate(true);
     network.simulate(false);
     expect(loads(view, 'admin/apps/mail')).toBe(1);
+  });
+});
+
+describe('Administration › Apps › an app: the licenses of what it ships', () => {
+  const MAIL = { body: { app: pairedApp() } };
+  const LIST = 'admin/apps/mail/licenses';
+  const row = (view: View) => view.findByRole('link', { name: 'Licenses of all packages' });
+  /** The dialog opened from its row, which has the focus as after Enter or a click. */
+  async function openLicenses(view: View) {
+    const link = await row(view);
+    link.focus();
+    await fireEvent.click(link);
+    return view.findByRole('dialog', { name: 'All licenses' });
+  }
+
+  it('asks for them only once the dialog opens, and once; closed, the row has the focus again', async () => {
+    const view = open('mail', { 'GET admin/apps/mail': [MAIL], [`GET ${LIST}`]: [{ body: LICENSES }] });
+    await row(view);
+    expect(loads(view, LIST)).toBe(0);
+    const dialog = await openLicenses(view);
+    expect(await within(dialog).findByText('2 packages that Mail ships')).toBeInTheDocument();
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(await row(view)).toHaveFocus();
+    expect(await openLicenses(view)).toHaveTextContent('2 packages that Mail ships');
+    expect(loads(view, LIST)).toBe(1);
+  });
+
+  it('closes them with another app’s address, whose own are asked for', async () => {
+    const [helper] = LICENSES.packages;
+    const view = open('mail', {
+      'GET admin/apps/mail': [MAIL],
+      [`GET ${LIST}`]: [{ body: LICENSES }],
+      'GET admin/apps/notes': [{ body: { app: offlineApp() } }],
+      'GET admin/apps/notes/users': [{ body: APP_USERS }],
+      'GET admin/apps/notes/licenses': [{ body: { ...LICENSES, packages: [helper] } }],
+    });
+    await within(await openLicenses(view)).findByText('2 packages that Mail ships');
+    // Back or forward in the history, over the open dialog.
+    page.params = { slug: 'notes' };
+    await view.findByRole('heading', { level: 1, name: 'Notes' });
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(ui.pageDialog).toBeNull();
+    expect(loads(view, 'admin/apps/notes/licenses')).toBe(0);
+    expect(await within(await openLicenses(view)).findByText('1 package that Notes ships')).toBeInTheDocument();
+  });
+
+  it('gives way to a new pairing code that comes meanwhile, and opens again after it', async () => {
+    const code = later();
+    const view = open('mail', {
+      'GET admin/apps/mail': [MAIL],
+      [`GET ${LIST}`]: [{ body: LICENSES }],
+      'POST admin/apps/mail/pairing-code': [code.reply],
+    });
+    await fireEvent.click(await view.findByRole('button', { name: 'New pairing code' }));
+    await openLicenses(view);
+    code.answer({ body: { app: pairedApp({ pairing: { expires_at: PAIRING.expires_at } }), pairing: PAIRING } });
+    const box = await view.findByRole('dialog', { name: 'Pairing code for Mail' });
+    expect(view.getAllByRole('dialog')).toEqual([box]);
+    await fireEvent.click(within(box).getByRole('button', { name: 'Done' }));
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(await openLicenses(view)).toHaveTextContent('2 packages that Mail ships');
+  });
+
+  it('closes them when the app is not there any more', async () => {
+    const view = open('mail', { 'GET admin/apps/mail': [MAIL, GONE], [`GET ${LIST}`]: [{ body: LICENSES }] });
+    await openLicenses(view);
+    network.simulate(true);
+    network.simulate(false);
+    expect(await view.findByText('It may have been removed in the meantime.')).toBeInTheDocument();
+    expect(view.queryByRole('dialog')).toBeNull();
+  });
+
+  it('stays as it is when the window gets wide enough for two columns', async () => {
+    setWidth(1200);
+    const view = open('mail', { 'GET admin/apps/mail': [MAIL], [`GET ${LIST}`]: [{ body: LICENSES }] });
+    const dialog = await openLicenses(view);
+    const link = await row(view);
+    setWidth(1600);
+    // The cards are mounted anew, beside each other.
+    await vi.waitFor(() => expect(link).not.toBeInTheDocument());
+    expect(view.getByRole('dialog')).toBe(dialog);
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(await row(view)).toHaveFocus();
+  });
+
+  it('on the phone in a sheet that keeps its height; the dialog goes with the page', async () => {
+    setPhone(true);
+    const view = open('mail', { 'GET admin/apps/mail': [MAIL], [`GET ${LIST}`]: [{ body: LICENSES }] });
+    expect(await openLicenses(view)).toHaveClass('sheet', 'tall');
+    view.unmount();
+    expect(ui.pageDialog).toBeNull();
   });
 });

@@ -10,8 +10,11 @@
 //!   the app itself answers the search (`search`; with entries they do), its
 //!   entries (`entries`: `id`, `name` and `description` by language,
 //!   `home`, `url`, `icon`, `search`; empty without them, `null` while
-//!   pending) and a newer version from the update check (`update`:
-//!   `latest`, `notes_url`; `null` when none is known).
+//!   pending), where its source code is (`source`: `url`, `license`; `null`
+//!   when it does not say), whether it lists the licences of what it ships
+//!   (`licenses`, `null` while pending; [`super::licenses`] has the list) and
+//!   a newer version from the update check (`update`: `latest`, `notes_url`;
+//!   `null` when none is known).
 //! - `PATCH admin/apps` (`{order: [slug, …]}`): the order on the home page;
 //!   `order` names every app exactly once (422 `fields.order`: `required`,
 //!   `invalid`). Returns the list.
@@ -183,6 +186,8 @@ pub fn app_json(state: &AppState, app: &App, extra: &Extra) -> Value {
                 "search": entry.search.is_some(),
             })
         }).collect::<Vec<_>>()),
+        "source": manifest.and_then(|m| m.source.as_ref()),
+        "licenses": manifest.map(|m| m.licenses.is_some()),
         "roles": manifest.map(|m| m.roles.iter().map(|role| json!({
             "id": role.id,
             "name": role.name,

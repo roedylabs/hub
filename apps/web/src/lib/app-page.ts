@@ -5,8 +5,8 @@
  * An app: the hero (icon, grey while it is switched off or offline; name, description and chips for the status, the
  * address, who has access and the version – for one that waits for pairing the code's validity), the status in its
  * colours, the version with what the update check found, where the hub shows and reaches it, its entries (without
- * any the app itself is its one entry), the default for new users, the roles, and who has access: accounts and open
- * invitations by name, then everyone without.
+ * any the app itself is its one entry), the default for new users, the roles, who has access: accounts and open
+ * invitations by name, then everyone without; and where its source code is, and whether it has a list of licenses.
  *
  * The hub: its three entries, its address and version, and how many people are users and administrators.
  */
@@ -29,6 +29,7 @@ import {
   type AccessDefault,
   type AdminApp,
   type AppStatus,
+  type SourceCode,
 } from '#lib/apps.ts';
 import type { LogoKey } from '#lib/brand.ts';
 import { cardDate } from '#lib/datetime-input.ts';
@@ -120,6 +121,8 @@ export interface AppValues {
   roles: { id: string; icon: IconName; name: string; desc: string; chips: SettingsChip[] }[];
   /** `null` while it is unknown who has access. */
   people: { count: string; rows: PersonValues[]; without: { label: string; names: string } | null } | null;
+  /** The card about its source code and the licenses of what it ships; `null` if it names neither. */
+  source: { title: string; desc: string; code: SourceCode | null; licenses: boolean } | null;
 }
 
 export interface HubValues {
@@ -285,6 +288,14 @@ function defaultsOf(app: AdminApp): AppValues['defaults'] {
   ];
 }
 
+/** What an app says about its source code and the licenses: naming only one of them, the card is about that one. */
+function sourceOf({ source: code, licenses }: AdminApp): AppValues['source'] {
+  if (code && licenses) return { title: m.apps_sec_source(), desc: m.apps_sec_source_desc(), code, licenses };
+  if (code) return { title: m.apps_source(), desc: m.apps_sec_code_desc(), code, licenses: false };
+  if (licenses) return { title: m.apps_licenses(), desc: m.apps_sec_licenses_desc(), code, licenses };
+  return null;
+}
+
 /** An app's page at `now`; `null` while there is no app to show. */
 export function appValues(p: AppPage, now: number): AppValues | null {
   const { app } = p;
@@ -353,6 +364,7 @@ export function appValues(p: AppPage, now: number): AppValues | null {
       ],
     })),
     people: users && peopleOf(app, users),
+    source: sourceOf(app),
   };
 }
 
