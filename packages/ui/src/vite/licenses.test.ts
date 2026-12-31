@@ -120,6 +120,12 @@ describe('readPackage', () => {
     expect(npm(demo, {}, { texts: { demo: [byHand(' \n')] } })?.licenseTexts).toEqual([]);
   });
 
+  it('takes no text by hand for a package without one, even if every object has its name', () => {
+    const pkg = { name: 'constructor', version: '1.0.0', license: 'MIT' };
+    expect(npm(pkg, { LICENSE: 'MIT, by C' })?.licenseTexts).toEqual(['MIT, by C']);
+    expect(npm(pkg, {}, { texts: { constructor: [byHand('By hand')] } })?.licenseTexts).toEqual(['By hand']);
+  });
+
   it('understands legacy license fields', () => {
     expect(npm({ name: 'legacy', version: '1.0.0', licenses: [{ type: 'MIT' }, 'Apache-2.0'] })).toMatchObject({
       license: 'MIT OR Apache-2.0',
@@ -259,6 +265,13 @@ describe('readCargoAbout', () => {
       b: ['MIT, by B'],
       ring: ['ISC', expect.stringContaining('Google Inc.'), 'Notice'],
     });
+  });
+
+  it('takes nothing by hand for a crate without it, even if every object has its name', () => {
+    const about = cargoAbout({ constructor: {} }, [
+      { text: 'MIT, by C', file: 'constructor/LICENSE', of: ['constructor'] },
+    ]);
+    expect(readCargoAbout(about).map(({ licenseTexts }) => licenseTexts)).toEqual([['MIT, by C']]);
   });
 });
 

@@ -59,6 +59,9 @@ const tidy = (text: string) =>
     .replace(/^(?:[^\S\n]*\n)+/, '')
     .trimEnd();
 
+/** What is given by hand for a package. One can be called `constructor`, which every object has. */
+const given = <T>(byName: Record<string, T>, name: string) => (Object.hasOwn(byName, name) ? byName[name] : undefined);
+
 const textsFrom = (files: URL[] = []) => files.map((file) => tidy(readFileSync(file, 'utf8'))).filter(Boolean);
 
 /** With `search`, since `test` skips a name after every match if the expression has the flag `g`. */
@@ -147,7 +150,7 @@ export function readPackage(
     license: licenseOf(pkg),
     ...(url ? { url } : {}),
     origin: 'web',
-    licenseTexts: [...licenseTexts, ...textsFrom(texts[name])],
+    licenseTexts: [...licenseTexts, ...textsFrom(given(texts, name))],
   };
 }
 
@@ -202,7 +205,7 @@ export function readCargoAbout(
     const { name, version, license, repository, homepage } = crate;
     if (isOwn(name, own)) return [];
     const url = repository ?? homepage;
-    const project = licensedBy[name] ?? LICENSED_BY[name];
+    const project = given(licensedBy, name) ?? given(LICENSED_BY, name);
     // Only what belongs to this version: with the texts of another one, nobody would notice that it has none.
     const holder = project ? about.crates.find((other) => other.package.name === project)?.package : crate;
     return {
@@ -214,8 +217,8 @@ export function readCargoAbout(
       licenseTexts: [
         ...((holder && found.get(versionOf(holder))) ?? []),
         ...furtherTexts(dirname(crate.manifest_path)),
-        ...textsFrom(CRATE_TEXTS[name]),
-        ...textsFrom(texts[name]),
+        ...textsFrom(given(CRATE_TEXTS, name)),
+        ...textsFrom(given(texts, name)),
       ],
     };
   });
