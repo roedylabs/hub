@@ -1437,9 +1437,9 @@ list as JSON, at most 4 MiB, usually a file that its build has written:
 
 `name`, `version` and `origin` together name a package: one that occurs a
 second time is left out, and so is one that breaks a rule, or a position without
-a text. Unknown fields are ignored. Any other status, no answer within 10 s or a
-longer one makes the hub say that the app is not answering; a body that is not
-such a list, that loading it failed.
+a text. Unknown fields are ignored. If the app answers with another status, not
+within 10 s or with more than 4 MiB, the hub says that the app is not answering;
+if the body is no such list, that loading it failed.
 
 Requests from outside never reach this path ([§ 3.1](#31-path-prefix)). An app
 that wants to show the list itself serves it at an address of its own as well.
