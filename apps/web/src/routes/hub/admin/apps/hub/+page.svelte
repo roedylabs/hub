@@ -3,9 +3,10 @@
   chips for "Built in", the address, how many people use it and the version),
   on the left its entries – Start, Account and, for administrators, Admin – and
   its address with the version and what the update check found, on the right who
-  has access: everyone with an account or an open invitation, by role. It is
-  built in, so there is nothing to switch, pair or remove, and the role in Users
-  decides who opens Admin.
+  has access – everyone with an account or an open invitation, by role – and its
+  source code with the licenses of what it ships. It is built in, so there is
+  nothing to switch, pair or remove, and the role in Users decides who opens
+  Admin.
 
   "Apps" leads back on the desktop; on the phone the frame's bar does and shows
   the hub's name (`ui.pageName`). Who has access may still be loading when the
@@ -17,6 +18,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import {
+    LicenseDialogState,
     network,
     SettingsButton,
     SettingsCard,
@@ -30,12 +32,16 @@
   import { hubValues } from '#lib/app-page.ts';
   import { LOGOS } from '#lib/brand.ts';
   import LoadingRow from '#lib/components/LoadingRow.svelte';
+  import PageLicenses from '#lib/components/PageLicenses.svelte';
+  import SourceRows from '#lib/components/SourceRows.svelte';
   import VersionRows from '#lib/components/VersionRows.svelte';
   import { HubPage } from '#lib/hub-page.svelte.ts';
+  import { LICENSE, licenses, SOURCE_URL } from '#lib/licenses.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { session } from '#lib/state/session.svelte.ts';
 
   const p = new HubPage();
+  const packages = new LicenseDialogState(licenses);
   const isMobile = $derived(ui.isMobile);
   const v = $derived(p.status === 'ready' ? hubValues(p) : null);
 
@@ -58,6 +64,7 @@
       { key: 'aent', col: 'L', card: entries },
       { key: 'aconn', col: 'L', card: address },
       { key: 'awho', col: 'R', card: people },
+      { key: 'asrc', col: 'R', card: source },
     ];
   });
 
@@ -214,6 +221,19 @@
   {/if}
 {/snippet}
 
+{#snippet source()}
+  <SettingsCard
+    id="asrc"
+    title={m.apps_sec_source()}
+    desc={m.apps_hub_source_desc()}
+    tile={{ icon: 'ti-info-circle', ...PLAIN }}
+    {isMobile}
+  >
+    <SourceRows name={session.appName} source={SOURCE_URL} license={LICENSE} onlicenses={packages.show} {isMobile} />
+  </SettingsCard>
+{/snippet}
+
+<PageLicenses name={session.appName} {packages} />
 <SettingsPage
   title={session.appName}
   cards={slots}

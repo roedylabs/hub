@@ -3,6 +3,7 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
+import { licenses } from './vite/licenses.ts';
 
 // Backend for `pnpm dev` (cargo run -- serve); /api and the health checks go there.
 const backend = process.env.ROEDY_DEV_BACKEND || 'http://127.0.0.1:8080';
@@ -24,6 +25,11 @@ export default defineConfig({
       // (#lib/push.svelte.ts), not on every page load.
       serviceWorker: { register: false },
     }),
+    licenses({
+      fileName: '_hub/licenses.json',
+      include: ['@inlang/paraglide-js'],
+      server: process.env.ROEDY_SERVER_LICENSES,
+    }),
   ],
   // Small files stay files: the CSP refuses `data:` addresses (crates/server/src/web/security_headers.rs).
   build: { assetsInlineLimit: 0 },
@@ -42,7 +48,7 @@ export default defineConfig({
         test: {
           name: 'web',
           environment: 'jsdom',
-          include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
+          include: ['src/**/*.test.ts', 'scripts/**/*.test.ts', 'vite/**/*.test.ts'],
           setupFiles: ['./vitest-setup.ts'],
           // The device's time zone is the hub's default: an automatic zone then reports no change (`prefs.load()`).
           env: { TZ: 'Europe/Berlin' },

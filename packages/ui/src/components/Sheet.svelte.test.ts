@@ -18,6 +18,13 @@ describe('Sheet', () => {
     expect(getByText('Content')).toBeInTheDocument();
   });
 
+  it('keeps its full height with `tall` only', async () => {
+    const { getByRole, rerender } = render(Sheet, { label: 'Menu', onclose: () => {}, children: body });
+    expect(getByRole('dialog')).not.toHaveClass('tall');
+    await rerender({ tall: true });
+    expect(getByRole('dialog')).toHaveClass('tall');
+  });
+
   it('glides down on Escape and a press on the backdrop before it closes, keeping the focus', async () => {
     vi.useFakeTimers();
     try {

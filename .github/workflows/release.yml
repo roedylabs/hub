@@ -157,8 +157,10 @@ jobs:
         run: |
           mkdir -p dist/assets
           for arch in amd64 arm64; do
+            # The hub's license and the texts of everything others wrote in it
+            cp LICENSE apps/web/build/_hub/licenses.json "dist/$arch/"
             tar -C "dist/$arch" -czf "dist/assets/roedy-hub-$VERSION-linux-$arch.tar.gz" \
-              --owner=0 --group=0 --mtime="$BUILD_DATE" roedy-hub
+              --owner=0 --group=0 --mtime="$BUILD_DATE" roedy-hub LICENSE licenses.json
           done
           (cd dist/assets && sha256sum -- *.tar.gz >SHA256SUMS)
           cat dist/assets/SHA256SUMS

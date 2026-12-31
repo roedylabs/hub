@@ -8,8 +8,10 @@ import {
   parseLicenseList,
   type LicenseInput,
   type LicenseList,
+  type LicenseSection,
 } from './licenses.svelte.ts';
 import { connectSettings } from './settings.svelte.ts';
+import { network } from './state/network.svelte.ts';
 
 /** Like `licenses.json` (format `vite/licenses.ts`), packages made up for the test. */
 const FILE = {
@@ -54,7 +56,7 @@ function values(patch: Partial<LicenseInput> = {}) {
     list: LIST,
     appName: 'Roedy Mail',
     q: '',
-    seg: 'web',
+    seg: 'all',
     exp: null,
     ...patch,
   };
@@ -114,7 +116,7 @@ describe('parseLicenseList', () => {
 });
 
 describe('licenseValues', () => {
-  it('shows the web packages in file order when loaded, with the count of all packages', () => {
+  it('shows all packages in file order when loaded, with their count, or those of one origin', () => {
     const { lic } = values();
     expect(lic.title).toBe('All licenses');
     expect(lic.sub).toBe('5 packages that Roedy Mail ships');
@@ -124,11 +126,17 @@ describe('licenseValues', () => {
       ['@fontsource-variable/nunito-sans', '5.3.0', 'OFL-1.1'],
       ['svelte', '5.40.0', 'MIT'],
       ['no-text', '1.0.0', 'ISC'],
+      ['axum', '0.8.6', 'MIT'],
+      ['ring', '0.17.14', 'Apache-2.0 AND ISC'],
     ]);
     expect(lic.segs.map((s) => [s.label, s.n, s.on])).toEqual([
-      ['Web app', '3', 'true'],
+      ['All', '5', 'true'],
+      ['Web app', '3', 'false'],
       ['Server', '2', 'false'],
     ]);
+    const names = (seg: LicenseSection) => values({ seg }).lic.rows.map((r) => r.name);
+    expect(names('web')).toEqual(['@fontsource-variable/nunito-sans', 'svelte', 'no-text']);
+    expect(names('server')).toEqual(['axum', 'ring']);
   });
 
   it('names a single package in the singular', () => {
@@ -171,10 +179,11 @@ describe('licenseValues', () => {
     expect(row.noTextLabel).toBe('This package has no license text of its own.');
   });
 
-  it('searches name, version and license case-insensitively and counts per origin', () => {
-    expect(values({ q: '  mit ' }).lic.rows.map((r) => r.name)).toEqual(['svelte']);
-    expect(values({ q: 'mit' }).lic.segs.map((s) => s.n)).toEqual(['1', '1']);
-    expect(values({ q: 'isc' }).lic.segs.map((s) => s.n)).toEqual(['1', '1']);
+  it('searches name, version and license case-insensitively and counts per section', () => {
+    expect(values({ q: '  mit ' }).lic.rows.map((r) => r.name)).toEqual(['svelte', 'axum']);
+    expect(values({ q: '  mit ', seg: 'web' }).lic.rows.map((r) => r.name)).toEqual(['svelte']);
+    expect(values({ q: 'mit' }).lic.segs.map((s) => s.n)).toEqual(['2', '1', '1']);
+    expect(values({ q: 'isc' }).lic.segs.map((s) => s.n)).toEqual(['2', '1', '1']);
     expect(values({ q: '0.17', seg: 'server' }).lic.rows.map((r) => r.name)).toEqual(['ring']);
     expect(values({ q: 'NUNITO' }).lic.rows).toHaveLength(1);
   });
@@ -184,17 +193,28 @@ describe('licenseValues', () => {
     expect(lic).toMatchObject({ ready: true, note: true, noteIcon: 'ti-search-off', rows: [] });
     expect(lic.noteTitle).toBe('No packages found');
     expect(lic.noteText).toBe('Check the spelling or try a different search term.');
+    // In one section, although another has matches.
+    expect(values({ q: 'axum', seg: 'web' }).lic).toMatchObject({
+      note: true,
+      noteTitle: 'No packages found',
+      rows: [],
+    });
   });
 
-  it('reports a build without a server list under “Server”', () => {
+  it('reports a build without a server list under “Server” and above the other packages under “All”', () => {
     const list: LicenseList = { packages: LIST.packages.filter((p) => p.origin === 'web'), texts: LIST.texts };
-    expect(values({ list }).lic.note).toBe(false);
-    const { lic } = values({ list, seg: 'server' });
-    expect(lic.segs.map((s) => s.n)).toEqual(['3', '0']);
-    expect(lic).toMatchObject({ note: true, noteIcon: 'ti-server-off', rows: [] });
-    expect(lic.noteTitle).toBe('The list of server packages is missing');
-    // Even with a search term it stays the card of the missing list.
-    expect(values({ list, seg: 'server', q: 'x' }).lic.noteIcon).toBe('ti-server-off');
+    expect(values({ list, seg: 'web' }).lic).toMatchObject({ note: false, rows: { length: 3 } });
+    for (const [seg, length] of [
+      ['all', 3],
+      ['server', 0],
+    ] as const) {
+      const { lic } = values({ list, seg });
+      expect(lic.segs.map((s) => s.n)).toEqual(['3', '3', '0']);
+      expect(lic).toMatchObject({ note: true, noteIcon: 'ti-server-off', rows: { length } });
+      expect(lic.noteTitle).toBe('The list of server packages is missing');
+      // Even with a search term it stays the card of the missing list.
+      expect(values({ list, seg, q: 'nowhere' }).lic).toMatchObject({ noteIcon: 'ti-server-off', rows: [] });
+    }
   });
 
   it('shows placeholders while loading and the status as subtitle', () => {
@@ -207,37 +227,27 @@ describe('licenseValues', () => {
 
   it('shows the error card on failure, without a connection with the offline text', () => {
     const fail = values({ status: 'fail', list: null });
-    expect(fail.lic).toMatchObject({ ready: false, busy: false, fail: true, note: false, sub: '' });
+    expect(fail.lic).toMatchObject({ ready: false, busy: false, fail: true, offline: false, note: false, sub: '' });
     expect(fail.lic.failTitle).toBe('Couldn’t load the license list');
     expect(fail.lic.failText).toBe('That didn’t work. Please try again.');
     fail.lic.retry();
     expect(fail.ctx.retry).toHaveBeenCalledOnce();
-    expect(values({ status: 'offline', list: null }).lic.failText).toBe('No connection. Please try again.');
+    expect(values({ status: 'offline', list: null }).lic).toMatchObject({
+      fail: true,
+      offline: true,
+      failText: 'No connection. Please try again.',
+    });
   });
 
-  it('collapses when searching and when changing the origin', () => {
+  it('collapses when searching and when changing the section', () => {
     const { lic, ctx } = values({ exp: 'web:svelte@5.40.0' });
     lic.onQ('svel');
     expect(ctx.setQ).toHaveBeenCalledWith('svel');
     expect(ctx.setExp).toHaveBeenLastCalledWith(null);
     ctx.setExp.mockClear();
-    lic.segs[1]!.onClick();
+    lic.segs[2]!.onClick();
     expect(ctx.setSeg).toHaveBeenCalledWith('server');
     expect(ctx.setExp).toHaveBeenCalledWith(null);
-  });
-
-  it('closes via the backdrop only if it was hit itself', () => {
-    const { lic, ctx } = values();
-    const scrim = document.createElement('div');
-    const dialog = scrim.appendChild(document.createElement('div'));
-    scrim.addEventListener('mousedown', lic.overlay);
-    dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    expect(ctx.close).not.toHaveBeenCalled();
-    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-    scrim.dispatchEvent(down);
-    expect(ctx.close).toHaveBeenCalledOnce();
-    // Otherwise the click of the row would take back the focus that the focus trap returns.
-    expect(down.defaultPrevented).toBe(true);
   });
 });
 
@@ -292,6 +302,37 @@ describe('LicenseStore', () => {
     expect(cut.status).toBe('offline');
   });
 
+  it('loads once more if the connection came back while the body was on its way, unless it is lost again', async () => {
+    for (const [lostAgain, status, asked] of [
+      [false, 'ok', 2],
+      [true, 'offline', 1],
+    ] as const) {
+      let cut: () => void = () => {};
+      const hanging = new Response(
+        new ReadableStream({
+          start(controller) {
+            cut = () => controller.error(new TypeError('network error'));
+          },
+        }),
+      );
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(hanging)
+        .mockResolvedValueOnce(response(JSON.stringify(FILE)));
+      const store = new LicenseStore({ fetch: fetcher });
+      const pending = store.load();
+      network.simulate(true);
+      network.simulate(false);
+      network.simulate(lostAgain);
+      expect(store.status).toBe('busy');
+      cut();
+      await pending;
+      expect(store.status).toBe(status);
+      expect(fetcher).toHaveBeenCalledTimes(asked);
+      network.simulate(false);
+    }
+  });
+
   it('calls fetch as a function with a timeout and forgets the list with reset()', async () => {
     let signal: AbortSignal | null | undefined;
     // Like the native fetch: fails when it runs as a method of another object.
@@ -337,14 +378,14 @@ describe('LicenseStore', () => {
 });
 
 describe('LicenseDialogState', () => {
-  it('opens empty with “Web app”, loads and closes collapsed', async () => {
+  it('opens empty with “All”, loads and closes collapsed', async () => {
     const store = new LicenseStore({ fetch: () => Promise.resolve(response(JSON.stringify(FILE))) });
     const dialog = new LicenseDialogState(store);
     dialog.q = 'old';
     dialog.seg = 'server';
     dialog.exp = 'server:axum@0.8.6';
     dialog.show();
-    expect(dialog).toMatchObject({ open: true, q: '', seg: 'web', exp: null });
+    expect(dialog).toMatchObject({ open: true, q: '', seg: 'all', exp: null });
     expect(dialog.values('Roedy Mail').busy).toBe(true);
     await vi.waitFor(() => expect(store.status).toBe('ok'));
 
@@ -353,7 +394,7 @@ describe('LicenseDialogState', () => {
     expect(dialog.exp).toBe('web:svelte@5.40.0');
     lic.onQ('svelte');
     expect(dialog).toMatchObject({ q: 'svelte', exp: null });
-    lic.segs[1]!.onClick();
+    lic.segs[2]!.onClick();
     expect(dialog.seg).toBe('server');
     lic.close();
     expect(dialog).toMatchObject({ open: false, exp: null });
@@ -388,7 +429,7 @@ describe('licenseValues in German', () => {
     const { lic } = values({ seg: 'server', exp: 'server:ring@0.17.14' });
     expect(lic.title).toBe('Alle Lizenzen');
     expect(lic.sub).toBe('5 Pakete, die Roedy Mail mitliefert');
-    expect(lic.segs.map((s) => s.label)).toEqual(['Web-App', 'Server']);
+    expect(lic.segs.map((s) => s.label)).toEqual(['Alle', 'Web-App', 'Server']);
     expect(lic.rows[1]!.texts[0]!.label).toBe('Lizenztext von ring (1 von 2)');
     expect(values({ status: 'offline', list: null }).lic.failText).toBe(
       'Keine Verbindung. Bitte versuchen Sie es erneut.',

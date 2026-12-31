@@ -282,6 +282,24 @@ describe('search across apps', () => {
     overwriteGetLocale(locale);
   });
 
+  it('finds Apps by the source code and the licenses on an app’s page as well, which its row does not show', () => {
+    const s = make();
+    const found = (q: string, hub = ADMIN) => {
+      s.setQuery(q);
+      return values(s, hub).groups.map((g) => [g.title, ...g.rows.map((r) => [r.pre + r.hit + r.post, r.meta])]);
+    };
+    const locale = getLocale;
+    for (const lang of ['en', 'de'] as const) {
+      overwriteGetLocale(() => lang);
+      const apps = [[m.switcher_admin(), [m.nav_apps(), m.search_page_apps()]]];
+      for (const q of [m.apps_licenses(), m.apps_source(), 'open source', 'Open-Source', 'agpl'])
+        expect(found(q), q).toEqual(apps);
+    }
+    overwriteGetLocale(locale);
+    expect(found('licence')).toEqual(found('license'));
+    expect(found('license', USER)).toEqual([]);
+  });
+
   it('finds Account and Admin by their longer names too, after what is found by name', () => {
     const board = app('board', 'Settings board', false);
     const s = make();

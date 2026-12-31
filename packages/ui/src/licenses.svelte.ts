@@ -1,11 +1,12 @@
 /**
  * All licenses: the third-party packages from the app's `licenses.json` (built
- * per app, e.g. by Roedy Mail's plugin `vite/licenses.ts`) with their license
- * texts, opened e.g. from a row under Settings › About.
+ * per app, the hub's by its plugin `apps/web/vite/licenses.ts`) with their
+ * license texts, opened from a row (the hub's on its page in Administration ›
+ * Apps).
  *
  * `LicenseStore` loads the list on the first open and keeps it; only after an
  * error does the next open or "Try again" reload it. `LicenseDialogState`
- * holds search, origin and expanded row of the open dialog,
+ * holds search, section and expanded row of the open dialog,
  * `licenseValues()` builds the values `lic` for the dialog from them.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/licenses.svelte.ts`) with its
@@ -15,10 +16,11 @@
  */
 import { texts } from './i18n.ts';
 import type { IconName } from './icons.ts';
-import { overlayClose, type OverlayEvent } from './shell.ts';
+import { network } from './state/network.svelte.ts';
 
 const t = texts({
   en: {
+    all: 'All',
     empty_text: 'Check the spelling or try a different search term.',
     empty_title: 'No packages found',
     expr: 'License:',
@@ -40,6 +42,7 @@ const t = texts({
     web: 'Web app',
   },
   de: {
+    all: 'Alle',
     empty_text: 'Prüfen Sie die Schreibweise oder versuchen Sie einen anderen Suchbegriff.',
     empty_title: 'Keine Pakete gefunden',
     expr: 'Lizenz:',
@@ -63,6 +66,9 @@ const t = texts({
 });
 
 export type LicenseOrigin = 'web' | 'server';
+
+/** Section of the dialog: the packages of both origins or of one. */
+export type LicenseSection = 'all' | LicenseOrigin;
 
 /** Package as in `licenses.json` (`LicensePackage` in `vite/licenses.ts`). */
 export interface LicensePackage {
@@ -176,12 +182,14 @@ export class LicenseStore {
   /**
    * Loads while there is no list and no load is running. Without a response –
    * also if the body aborts or the timeout hits – "offline", a
-   * response without a valid list "fail".
+   * response without a valid list "fail". If the connection came back
+   * meanwhile, it loads once more instead: nobody will say so again.
    */
   async load(): Promise<void> {
     if (this.status === 'ok' || this.status === 'busy') return;
     this.status = 'busy';
     const generation = this.generation;
+    const { returns } = network;
     // As a function, not as a method: the native `fetch` requires `this` = window.
     const run = this.fetcher;
     let res: Response;
@@ -194,7 +202,9 @@ export class LicenseStore {
       });
       body = res.ok ? await res.text() : '';
     } catch {
-      if (generation === this.generation) this.status = 'offline';
+      if (generation !== this.generation) return;
+      this.status = 'offline';
+      if (network.returns !== returns && !network.offline) await this.load();
       return;
     }
     let list: LicenseList | null;
@@ -240,9 +250,9 @@ export interface LicenseRow {
 
 /** Option of the segment "Origin" (`lic.segs[]`, radio group). */
 export interface LicenseSeg {
-  id: LicenseOrigin;
+  id: LicenseSection;
   label: string;
-  /** Packages of this origin that match the search. */
+  /** Packages in this section that match the search. */
   n: string;
   on: 'true' | 'false';
   onClick: () => void;
@@ -254,18 +264,18 @@ export interface LicenseValues {
   /** Count and app name, while loading "Loading licenses …", otherwise empty. */
   sub: string;
   close: () => void;
-  /** Click on the backdrop on desktop: only closes if it was hit itself (`overlayClose`). */
-  overlay: (event: OverlayEvent) => void;
   /** List loaded: search field and segment visible. */
   ready: boolean;
   busy: boolean;
   loading: string;
   skel: { w: string }[];
   fail: boolean;
+  /** Failed without a connection: it loads again once that is back. */
+  offline: boolean;
   failTitle: string;
   failText: string;
   retry: () => void;
-  /** Card instead of list: server list missing or no matches. */
+  /** Card: no matches, or the server list is missing (above the web app's packages under "All"). */
   note: boolean;
   noteIcon: IconName;
   noteTitle: string;
@@ -282,7 +292,7 @@ export interface LicenseInput {
   list: LicenseList | null;
   appName: string;
   q: string;
-  seg: LicenseOrigin;
+  seg: LicenseSection;
   /** Key of the expanded row. */
   exp: string | null;
 }
@@ -291,7 +301,7 @@ export interface LicenseContext {
   close: () => void;
   retry: () => void;
   setQ: (q: string) => void;
-  setSeg: (seg: LicenseOrigin) => void;
+  setSeg: (seg: LicenseSection) => void;
   setExp: (key: string | null) => void;
 }
 
@@ -306,54 +316,54 @@ export function licenseValues(input: LicenseInput, ctx: LicenseContext): License
   // Built without `cargo about` (`pnpm build` instead of `just web`): no server packages.
   const noSrv = ready && !all.some((p) => p.origin === 'server');
   const q = input.q.trim().toLowerCase();
-  // Search once per computation; rows and origin counters take the matches.
+  // Search once per computation; rows and the sections' counters take the matches.
   const hits = q ? all.filter((p) => `${p.name} ${p.version} ${p.license}`.toLowerCase().includes(q)) : all;
-  const rows = hits
-    .filter((p) => p.origin === seg)
-    .map((p): LicenseRow => {
-      const key = rowKey(p);
-      const on = input.exp === key;
-      const href = p.url ? linkHref(p.url) : null;
-      return {
-        key,
-        name: p.name,
-        version: p.version,
-        lic: p.license,
-        url: href ?? '',
-        hasUrl: href !== null,
-        site: t.site(),
-        exprLabel: t.expr(),
-        on,
-        exp: on ? 'true' : 'false',
-        toggle: () => ctx.setExp(on ? null : key),
-        // Only the expanded row needs license texts.
-        texts: (on ? p.texts : []).map((i, j) => ({
-          t: list!.texts[i]!,
-          label:
-            p.texts.length > 1
-              ? t.text_label_of({ name: p.name, i: j + 1, n: p.texts.length })
-              : t.text_label({ name: p.name }),
-        })),
-        noText: p.texts.length === 0,
-        noTextLabel: t.no_text(),
-      };
-    });
+  const inSection = (id: LicenseSection) => (id === 'all' ? hits : hits.filter((p) => p.origin === id));
+  const rows = inSection(seg).map((p): LicenseRow => {
+    const key = rowKey(p);
+    const on = input.exp === key;
+    const href = p.url ? linkHref(p.url) : null;
+    return {
+      key,
+      name: p.name,
+      version: p.version,
+      lic: p.license,
+      url: href ?? '',
+      hasUrl: href !== null,
+      site: t.site(),
+      exprLabel: t.expr(),
+      on,
+      exp: on ? 'true' : 'false',
+      toggle: () => ctx.setExp(on ? null : key),
+      // Only the expanded row needs license texts.
+      texts: (on ? p.texts : []).map((i, j) => ({
+        t: list!.texts[i]!,
+        label:
+          p.texts.length > 1
+            ? t.text_label_of({ name: p.name, i: j + 1, n: p.texts.length })
+            : t.text_label({ name: p.name }),
+      })),
+      noText: p.texts.length === 0,
+      noTextLabel: t.no_text(),
+    };
+  });
   const segs = (
     [
+      ['all', t.all()],
       ['web', t.web()],
       ['server', t.server()],
     ] as const
   ).map(([id, label]): LicenseSeg => ({
     id,
     label,
-    n: String(hits.filter((p) => p.origin === id).length),
+    n: String(inSection(id).length),
     on: seg === id ? 'true' : 'false',
     onClick: () => {
       ctx.setSeg(id);
       ctx.setExp(null);
     },
   }));
-  const srvGone = noSrv && seg === 'server';
+  const srvGone = noSrv && seg !== 'web';
   const none = ready && !srvGone && rows.length === 0;
   const count = all.length;
 
@@ -367,12 +377,12 @@ export function licenseValues(input: LicenseInput, ctx: LicenseContext): License
         ? t.loading()
         : '',
     close: ctx.close,
-    overlay: overlayClose(ctx.close),
     ready,
     busy,
     loading: t.loading(),
     skel: SKEL.map((w) => ({ w })),
     fail: status === 'fail' || status === 'offline',
+    offline: status === 'offline',
     failTitle: t.fail_title(),
     failText: status === 'offline' ? t.fail_offline() : t.fail_act(),
     retry: ctx.retry,
@@ -392,13 +402,13 @@ export function licenseValues(input: LicenseInput, ctx: LicenseContext): License
 }
 
 /**
- * State of the open dialog: empty when opened, "Web app" chosen, nothing
+ * State of the open dialog: empty when opened, "All" chosen, nothing
  * expanded; loads the list if needed.
  */
 export class LicenseDialogState {
   open = $state(false);
   q = $state('');
-  seg = $state<LicenseOrigin>('web');
+  seg = $state<LicenseSection>('all');
   exp = $state<string | null>(null);
 
   /** The loaded list; the app keeps one store per session (without one the dialog state has its own). */
@@ -410,7 +420,7 @@ export class LicenseDialogState {
 
   show = (): void => {
     this.q = '';
-    this.seg = 'web';
+    this.seg = 'all';
     this.exp = null;
     this.open = true;
     void this.store.load();

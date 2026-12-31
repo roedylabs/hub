@@ -1,7 +1,7 @@
 name: Set up the release build
 description: >-
-  Rust with the musl targets of the image, Zig, cargo-zigbuild and
-  cargo-auditable for `just dist` (ci.yml and release.yml).
+  Rust with the musl targets of the image, Zig, cargo-zigbuild,
+  cargo-auditable and cargo-about for `just dist` (ci.yml and release.yml).
   Zig comes straight from ziglang.org, checked against the SHA-256 from
   https://ziglang.org/download/index.json (no setup action that still runs on
   Node 20). Taken over from Roedy Mail's release.yml (../mail). Needs the
@@ -36,7 +36,7 @@ runs:
         tar -xJf "$archive" -C "$RUNNER_TEMP/zig" --strip-components=1
         echo "$RUNNER_TEMP/zig" >>"$GITHUB_PATH"
         "$RUNNER_TEMP/zig/zig" version
-    - name: Install cargo-zigbuild and cargo-auditable
+    - name: Install cargo-zigbuild, cargo-auditable and cargo-about
       uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
       with:
-        tool: cargo-zigbuild@0.24.0,cargo-auditable@0.7.7
+        tool: cargo-zigbuild@0.24.0,cargo-auditable@0.7.7,cargo-about@0.9.2

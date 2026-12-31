@@ -1,12 +1,16 @@
 // Taken over from Roedy Mail (`apps/web/src/lib/components/LicensesDialog.test.ts`), plus the German texts and axe.
 import { fireEvent, render, within } from '@testing-library/svelte';
+import { createRawSnippet, getAllContexts, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hideTooltip, TIP_DELAY, TIP_FADE } from '../actions/tooltip.svelte.ts';
 import { licenseValues, parseLicenseList, type LicenseInput, type LicenseList } from '../licenses.svelte.ts';
 import { connectSettings } from '../settings.svelte.ts';
+import { network } from '../state/network.svelte.ts';
 import { ui } from '../state/ui.svelte.ts';
 import { violations } from '../testing/axe.ts';
+import { toastLift } from '../toast-lift.svelte.ts';
 import LicensesDialog from './LicensesDialog.svelte';
+import Sheet from './Sheet.svelte';
 
 /** Made-up packages in the format of `licenses.json`. */
 const LIST = parseLicenseList({
@@ -38,6 +42,7 @@ const LIST = parseLicenseList({
       origin: 'server',
       texts: [2, 1],
     },
+    { name: 'Part of the binary', version: '', license: 'MIT', origin: 'server', texts: [1] },
   ],
   texts: ['Copyright 2020 Font Authors\n\nSIL Open Font License', 'MIT License …', 'Apache License 2.0 …'],
 })!;
@@ -49,7 +54,7 @@ function values(patch: Partial<LicenseInput> = {}) {
     list: LIST,
     appName: 'Roedy Mail',
     q: '',
-    seg: 'web',
+    seg: 'all',
     exp: null,
     ...patch,
   };
@@ -84,7 +89,9 @@ function rows(root: Element) {
 afterEach(() => {
   hideTooltip();
   ui.reset();
+  network.simulate(false);
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('LicensesDialog', () => {
@@ -93,7 +100,7 @@ describe('LicensesDialog', () => {
     const dialog = view.getByRole('dialog', { name: 'All licenses' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(view.getByRole('heading', { level: 2, name: 'All licenses' })).not.toHaveAttribute('tabindex');
-    expect(view.getByText('5 packages that Roedy Mail ships')).toBeInTheDocument();
+    expect(view.getByText('6 packages that Roedy Mail ships')).toBeInTheDocument();
 
     const search = view.getByRole('textbox', { name: 'Search packages or licenses' });
     expect(search).toHaveAttribute('placeholder', 'Search packages or licenses');
@@ -103,8 +110,9 @@ describe('LicensesDialog', () => {
     const group = view.getByRole('radiogroup', { name: 'Origin' });
     const radios = within(group).getAllByRole('radio');
     expect(radios.map((r) => [r.textContent, r.getAttribute('aria-checked'), r.getAttribute('tabindex')])).toEqual([
-      ['Web app 3', 'true', '0'],
-      ['Server 2', 'false', '-1'],
+      ['All 6', 'true', '0'],
+      ['Web app 3', 'false', '-1'],
+      ['Server 3', 'false', '-1'],
     ]);
     expect(radios[0]).toHaveClass('on');
     expect(radios[1]).not.toHaveClass('on');
@@ -115,6 +123,9 @@ describe('LicensesDialog', () => {
       ['@example/font-variable 2.1.0 OFL-1.1', 'false'],
       ['little-helper 0.4.2 MIT', 'false'],
       ['no-text 1.0.0 ISC', 'false'],
+      ['net-core 3.0.1 MIT OR Apache-2.0', 'false'],
+      ['crypto-parts 0.9.0 Apache-2.0 AND ISC AND MIT AND BSD-3-Clause AND Unicode-3.0', 'false'],
+      ['Part of the binary MIT', 'false'],
     ]);
     expect(view.getByRole('button', { name: /^little-helper 0\.4\.2/ })).toBeInTheDocument();
     expect(list.querySelector('.tag')).toHaveTextContent('OFL-1.1');
@@ -129,28 +140,79 @@ describe('LicensesDialog', () => {
     expect(ctx.close).toHaveBeenCalledOnce();
   });
 
-  it('searches, chooses the origin by click and arrow key and expands rows', async () => {
+  it('stays on the dialog on a touch screen: in the search field the focus would bring up the keyboard', () => {
+    const tablet = vi.spyOn(ui, 'isTablet', 'get').mockReturnValue(true);
+    try {
+      const { view } = open();
+      expect(view.getByRole('textbox')).toBeInTheDocument();
+      expect(document.activeElement).toBe(view.getByRole('dialog'));
+    } finally {
+      tablet.mockRestore();
+    }
+  });
+
+  it('keeps a toast clear of the search, on the desktop and in the sheet', () => {
+    const desktop = vi.spyOn(toastLift, 'addDialog');
+    const sheet = vi.spyOn(toastLift, 'addSheet');
+    try {
+      const { view } = open();
+      expect(desktop.mock.calls).toEqual([[view.container.querySelector('.tools')]]);
+      expect(desktop.mock.calls[0]![0]).toContainElement(view.getByRole('textbox'));
+      expect(sheet).not.toHaveBeenCalled();
+      view.unmount();
+      const phone = open({}, true).view;
+      expect(sheet.mock.calls).toEqual([[phone.container.querySelector('.m-top'), false]]);
+      expect(sheet.mock.calls[0]![0]).toContainElement(phone.getByRole('textbox'));
+      expect(desktop).toHaveBeenCalledOnce();
+    } finally {
+      desktop.mockRestore();
+      sheet.mockRestore();
+    }
+  });
+
+  it('searches, chooses the section by click and arrow key and expands rows', async () => {
     const { ctx, view } = open();
     await fireEvent.input(view.getByRole('textbox'), { target: { value: 'helper' } });
     expect(ctx.setQ).toHaveBeenCalledWith('helper');
     expect(ctx.setExp).toHaveBeenLastCalledWith(null);
 
-    await fireEvent.click(view.getByRole('radio', { name: 'Server 2' }));
+    await fireEvent.click(view.getByRole('radio', { name: 'Server 3' }));
     expect(ctx.setSeg).toHaveBeenLastCalledWith('server');
-    ctx.setSeg.mockClear();
-    await fireEvent.keyDown(view.getByRole('radio', { name: 'Web app 3' }), { key: 'ArrowRight' });
-    expect(ctx.setSeg).toHaveBeenCalledWith('server');
+    await fireEvent.keyDown(view.getByRole('radio', { name: 'All 6' }), { key: 'ArrowRight' });
+    expect(ctx.setSeg).toHaveBeenLastCalledWith('web');
 
     await fireEvent.click(view.getByRole('button', { name: /^little-helper/ }));
     expect(ctx.setExp).toHaveBeenLastCalledWith('web:little-helper@0.4.2');
   });
 
-  it('reports the backdrop to `overlay`, but not clicks in the dialog', async () => {
+  it('closes with a click beside the dialog, whose press leaves the focus in it', async () => {
     const { ctx, view } = open();
-    await fireEvent.mouseDown(view.getByRole('dialog'));
+    await fireEvent.click(view.getByRole('dialog'));
     expect(ctx.close).not.toHaveBeenCalled();
-    await fireEvent.mouseDown(view.getByRole('presentation'));
+    const scrim = view.container.querySelector<HTMLElement>('[data-scrim]')!;
+    expect(scrim).toHaveAttribute('aria-hidden', 'true');
+    // Not prevented, the press would move the focus to the page before the dialog gives it back to its row.
+    expect(await fireEvent.mouseDown(scrim)).toBe(false);
+    await fireEvent.click(scrim);
     expect(ctx.close).toHaveBeenCalledOnce();
+  });
+
+  it('starts at the first package of another search or section', async () => {
+    const { view } = open();
+    const list = view.container.querySelector('.scroll')!;
+    list.scrollTop = 300;
+    await fireEvent.input(view.getByRole('textbox'), { target: { value: 'net' } });
+    expect(list.scrollTop).toBe(0);
+    list.scrollTop = 300;
+    await fireEvent.click(view.getByRole('radio', { name: 'Server 3' }));
+    expect(list.scrollTop).toBe(0);
+  });
+
+  it('leaves out the version of a part that has none', () => {
+    const { view } = open();
+    const row = view.getByRole('button', { name: /^Part of the binary/ });
+    expect(row.querySelector('.ver')).toBeNull();
+    expect(row).toHaveAccessibleName('Part of the binary MIT');
   });
 
   it('shows an expanded row with two license texts, without a project page', () => {
@@ -238,7 +300,7 @@ describe('LicensesDialog', () => {
     expect(list.querySelector('.skel')).toBeNull();
 
     // Only once: further changes (search, origin) do not pull focus back.
-    const server = view.getByRole('radio', { name: 'Server 2' });
+    const server = view.getByRole('radio', { name: 'Server 3' });
     server.focus();
     await view.rerender({ lic: values({ seg: 'server' }).lic, mobile: false });
     expect(document.activeElement).toBe(server);
@@ -266,8 +328,31 @@ describe('LicensesDialog', () => {
     expect(offline.getByRole('alert')).toHaveTextContent('No connection. Please try again.');
   });
 
-  it('reports a build without a server list under "Server"', () => {
+  it('loads again by itself once the connection is back, but not after another failure', () => {
+    const goneAndBack = () => {
+      network.simulate(true);
+      network.simulate(false);
+    };
+    const offline = open({ status: 'offline', list: null });
+    goneAndBack();
+    expect(offline.ctx.retry).toHaveBeenCalledOnce();
+    offline.view.unmount();
+    goneAndBack();
+    expect(offline.ctx.retry).toHaveBeenCalledOnce();
+
+    const failed = open({ status: 'fail', list: null });
+    goneAndBack();
+    expect(failed.ctx.retry).not.toHaveBeenCalled();
+  });
+
+  it('reports a build without a server list under "Server", under "All" above the packages there are', () => {
     const list: LicenseList = { packages: LIST.packages.filter((p) => p.origin === 'web'), texts: LIST.texts };
+    const all = open({ list }).view;
+    const [first, second] = all.container.querySelector('.scroll')!.children;
+    expect(first).toHaveTextContent('The list of server packages is missing');
+    expect(second).toHaveTextContent('@example/font-variable');
+    all.unmount();
+
     const { view } = open({ list, seg: 'server' });
     expect(view.getByRole('radio', { name: 'Server 0' })).toHaveAttribute('aria-checked', 'true');
     const note = view.getByRole('status');
@@ -283,10 +368,64 @@ describe('LicensesDialog', () => {
   it('shows the card "No packages found" without hits', () => {
     const { view } = open({ q: 'does-not-exist' });
     expect(view.getByRole('textbox')).toHaveValue('does-not-exist');
-    expect(view.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Web app 0', 'Server 0']);
+    expect(view.getAllByRole('radio').map((r) => r.textContent)).toEqual(['All 0', 'Web app 0', 'Server 0']);
     const note = view.getByRole('status');
     expect(note).toHaveTextContent('No packages found Check the spelling or try a different search term.');
     expect(note.querySelector('.tabler-icon-search-off')).not.toBeNull();
+  });
+});
+
+describe.each([false, true])('LicensesDialog in a window too low for its list (phone: %s)', (mobile) => {
+  it('keeps the search field in sight when the keyboard takes room; the list stays where it is once that is back', () => {
+    const watching = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly #run: () => void;
+        constructor(run: () => void) {
+          this.#run = run;
+        }
+        observe(el: Element) {
+          watching.set(el, this.#run);
+        }
+        unobserve() {}
+        disconnect() {
+          for (const [el, run] of watching) if (run === this.#run) watching.delete(el);
+        }
+      },
+    );
+    const { view } = open({}, mobile);
+    const field = view.getByRole('textbox');
+    const scroll = (field.scrollIntoView = vi.fn());
+    // What scrolls is the dialog, and on the phone the sheet's body around the content.
+    const room = mobile ? view.container : view.container.querySelector('.room')!;
+    const leave = (clientHeight: number) => {
+      Object.defineProperty(room, 'clientHeight', { value: clientHeight, configurable: true });
+      watching.get(room)!();
+    };
+    field.blur();
+    leave(400);
+    leave(300);
+    expect(scroll).not.toHaveBeenCalled();
+    field.focus();
+    leave(200);
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+    // The same height again: something in the dialog has changed, not the window.
+    for (const height of [200, 300, 400]) leave(height);
+    expect(scroll).toHaveBeenCalledOnce();
+    leave(150);
+    expect(scroll).toHaveBeenCalledTimes(2);
+    view.unmount();
+    expect(watching.has(room)).toBe(false);
+  });
+
+  it('brings all of the search field back into sight when one scrolls away from it and types on', async () => {
+    const { ctx, view } = open({}, mobile);
+    const field = view.getByRole('textbox');
+    const scroll = (field.scrollIntoView = vi.fn());
+    await fireEvent.input(field, { target: { value: 'net' } });
+    expect(ctx.setQ).toHaveBeenCalledExactlyOnceWith('net');
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
   });
 });
 
@@ -294,20 +433,57 @@ describe('LicensesDialog mobile', () => {
   it('shows only the sheet content; focus is on the heading, not in the search field', async () => {
     const { ctx, view } = open({}, true);
     expect(view.queryByRole('dialog')).toBeNull();
-    expect(view.queryByRole('presentation')).toBeNull();
+    expect(view.container.querySelector('[data-scrim]')).toBeNull();
     const heading = view.getByRole('heading', { level: 2, name: 'All licenses' });
     expect(heading).toHaveAttribute('tabindex', '-1');
     expect(document.activeElement).toBe(heading);
-    expect(view.getByText('5 packages that Roedy Mail ships')).toBeInTheDocument();
+    expect(view.getByText('6 packages that Roedy Mail ships')).toBeInTheDocument();
     expect(view.getByRole('textbox', { name: 'Search packages or licenses' })).toBeInTheDocument();
-    expect(view.getAllByRole('radio').map((r) => r.textContent)).toEqual(['Web app 3', 'Server 2']);
+    expect(view.getAllByRole('radio').map((r) => r.textContent)).toEqual(['All 6', 'Web app 3', 'Server 3']);
     const list = view.container.querySelector('.m-list')!;
-    expect(rows(list)).toHaveLength(3);
+    expect(rows(list)).toHaveLength(6);
 
     const close = view.getByRole('button', { name: 'Close' });
     expect(await tipOf(close)).toBeUndefined();
     await fireEvent.click(close);
     expect(ctx.close).toHaveBeenCalledOnce();
+  });
+
+  it('lets the sheet around it glide down with the × before it closes', async () => {
+    vi.useFakeTimers();
+    const { ctx, lic } = values();
+    const onclose = vi.fn();
+    // The dialog as the layout puts it into the sheet, with the sheet's context.
+    const children = createRawSnippet(() => ({
+      render: () => '<div></div>',
+      setup(target) {
+        const dialog = mount(LicensesDialog, { target, props: { lic, mobile: true }, context: getAllContexts() });
+        return () => void unmount(dialog);
+      },
+    }));
+    const view = render(Sheet, { label: lic.title, onclose, children, tall: true });
+    await fireEvent.click(view.getByRole('button', { name: 'Close' }));
+    expect(view.getByRole('dialog').style.translate).toBe('0px 48px');
+    vi.advanceTimersByTime(380);
+    expect(onclose).toHaveBeenCalledOnce();
+    expect(ctx.close).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(20);
+  });
+
+  it('starts at the first package of another search, unless the list still begins below the head', async () => {
+    const { view } = open({}, true);
+    const list = view.container.querySelector('.m-list')!;
+    const sections = view.getByRole('radiogroup');
+    const top = vi.spyOn(list, 'getBoundingClientRect');
+    vi.spyOn(sections, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 160, 300, 50));
+    const scroll = (list.scrollIntoView = vi.fn());
+
+    top.mockReturnValue(new DOMRect(0, 220, 300, 4000));
+    await fireEvent.input(view.getByRole('textbox'), { target: { value: 'net' } });
+    expect(scroll).not.toHaveBeenCalled();
+    top.mockReturnValue(new DOMRect(0, -900, 300, 4000));
+    await fireEvent.input(view.getByRole('textbox'), { target: { value: 'net-' } });
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' });
   });
 
   it('expands a row with project page and license text on mobile', () => {
