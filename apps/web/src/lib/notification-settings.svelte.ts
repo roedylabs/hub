@@ -219,7 +219,7 @@ export class NotificationSettings {
     this.sources = sources;
   }
 
-  /** The page is gone, or shows another account: late answers change nothing on it anymore. */
+  /** The page is gone: late answers change nothing on it anymore. */
   dispose(): void {
     this.#disposed = true;
   }

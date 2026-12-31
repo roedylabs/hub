@@ -59,14 +59,20 @@
   import { initialsOf, session } from '#lib/state/session.svelte.ts';
 
   const p = new ProfilePage();
+  const dataExport = new DataExport(session.user?.id ?? '');
   onMount(() => {
     void p.load();
     void myApps.load();
+    void dataExport.read();
     return network.onReturn(() => {
       p.reload();
       void myApps.load();
-      void dataExport?.read();
+      void dataExport.read();
     });
+  });
+  onDestroy(() => {
+    p.dispose();
+    dataExport.dispose();
   });
   /** Takes what the page was opened for out of the address: neither reloading nor "Back" does it again. */
   const forgetWish = () => void goto(resolve('/hub/account/profile'), { replace: true, reset: false });
@@ -103,23 +109,6 @@
     void tick().then(() => {
       const at = document.activeElement;
       if (!at || at === document.body) document.getElementById('st-h1')?.focus({ preventScroll: true });
-    });
-  });
-  /** The copy of the data, one instance per account: what still arrives for the one before does not show here. */
-  let dataExport = $state.raw<DataExport | null>(null);
-  onDestroy(() => {
-    p.dispose();
-    dataExport?.dispose();
-  });
-  // Another tab signed in a different account: show its profile.
-  $effect(() => {
-    const id = session.user?.id;
-    untrack(() => {
-      p.follow(id);
-      if (!id || id === dataExport?.owner) return;
-      dataExport?.dispose();
-      dataExport = new DataExport(id);
-      void dataExport.read();
     });
   });
   // Another tab changed something: the session was read again. The page looks whether it was the name, photo or colour.
@@ -181,16 +170,16 @@
   // `DataExport` asks by itself), and on the return to the tab, as a copy expires and is changed elsewhere; when that
   // fails, the card stays as it is, and "Download" notices when the copy is gone.
   const EXPORT_POLL_MS = 3_000;
-  const dataCopy = $derived(dataExport?.copy);
+  const dataCopy = $derived(dataExport.copy);
   const copyState = $derived(dataCopy?.state);
-  const copyFailed = $derived(!!dataExport?.failed);
+  const copyFailed = $derived(dataExport.failed);
   $effect(() => {
     if (copyState !== 'preparing') return;
     return pollVisible(
       window,
       EXPORT_POLL_MS,
       () => document.visibilityState === 'visible',
-      () => void dataExport?.read(),
+      () => void dataExport.read(),
     );
   });
   /** Under "Download your data": what is in the copy, how it gets here, or the file. */
@@ -362,7 +351,7 @@
   onvisibilitychange={() => {
     if (document.visibilityState !== 'visible') return;
     p.reload();
-    void dataExport?.read();
+    void dataExport.read();
   }}
 />
 
@@ -848,15 +837,15 @@
   <SettingsButton
     label={m.prof_retry()}
     icon="ti-refresh"
-    busy={dataExport?.reading}
+    busy={dataExport.reading}
     busyLabel={m.prof_retrying()}
     {isMobile}
-    onclick={() => void dataExport?.read()}
+    onclick={() => void dataExport.read()}
   />
 {/snippet}
 
 {#snippet data()}
-  {@const busy = dataExport?.busy ?? null}
+  {@const busy = dataExport.busy}
   <SettingsCard
     id="data"
     title={m.prof_data_title()}
@@ -899,7 +888,7 @@
               tone="ghost"
               busy={busy === 'remove'}
               {isMobile}
-              onclick={() => void dataExport?.remove()}
+              onclick={() => void dataExport.remove()}
             />
           {:else if copyState === 'ready'}
             <SettingsButton
@@ -908,7 +897,7 @@
               busy={busy === 'remove'}
               disabled={busy === 'download'}
               {isMobile}
-              onclick={() => void dataExport?.remove()}
+              onclick={() => void dataExport.remove()}
             />
             <SettingsButton
               label={m.sec_download()}
@@ -917,7 +906,7 @@
               busy={busy === 'download'}
               disabled={busy === 'remove'}
               {isMobile}
-              onclick={() => void dataExport?.download()}
+              onclick={() => void dataExport.download()}
             />
           {:else}
             <SettingsButton
@@ -925,7 +914,7 @@
               icon="ti-cloud-download"
               busy={busy === 'request'}
               {isMobile}
-              onclick={() => void dataExport?.request()}
+              onclick={() => void dataExport.request()}
             />
           {/if}
         {/snippet}

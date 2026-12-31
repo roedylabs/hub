@@ -63,27 +63,11 @@
   import { prefs, QUIET_FROM, QUIET_TO, type Settings } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  /** What the page loaded for the account it shows. */
-  let p = $state.raw(new NotificationsPage());
-  const topics = $derived(p.topics);
+  const p = new NotificationsPage();
+  const { topics, test } = p;
   const recent = $derived(p.recent.last);
-  const test = $derived(p.test);
-  let account: string | undefined;
-  $effect(() => {
-    const id = session.user?.id;
-    if (!id || id === account) return;
-    untrack(() => {
-      // Another tab signed in a different account: nothing of the previous one stays.
-      if (account) {
-        p.dispose();
-        p = new NotificationsPage();
-        pauseOpen = false;
-      }
-      account = id;
-      p.start();
-    });
-  });
   onMount(() => {
+    p.start();
     const stopReturn = network.onReturn(() => p.reload());
     // A new count from the hub's live stream (shared with the bell; also on the phone, where no bell is mounted):
     // the newest notices again.

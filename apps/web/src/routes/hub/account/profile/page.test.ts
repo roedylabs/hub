@@ -13,7 +13,6 @@ import { session } from '#lib/state/session.svelte.ts';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
-import { sessionOf } from '#lib/test/session.ts';
 import Page from './+page.svelte';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn<(...to: unknown[]) => Promise<void>>(() => Promise.resolve()) }));
@@ -77,8 +76,7 @@ function show(me: ProfileAnswer | null = ME, api: ApiRoutes = {}, path = '/hub/a
       'GET auth/me': [me ? { body: me } : { status: 500, body: {} }, ...reads],
       'GET auth/totp/devices': [{ body: { devices: me?.mfa_enabled ? APPS : [], recovery: { unused: 9 } } }],
       'GET auth/sessions': [{ body: { sessions: [{}, {}] } }],
-      // Twice, as another account's is read anew.
-      'GET auth/me/export': [copyIs(null), copyIs(null)],
+      'GET auth/me/export': [copyIs(null)],
       ...rest,
     },
   });
@@ -827,15 +825,6 @@ describe('Profile page', () => {
     expect(view.calls.filter((c) => c.path === 'auth/me')).toHaveLength(3);
     expect(ui.toast).toBeNull();
   });
-
-  it('shows the profile of another account signed in by another tab', async () => {
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
-    const view = show(ME, { 'GET auth/me': [{ body: other }] });
-    await loaded(view);
-    session.user = sessionOf({ id: other.id, email: other.email, name: other.display_name }).user;
-    expect(await view.findByText('01JOTHER')).toBeInTheDocument();
-    expect(view.queryByText('01JUSER')).toBeNull();
-  });
 });
 
 describe('"Your data" on the profile page', () => {
@@ -1113,27 +1102,5 @@ describe('"Your data" on the profile page', () => {
     name.blur();
     await change(['Delete copy', 'Download']);
     expect(document.body).toHaveFocus();
-  });
-
-  it('shows and requests the copy of the account signed in by another tab', async () => {
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
-    const { reply, answer } = held();
-    const view = await showCopy(READY, {
-      'GET auth/me': [{ body: other }],
-      'GET auth/me/export': [copyIs(null)],
-      'DELETE auth/me/export': [reply],
-      'POST auth/me/export': [copyIs(PREPARING, 202)],
-    });
-    await press(view, 'Delete copy');
-    session.user = sessionOf({ id: other.id, email: other.email, name: other.display_name }).user;
-    await view.findByText('01JOTHER');
-    await vi.waitFor(() => expect(buttons(view)).toEqual(['Request a copy']));
-    // What was sent for the account before says nothing here.
-    answer(null);
-    await settle();
-    expect(ui.toast).toBeNull();
-    await press(view, 'Request a copy');
-    await vi.waitFor(() => expect(text()).toHaveTextContent('we’ll email you at jordan@example.com.'));
-    expect(view.calls.find((c) => c.method === 'POST')).toMatchObject({ account: other.id, body: undefined });
   });
 });

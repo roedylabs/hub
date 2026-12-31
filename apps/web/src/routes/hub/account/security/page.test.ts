@@ -1,8 +1,8 @@
 // Page tests of Settings › Security; the flows' rules (requests, errors, races) are in `#lib/security.test.ts`.
-import { fireEvent, render, within } from '@testing-library/svelte';
+import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { goto } from '$app/navigation';
-import { NoConnection, Reconnect, ui } from '@roedy/ui';
+import { ui } from '@roedy/ui';
 import type { ListedSession, MfaOverview } from '#lib/security.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -133,36 +133,48 @@ describe('Security page', () => {
     await loaded(view);
   });
 
-  it('leaves the focus with "No connection" when the connection is lost as a form opens, which has it after', async () => {
+  /** Something in front of the page that takes the focus, as "No connection" does, but does not hold it. */
+  function inFront() {
+    const box = document.body.appendChild(document.createElement('div'));
+    box.setAttribute('aria-modal', 'true');
+    const button = box.appendChild(document.createElement('button'));
+    button.focus();
+    onTestFinished(() => box.remove());
+    return { box, button };
+  }
+
+  it('puts the focus into a form as it opens', async () => {
     const view = renderPage();
     await loaded(view);
-    const change = view.getByRole('button', { name: 'Change password' });
-    change.focus();
-    await fireEvent.click(change);
-    const lost = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
-    const again = lost.getByRole('button', { name: 'Try now' });
-    await vi.waitFor(() => expect(again).toHaveFocus());
+    await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
+    expect(view.getByLabelText('New password')).toHaveFocus();
+  });
+
+  it('leaves the focus with what comes in front as a form opens, which has it after that', async () => {
+    const view = renderPage();
+    await loaded(view);
+    // In one go: it is there before the form is.
+    void fireEvent.click(view.getByRole('button', { name: 'Change password' }));
+    const { box, button } = inFront();
     // The form would have taken it by now.
     await new Promise((resolve) => setTimeout(resolve, 60));
     const field = view.getByLabelText('New password');
-    expect(again).toHaveFocus();
-    // The button that opened the form went with it: the message cannot give the focus back.
-    lost.unmount();
+    expect(button).toHaveFocus();
+    box.remove();
     await vi.waitFor(() => expect(field).toHaveFocus());
   });
 
   it('no longer waits for that once the page has gone', async () => {
     const view = renderPage();
     await loaded(view);
-    await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
-    const { id } = view.getByLabelText('New password');
-    const lost = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
-    await vi.waitFor(() => expect(lost.getByRole('button', { name: 'Try now' })).toHaveFocus());
+    void fireEvent.click(view.getByRole('button', { name: 'Change password' }));
+    const { box } = inFront();
+    const { id } = await view.findByLabelText('New password');
     view.unmount();
     // The page is there again, with the same form.
     const field = document.body.appendChild(Object.assign(document.createElement('input'), { id }));
     onTestFinished(() => field.remove());
-    lost.unmount();
+    box.remove();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(field).not.toHaveFocus();
   });
@@ -201,9 +213,10 @@ describe('Security page', () => {
     expect(view.queryByLabelText('New password')).toBeNull();
   });
 
-  it('opens the password form from `?change=password`', async () => {
+  it('opens the password form from `?change=password`, with the focus in it', async () => {
     const view = renderPage({}, MFA, '/hub/account/security?change=password');
-    expect(await view.findByLabelText('New password')).toBeInTheDocument();
+    const field = await view.findByLabelText('New password');
+    await vi.waitFor(() => expect(field).toHaveFocus());
   });
 
   it('leads to a fresh sign-in when the server asks for one', async () => {

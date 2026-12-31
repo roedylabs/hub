@@ -27,9 +27,10 @@
  *   active administrator (`sole_admin`, 409 `last_admin`); afterwards the
  *   sign-in opens.
  *
- * Every change goes out in the name of the account whose profile this is: once
- * someone else is signed in, the hub refuses it (409 `account_mismatch`), and
- * the tab catches up (`#lib/state/account.ts`).
+ * One instance is about one account: when another tab signs in someone else,
+ * the layout opens the page anew. Every change goes out in the name of its
+ * account: once someone else is signed in, the hub refuses it (409
+ * `account_mismatch`), and the tab catches up (`#lib/state/account.ts`).
  *
  * Only the latest read writes the state, a change saved in the meantime wins
  * over an older read, and nothing is written once the page is left. After a
@@ -147,6 +148,9 @@ type Read = { me: ProfileMe } | { error: unknown } | null;
 
 const sameAvatar = (a: AvatarValues, b: AvatarValues): boolean => a.photo === b.photo && a.color === b.color;
 
+/** Refused since someone else is signed in by now. Nothing is said of it: the tab catches up by itself. */
+const isMismatch = (error: unknown): boolean => isApiError(error, 409, 'account_mismatch');
+
 /**
  * The photo as a square of `PHOTO_SIDE` px from its middle, as a data URL (WebP, else PNG): the browser decodes and
  * draws it anew, which drops metadata such as the place it was taken.
@@ -231,8 +235,6 @@ export class ProfilePage {
   #readApplied = 0;
   /** Number of the latest read by `load` or `#reread`: until it or a later one applies, the next is due (`reload`). */
   #due = 0;
-  /** Counts the accounts shown (`follow`): an answer for the previous account changes nothing on the page. */
-  #account = 0;
   #copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Leaving the page (`onDestroy`). */
@@ -361,34 +363,6 @@ export class ProfilePage {
     if (!sameAvatar(session.avatar, read.avatar)) session.setAvatar(read.avatar);
   }
 
-  /**
-   * The session's account changed (another tab signed in someone else): the page shows the new account's profile.
-   */
-  follow(id: string | undefined): void {
-    const me = this.me;
-    if (!me || !id || id === me.id) return;
-    this.#account++;
-    // The confirmation names the previous account: confirming must not delete the new one.
-    this.deleteOpen = false;
-    this.nameDraft = null;
-    this.closeEmail();
-    this.pendErr = null;
-    // Its colours not sent yet go too: the server would refuse them now (409 `account_mismatch`), and the page shows
-    // the account's colour from the server when it loads that account again.
-    this.#colorQueue = this.#colorQueue.filter((c) => c.owner === id);
-    // Their confirmed colours go with them, unless a request of theirs is still on its way.
-    for (const owner of Object.keys(this.#colorSaved)) {
-      if (owner !== this.#colorInFlight && !this.#newerColor(owner)) delete this.#colorSaved[owner];
-    }
-    // Nothing of the previous account's security stays: its apps, codes and devices.
-    this.apps = null;
-    this.codesLeft = null;
-    this.devices = null;
-    this.codeApp = null;
-    this.me = null;
-    void this.load();
-  }
-
   get mfa(): boolean {
     return this.me?.mfa_enabled ?? false;
   }
@@ -437,20 +411,17 @@ export class ProfilePage {
       return;
     }
     this.saving = true;
-    const account = this.#account;
-    const owner = user.id;
     try {
-      const res = await api<ProfileResponse>('PATCH', 'auth/me', { display_name: name }, { account: owner });
+      const res = await api<ProfileResponse>('PATCH', 'auth/me', { display_name: name }, { account: user.id });
       // Header and account menu follow a saved name also after the page was left, and so do the other tabs.
       this.#syncSession();
       session.announce();
-      if (account !== this.#account || !this.#owns(owner)) return;
+      if (!this.#shown) return;
       this.#applyUser(res.user);
       this.nameDraft = null;
       ui.toasts.show(m.prof_saved());
     } catch (error) {
-      // What is typed stays until the page shows the other account.
-      if (this.#mismatch(owner, error) || account !== this.#account || !this.#owns(owner)) return;
+      if (isMismatch(error) || !this.#shown) return;
       if (isApiError(error, 422, 'invalid')) {
         const code = fieldsOf(error).display_name?.code;
         if (code === 'too_long' || code === 'invalid') {
@@ -692,13 +663,13 @@ export class ProfilePage {
         return;
       }
       // Another account signed in while the picture was cut: it must not get this one.
-      if (!this.#owns(owner)) return;
+      if (!this.#shown) return;
       const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar', { image }, { account: owner });
       session.announce();
-      if (!this.#avatar(owner, res.avatar)) return;
+      if (!this.#avatar(res.avatar)) return;
       ui.toasts.show(m.prof_photo_done(), 'ti-photo');
     } catch (error) {
-      if (this.#mismatch(owner, error) || !this.#owns(owner)) return;
+      if (isMismatch(error) || !this.#shown) return;
       if (isApiError(error, 422, 'invalid'))
         this.photoErr = fieldsOf(error).image?.code === 'too_large' ? 'size' : 'type';
       else this.#unexpected(error);
@@ -714,105 +685,80 @@ export class ProfilePage {
     try {
       const res = await api<{ avatar: AvatarValues }>('DELETE', 'auth/me/avatar', undefined, { account: owner });
       session.announce();
-      if (!this.#avatar(owner, res.avatar)) return;
+      if (!this.#avatar(res.avatar)) return;
       this.photoErr = null;
       ui.toasts.show(m.prof_photo_removed(), 'ti-trash');
     } catch (error) {
-      if (!this.#mismatch(owner, error) && this.#owns(owner)) this.#unexpected(error);
+      if (!isMismatch(error) && this.#shown) this.#unexpected(error);
     } finally {
       this.photoBusy = false;
     }
   }
 
-  /**
-   * Colours chosen and not yet sent, oldest first, at most one per account (a newer choice replaces the account's
-   * entry and moves to the end); one request at a time sends them (`#sendColors`).
-   */
-  #colorQueue: { owner: string; color: AvatarColor }[] = [];
+  /** The colour chosen last, until its turn comes to be sent (`setColor`). */
+  #nextColor: AvatarColor | null = null;
   #colorSending = $state(false);
-  /** The account whose colour request is on its way. */
-  #colorInFlight: string | null = null;
-  /** The colour the server last confirmed, per account, while choices are on their way: what a refused one goes back to. */
-  #colorSaved: Record<string, AvatarColor | null> = {};
 
   /**
-   * A colour of the palette for the initials; shown at once. All choices – of every account the page shows – go to
-   * the server one at a time, each account's newest last, so an older one can never undo a newer; a refused one goes
-   * back to the last confirmed colour. Only the colour changes, never the photo.
+   * A colour of the palette for the initials; shown at once. The choices go to the server one at a time, the newest
+   * last, so an older one can never undo a newer; a refused one goes back to the last confirmed colour. Only the colour
+   * changes, never the photo. One that waits is sent once the page is left as well, but not once someone else is signed
+   * in: the server would refuse it.
    */
   async setColor(color: AvatarColor): Promise<void> {
     const me = this.me;
     if (!me || me.avatar.color === color) return;
-    const owner = me.id;
-    if (!Object.hasOwn(this.#colorSaved, owner)) this.#colorSaved[owner] = me.avatar.color as AvatarColor | null;
-    this.#showColor(owner, color);
-    this.#colorQueue = [...this.#colorQueue.filter((c) => c.owner !== owner), { owner, color }];
+    let confirmed = me.avatar.color as AvatarColor | null;
+    this.#showColor(color);
+    this.#nextColor = color;
     if (this.#colorSending) return;
     this.#colorSending = true;
-    try {
-      await this.#sendColors();
-    } finally {
-      this.#colorSending = false;
-    }
-  }
-
-  async #sendColors(): Promise<void> {
-    for (let next = this.#colorQueue.shift(); next; next = this.#colorQueue.shift()) {
-      const { owner, color } = next;
-      this.#colorInFlight = owner;
+    for (let next = this.#takeColor(); next; next = this.#takeColor()) {
+      const change = { color: next };
       try {
-        const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', { color }, { account: owner });
+        const res = await api<{ avatar: AvatarValues }>('PUT', 'auth/me/avatar/color', change, { account: me.id });
         session.announce();
-        this.#colorSaved[owner] = res.avatar.color as AvatarColor | null;
-        // A newer choice of the same account is on its way: it decides what shows.
-        if (this.#newerColor(owner)) continue;
-        this.#showColor(owner, res.avatar.color as AvatarColor | null);
-        if (this.#owns(owner)) ui.toasts.show(m.prof_saved());
+        confirmed = res.avatar.color as AvatarColor | null;
+        // A newer choice waits: it decides what shows.
+        if (this.#nextColor) continue;
+        this.#showColor(confirmed);
+        if (this.#shown) ui.toasts.show(m.prof_saved());
       } catch (error) {
-        const refused = this.#mismatch(owner, error);
-        if (this.#newerColor(owner)) continue;
-        this.#showColor(owner, this.#colorSaved[owner] ?? null);
-        if (!refused && this.#owns(owner)) this.#unexpected(error);
+        if (this.#nextColor) continue;
+        this.#showColor(confirmed);
+        if (!isMismatch(error) && this.#shown) this.#unexpected(error);
       }
-      this.#colorInFlight = null;
-      // Nothing of this account on its way any more: its next choice starts from the colour it has then.
-      if (!this.#newerColor(owner)) delete this.#colorSaved[owner];
     }
+    this.#colorSending = false;
   }
 
-  /** A newer colour of account `owner` waits to be sent. */
-  #newerColor(owner: string): boolean {
-    return this.#colorQueue.some((c) => c.owner === owner);
+  /** The colour to send now, if one waits and the account is still signed in. */
+  #takeColor(): AvatarColor | null {
+    const next = this.#signedIn ? this.#nextColor : null;
+    this.#nextColor = null;
+    return next;
   }
 
-  /** Shows `color` of account `id`, keeping its photo as it is now. */
-  #showColor(id: string, color: AvatarColor | null): void {
+  /** Shows `color`, keeping the photo as it is now. */
+  #showColor(color: AvatarColor | null): void {
+    if (this.me) this.#avatar({ ...this.me.avatar, color });
+  }
+
+  /** The page's account is the session's: someone else may have signed in, for whom the page opens anew right after. */
+  get #signedIn(): boolean {
+    return session.user?.id === this.me?.id;
+  }
+
+  /** The page is still there, for the account that is signed in. */
+  get #shown(): boolean {
+    return !this.#disposed && this.#signedIn;
+  }
+
+  /** Shows `avatar` on the page and, also once that is left, in the header – not if someone else is signed in. */
+  #avatar(avatar: AvatarValues): boolean {
     const me = this.me;
-    const now = me?.id === id ? me.avatar : session.avatar;
-    this.#avatar(id, { ...now, color });
-  }
-
-  /**
-   * The hub refused a change of account `id` since someone else is signed in by now (409 `account_mismatch`). Nothing is
-   * said of it: the tab catches up by itself. If it knows of someone else already and only the page has the profile of
-   * the one before, as when it loaded meanwhile, the page follows.
-   */
-  #mismatch(id: string, error: unknown): boolean {
-    if (!isApiError(error, 409, 'account_mismatch')) return false;
-    if (session.user?.id !== id) this.follow(session.user?.id);
-    return true;
-  }
-
-  /** The account `id` is still the session's and the page's. */
-  #owns(id: string): boolean {
-    return !this.#disposed && this.me?.id === id && (!session.user || session.user.id === id);
-  }
-
-  /** Shows `avatar` of account `id` on the page and in the header – not if another account is signed in by now. */
-  #avatar(id: string, avatar: AvatarValues): boolean {
-    if (session.user && session.user.id !== id) return false;
-    const me = this.me;
-    if (me?.id === id) this.#write({ ...me, avatar });
+    if (!me || !this.#signedIn) return false;
+    this.#write({ ...me, avatar });
     session.setAvatar(avatar);
     return !this.#disposed;
   }
@@ -845,7 +791,7 @@ export class ProfilePage {
 
   /**
    * Deletes the account the confirmation names. If someone else is signed in by now, nothing is deleted, and a toast
-   * says so: it stays when the page then shows them.
+   * says so: it stays when the page then opens for them.
    */
   async deleteAccount(): Promise<void> {
     const id = this.me?.id;
@@ -856,7 +802,7 @@ export class ProfilePage {
     } catch (error) {
       this.deleting = false;
       this.deleteOpen = false;
-      if (isApiError(error, 409, 'account_mismatch')) {
+      if (isMismatch(error)) {
         ui.toasts.error(m.profile_delete_switched());
         return;
       }
@@ -887,12 +833,11 @@ export class ProfilePage {
     this.me = me;
   }
 
-  /** Account, address and pending change are still those of `before`. */
+  /** Address and pending change are still those of `before`. */
   #unchanged(before: ProfileMe): boolean {
     const now = this.me;
     return (
       !!now &&
-      now.id === before.id &&
       now.email === before.email &&
       now.email_change?.email === before.email_change?.email &&
       now.email_change?.expires_at === before.email_change?.expires_at
@@ -931,10 +876,6 @@ export class ProfilePage {
       return null;
     }
     if (asked < this.#readApplied) return { me: now };
-    if (read.id !== before.id) {
-      this.#syncSession();
-      return null;
-    }
     const merged = {
       ...now,
       email: read.email,
@@ -980,9 +921,7 @@ export class ProfilePage {
 
   /** Takes over the response with the user (`user_json`) and what else it says; the other fields of `auth/me` stay. */
   #applyUser(user: ProfileUser, more: Partial<ProfileMe> = {}): void {
-    const now = this.me;
-    if (!now || now.id !== user.id) return;
-    this.#write({ ...now, ...user, ...more });
+    if (this.me) this.#write({ ...this.me, ...user, ...more });
   }
 
   /** Reloads the session's account (header, account menu); without a session the layout shows the sign-in. */

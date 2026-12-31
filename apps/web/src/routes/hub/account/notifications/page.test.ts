@@ -303,30 +303,6 @@ describe('loading', () => {
     expect(puts(view, 'settings')).toEqual([{ version: 3, settings: { quiet_hours: true } }]);
     expect(toggle(view, 'Quiet hours')).toHaveAttribute('aria-checked', 'true');
   });
-
-  it('starts anew for another account that a different tab has signed in', async () => {
-    const late = later();
-    const none = { body: { notifications: [], unread: 0 } };
-    const view = await open({
-      api: {
-        'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: quiet() } }],
-        'GET notifications': [none, none],
-        'GET push/subscriptions': [{ body: { subscriptions: [] } }, { body: { subscriptions: [] } }],
-        'PUT notifications/settings': [late.reply],
-      },
-    });
-    await fireEvent.click(box(view, 'Bell: Invitations'));
-    await fireEvent.click(button(view, 'Pause'));
-    session.current = { ...session.current!, id: '01OTHER' };
-    session.user = { ...session.user!, id: '01JSAM', email: 'sam@example.com' };
-    await vi.waitFor(() => expect(verdict(view)).toBe('Only security notices'));
-    expect(view.queryByRole('radiogroup', { name: 'For how long?' })).toBeNull();
-    // What the account before it had changed is answered only now.
-    late.answer({ body: { sources: sourcesOf() } });
-    await arrived();
-    expect(verdict(view)).toBe('Only security notices');
-    expect(ui.toast).toBeNull();
-  });
 });
 
 describe('saving', () => {

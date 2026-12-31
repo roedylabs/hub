@@ -53,6 +53,7 @@
   import { loginHref } from '#lib/next.ts';
   import { dayNumber } from '#lib/audit-time.ts';
   import { cardDate } from '#lib/datetime-input.ts';
+  import { whenInFront } from '#lib/in-front.ts';
   import { logTime, shown } from '#lib/own-log.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { PW_RULES } from '#lib/password.ts';
@@ -61,42 +62,36 @@
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  const newPage = () =>
-    new SecurityPage({
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
-      reauth: () => void goto(loginHref('/hub/account/security', true)),
-      focus: (id) => focusSoon(id),
-    });
-  let s = $state.raw(newPage());
-  /** Account whose data the page shows. */
-  let account: string | undefined;
-  // Another tab signed in a different account: late answers for the previous one change nothing, its lists, codes,
-  // forms and inputs go, the new account's data loads.
-  $effect(() => {
-    const id = session.user?.id;
-    untrack(() => {
-      if (!id || id === account) return;
-      const switched = account !== undefined;
-      account = id;
-      if (!switched) return;
-      s.dispose();
-      s = newPage();
-      void s.load();
-    });
+  const s = new SecurityPage({
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
+    reauth: () => void goto(loginHref('/hub/account/security', true)),
+    focus: (id) => focusSoon(id),
   });
   onMount(() => {
     void s.load().then(() => {
       if (page.url.searchParams.get('change') === 'password') {
         s.openPassword();
-        queueMicrotask(() => document.getElementById('st-f-pwnew')?.focus());
+        focusSoon('st-f-pwnew');
       }
     });
   });
   onMount(() => network.onReturn(() => s.reload()));
+
+  /** The page is gone: a move of the focus that still waits is called off, and no other begins. */
+  let gone = false;
+  let callOff = () => {};
   onDestroy(() => {
     s.dispose();
-    clearTimeout(focusTimer);
+    gone = true;
+    callOff();
   });
+  /** The focus goes to `id` once that shows, and once nothing lies in front of the page anymore ("No connection"). */
+  function focusSoon(id: string) {
+    void tick().then(() => {
+      callOff();
+      if (!gone) callOff = whenInFront(() => document.getElementById(id)?.focus());
+    });
+  }
   // New codes replace the form that had the focus: the list takes it, unless the user moved on already.
   let hadCodes = false;
   $effect(() => {
@@ -208,16 +203,6 @@
     mobile: 'ti-device-mobile',
     tablet: 'ti-device-tablet',
   };
-
-  let focusTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Once it shows, and once nothing in front of the page has the focus that came up meanwhile ("No connection"). */
-  function focusSoon(id: string) {
-    clearTimeout(focusTimer);
-    focusTimer = setTimeout(() => {
-      if (document.activeElement?.closest('[aria-modal="true"]')) focusSoon(id);
-      else document.getElementById(id)?.focus();
-    }, 40);
-  }
 
   // The confirmation of "Sign out all others", above the header (`ui.pageDialog`).
   $effect(() => {
