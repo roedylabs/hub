@@ -522,8 +522,9 @@ What the frame does by itself, and what is up to the app:
   stays dark. Until it is paired the app's server does not know who is there, but
   the page does, from the browser (`connectHub()`): the example starts with that
   and keeps what is chosen for as long as the page is open.
-- **Focus.** `reg` gives an attachment for the heading and the card. The
-  example moves the focus to the new step's heading.
+- **Focus.** `reg` gives an attachment for the heading and the card, which the frame
+  runs once as each of them appears. The example moves the focus to the new step's
+  heading with it.
 - **The page around it.** The frame is a whole page with its own `<main>`, so it
   does not go into a layout that has one. Fields take their border and fill from
   `--field-bd` and `--field-bg`, if the app sets these, else from its accent. A page

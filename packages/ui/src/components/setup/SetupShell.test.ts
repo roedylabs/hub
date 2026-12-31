@@ -237,11 +237,15 @@ describe('SetupShell', () => {
     expect([900, 660, 600].map(hint)).toEqual(['', '', 'none']);
   });
 
-  it('registers the heading and the card once, whatever else the props follow', () => {
-    // As with `...rest` in a component around it: reading `reg` there follows everything that is passed on.
-    const registered: string[] = [];
+  // As with `...rest` in a component around it, or a derived object: reading `reg` there follows everything in it.
+  it.each([
+    ['the same function', false],
+    ['a new function each time', true],
+  ])('registers the heading and the card once, whatever else the props follow: %s', async (_, anew) => {
+    const calls: string[] = [];
     const reg = (key: string) => () => {
-      registered.push(key);
+      calls.push(`${key} on`);
+      return () => calls.push(`${key} off`);
     };
     const target = document.body.appendChild(document.createElement('div'));
     const app = mount(SetupShell, {
@@ -250,15 +254,16 @@ describe('SetupShell', () => {
         ...step(),
         get reg() {
           void settings().density();
-          return reg;
+          return anew ? (key: string) => reg(key) : reg;
         },
       } as never,
     });
     flushSync();
     connectSettings({ density: () => 'compact' });
     flushSync();
-    expect(registered.sort()).toEqual(['card', 'heading']);
-    void unmount(app);
+    expect(calls.splice(0).sort()).toEqual(['card on', 'heading on']);
+    await unmount(app);
+    expect(calls.sort()).toEqual(['card off', 'heading off']);
     target.remove();
   });
 

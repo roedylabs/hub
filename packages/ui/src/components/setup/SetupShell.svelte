@@ -20,7 +20,7 @@
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/AuthShell.svelte`).
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { AppLogo } from '../../logo.ts';
   import type { Lang } from '../../settings.svelte.ts';
@@ -79,7 +79,7 @@
     onsubmit?: (() => void) | undefined;
     /** Submit while the primary button is greyed out (the step is incomplete): no error, the step may move the focus. */
     onblocked?: (() => void) | undefined;
-    /** Registers the heading and the card, for the focus and the shake. */
+    /** Registers the heading and the card, for the focus and the shake: each once, as it appears. */
     reg?: ((key: 'heading' | 'card') => Attachment<HTMLElement>) | undefined;
     /** The step's fields (right column), with the current values and level. */
     fields: Snippet<[look: SetupLook, level: number]>;
@@ -110,8 +110,8 @@
   }: Props = $props();
 
   let form: HTMLFormElement | undefined = $state();
-  /** Derived, so that the same function is no change, however the props are passed on (see `CardFrame`). */
-  const register = $derived(reg);
+  /** Once, as the heading appears, whatever becomes of the prop (see `CardFrame`). */
+  const register: Attachment<HTMLElement> = (el) => untrack(() => reg)?.('heading')(el);
 
   const levelsOf = (mobile: boolean): number => (mobile ? mob : desk).length;
   const lookOf = (w: number, two: boolean, level: number): SetupLook => stepLook(w, two, level, desk, mob);
@@ -205,7 +205,7 @@
     <div class="left">
       <div class="head">
         <div class="head-now">
-          <h1 tabindex="-1" style:--cqi={titleCqi ? `${titleCqi}cqi` : undefined} {@attach register?.('heading')}>
+          <h1 tabindex="-1" style:--cqi={titleCqi ? `${titleCqi}cqi` : undefined} {@attach register}>
             {title}
           </h1>
           {#if intro && look.intro}<p class="intro">{@render introBody(look.introShort)}</p>{/if}

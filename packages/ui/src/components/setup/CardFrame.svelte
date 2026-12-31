@@ -75,7 +75,7 @@
     center?: boolean | undefined;
     /** "No connection" covers the page: hidden from screen readers. */
     hidden?: boolean | undefined;
-    /** Registers the card (for its shake). */
+    /** Registers the card (for its shake): once, as it appears. */
     reg?: ((key: 'card') => Attachment<HTMLElement>) | undefined;
     /** Number of height levels on mobile or desktop (default one). */
     levels?: ((mobile: boolean) => number) | undefined;
@@ -119,10 +119,11 @@
   let root: HTMLDivElement | undefined = $state();
   let card: HTMLDivElement | undefined = $state();
   /**
-   * Derived, so that the same function is no change: passed on with a component's `...rest`, `reg` is read anew
-   * whenever anything in there changes, and the element would register again.
+   * Once, as the card appears, whatever becomes of the prop: in an object that is derived anew (`{...frame}`) `reg` is
+   * another function after every change in there, and the element would register again. An app that moves the focus to
+   * a step's heading with it would take the focus from the field while someone types.
    */
-  const register = $derived(reg);
+  const register: Attachment<HTMLElement> = (el) => untrack(() => reg)?.('card')(el);
   /** A text field of the page has the focus: on a phone its on-screen keyboard is open (or may open). */
   const TYPING =
     'input:not([type="checkbox"],[type="radio"],[type="button"],[type="submit"]),textarea,[contenteditable]';
@@ -292,7 +293,7 @@
     style:min-height={cardMin !== null ? `${cardMin}px` : undefined}
     style:max-width={look.cardMaxW}
     style:padding={look.cardPad}
-    {@attach register?.('card')}
+    {@attach register}
   >
     {#if panelBox}
       <!-- A layer behind the content: nothing in the layout moves, so the fit levels stay as measured -->

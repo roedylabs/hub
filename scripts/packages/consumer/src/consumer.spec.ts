@@ -42,7 +42,7 @@ test('the app’s own colour carries its texts in light and dark', () => {
 
 test('an app’s own setup leads from the pairing code to the summary, in both languages', async () => {
   connectSettings({ lang: () => 'de', mode: () => 'dark' });
-  const answers = [422, 200];
+  const answers = [422, 200, 422];
   const sent: unknown[] = [];
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     sent.push([path, init.body]);
@@ -69,7 +69,11 @@ test('an app’s own setup leads from the pairing code to the summary, in both l
   const list = screen.getByRole('list', { name: 'Zusammenfassung' });
   expect(list.textContent).toContain('Von Roedy Board angelegt');
   expect(screen.getByRole('button', { name: 'Roedy Hub ändern' })).toBeTruthy();
-  await fireEvent.click(screen.getByRole('button', { name: 'DE Switch to English' }));
+  // The focus goes to a step's heading once, and then stays where it is put.
+  const language = screen.getByRole('button', { name: 'DE Switch to English' });
+  language.focus();
+  await fireEvent.click(language);
+  expect(document.activeElement).toBe(language);
   await fireEvent.click(screen.getByRole('button', { name: 'Light theme' }));
   expect(heading().textContent?.trim()).toBe('All set?');
   expect({ ...document.documentElement.dataset, lang: document.documentElement.lang }).toMatchObject({
@@ -77,11 +81,23 @@ test('an app’s own setup leads from the pairing code to the summary, in both l
     lang: 'en',
   });
 
-  // "Change" leads back; the code that has paired is not sent again.
+  // "Change" leads back: also there a wrong code leaves the focus in the field, for the next one.
   await fireEvent.click(screen.getByRole('button', { name: 'Change Roedy Hub' }));
+  expect(document.activeElement).toBe(heading());
+  const again = screen.getByLabelText<HTMLInputElement>('Pairing code');
+  again.focus();
+  await fireEvent.input(again, { target: { value: 'WXYZ-WXYZ-WXYZ-WXYZ' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await screen.findByRole('alert');
+  expect(document.activeElement).toBe(again);
+  await fireEvent.input(again, { target: { value: '7K2M-Q9XA-4HT1-VB8N' } });
+  expect(document.activeElement).toBe(again);
+  expect(sent).toHaveLength(3);
+
+  // The code that has paired is not sent again.
   await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   await waitFor(() => expect(heading().textContent?.trim()).toBe('All set?'));
-  expect(sent).toHaveLength(2);
+  expect(sent).toHaveLength(3);
   vi.unstubAllGlobals();
 });
 
