@@ -369,7 +369,7 @@ Roedy Mail.
 | `ROEDY_UPDATE_CHECK_INTERVAL` | `1d` | Time between two checks of a source, in hours or days: `12h`, `7d`; from `1h` to `30d`. |
 | `ROEDY_GEOIP` | `off` | [Places from GeoIP](#places-from-geoip): `country` or `city` downloads DB-IP's free database into `/data/geoip` and keeps it current; `off` looks nothing up. |
 | `ROEDY_GEOIP_DB` | – | An own GeoIP database in MaxMind DB format instead (GeoLite2 or GeoIP2 City or Country, DB-IP), e.g. `/data/GeoLite2-City.mmdb`; reloaded when the file changes. Not together with `ROEDY_GEOIP=country` or `city`. |
-| `ROEDY_SOURCE_URL` | `https://github.com/roedylabs/hub` | Where the source code of this hub is, for everyone who uses it (Account › General): an `https` address up to 512 characters, without credentials or fragment. Set it if you run a changed hub ("Licences" under [With Docker Compose](#with-docker-compose)). |
+| `ROEDY_SOURCE_URL` | `https://github.com/roedylabs/hub` | Where the source code of this hub is, for everyone who uses it (Account › General): an `https` address up to 512 bytes, without credentials or fragment. Set it if you run a changed hub ("Licences" under [With Docker Compose](#with-docker-compose)). |
 
 **Initial setup:** as long as no administrator exists, every start writes a setup token to the log
 (`Setup-Token: XXXX-XXXX-XXXX`). `roedy-hub setup-token` shows it again.

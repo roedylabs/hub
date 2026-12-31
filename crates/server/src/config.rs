@@ -620,7 +620,7 @@ fn source_url<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::E
     if !is_https_url(&url) {
         // Without the value: it may hold credentials.
         return Err(D::Error::custom(format!(
-            "expects the https:// address of the source code, up to {MAX_URL_LEN} characters \
+            "expects the https:// address of the source code, up to {MAX_URL_LEN} bytes, \
              without credentials or a fragment (#…), e.g. https://git.example.com/hub"
         )));
     }
@@ -777,14 +777,16 @@ mod tests {
 
     #[test]
     fn source_url_settings() {
-        let longest = format!(
-            "https://example.com/{}",
-            "a".repeat(MAX_URL_LEN - "https://example.com/".len())
-        );
+        let path = MAX_URL_LEN - "https://example.com/".len();
+        let longest = format!("https://example.com/{}", "a".repeat(path));
+        // The limit counts bytes: an "ä" takes two.
+        let umlauts = format!("https://example.com/{}", "ä".repeat(path / 2));
+        assert_eq!(umlauts.len(), MAX_URL_LEN);
         for url in [
             "https://git.example.com/hub",
             "https://git.example.com:8443/hub/tree/v1.2.3?view=code",
             &longest,
+            &umlauts,
         ] {
             assert_eq!(vars(&[("source_url", url)]).unwrap().source_url, url);
         }
@@ -796,12 +798,13 @@ mod tests {
             "https://git.example.com/hub#readme",
             "https://git.example.com/the hub",
             &format!("{longest}a"),
+            &format!("{umlauts}ä"),
         ] {
             let err = vars(&[("source_url", url)]).unwrap_err().to_string();
             assert!(
                 err.starts_with(
                     "Invalid configuration – ROEDY_SOURCE_URL: expects the https:// address of \
-                     the source code"
+                     the source code, up to 512 bytes, without credentials"
                 ),
                 "{url}: {err}"
             );
