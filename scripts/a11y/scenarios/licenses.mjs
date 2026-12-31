@@ -1,7 +1,8 @@
 // "All licenses" over the hub's page in Administration › Apps, opened from its row: the list with all packages, those of
 // the web app, a package opened with two texts, a search and one without a match, a list without the server's packages,
-// while it loads, and failed: with an error of the hub's and without a connection. On the desktop, the narrow desktop and
-// the phone, the list also in German and at the least width. In windows too low for the head and the search above the
+// while it loads, and failed: with an error of the hub's and without a connection. Over the page of an app: its own list,
+// a section without packages, and an app that does not answer. On the desktop, the narrow desktop and the phone, the list
+// and the app that does not answer also in German and at the least width. In windows too low for the head and the search above the
 // list (a phone on its side, with its keyboard) everything scrolls: the search field is in sight when the keyboard opens
 // and while one types, the list stays where it is when the keyboard closes, and the last package can be reached. A toast
 // (the new order of the apps, which could not be saved) lies over the dialog and clear of the field, there too.
@@ -44,6 +45,7 @@ export default ({ mock, USER }) => {
     texts: Array.from({ length: 40 }, (_, n) => MIT(n)),
   };
   const ONLY_WEB = { ...LIST, packages: WEB };
+  const [MAIL, NOTES] = ADMIN_APPS;
 
   /** What the hub's page and the list of the apps ask for. */
   const PAGE = {
@@ -54,17 +56,30 @@ export default ({ mock, USER }) => {
   };
   const GERMAN = { 'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } } };
   const never = () => new Promise(() => {});
+  /** What the hub says for an app that does not answer it. */
+  const SILENT = { status: 503, body: { error: 'app_unavailable' } };
 
   const row = (page) => page.getByRole('link', { name: /^(Licenses of all packages|Lizenzen aller Pakete)$/ });
   /**
    * The page with the dialog open; `answer` is what the list's address says: a list, a status, `null` for silence.
-   * `from`: the page before it, and the way to it.
+   * `from`: the page before it, and the way to it. `app`: the page is this app's, and `answer` the hub's for it.
    */
-  const over = (id, answer, prepare, { views = ['desktop', 'narrow', 'mobile'], routes = {}, from } = {}) => ({
+  const over = (id, answer, prepare, { views = ['desktop', 'narrow', 'mobile'], routes = {}, from, app } = {}) => ({
     id: `licenses ${id}`,
-    path: from?.path ?? '/hub/admin/apps/hub',
+    path: from?.path ?? `/hub/admin/apps/${app?.slug ?? 'hub'}`,
     views,
-    opts: mock({ signedIn: true, routes: { ...PAGE, ...routes } }),
+    opts: mock({
+      signedIn: true,
+      routes: {
+        ...PAGE,
+        ...(app && {
+          [`GET admin/apps/${app.slug}`]: { body: { app } },
+          [`GET admin/apps/${app.slug}/users`]: { body: { users: [], invites: [] } },
+          [`GET admin/apps/${app.slug}/licenses`]: answer,
+        }),
+        ...routes,
+      },
+    }),
     before: (page) =>
       page.route('**/_hub/licenses.json', (route) => {
         if (answer === never) return never();
@@ -131,7 +146,11 @@ export default ({ mock, USER }) => {
       await field(page).fill('nowhere');
       await card('No packages found')(page);
     }),
-    over('without the server’s packages', ONLY_WEB, card('The list of server packages is missing')),
+    over(
+      'without the server’s packages',
+      { ...ONLY_WEB, incomplete: true },
+      card('The list of server packages is missing'),
+    ),
     over('loading', never, async (page) => {
       await page.locator('[role=dialog] .skel').first().waitFor();
       // The placeholders show only once it takes longer.
@@ -140,6 +159,23 @@ export default ({ mock, USER }) => {
     over('failed', 500, card('That didn’t work. Please try again.')),
     over('without a connection', null, card('No connection. Please try again.')),
     over('german', LIST, listed, { views: ['desktop', 'mobile', 'tiny'], routes: GERMAN }),
+    over('of an app', { body: LIST }, card(`${LIST.packages.length} packages that Mail ships`), { app: MAIL }),
+    over(
+      'of an app without a server of its own',
+      { body: ONLY_WEB },
+      async (page) => {
+        await listed(page);
+        await section(page, 2);
+        await card('No packages found')(page);
+      },
+      { app: MAIL },
+    ),
+    over('of a silent app', SILENT, card('The app isn’t answering. Please try again.'), { app: NOTES }),
+    over('of a silent app, german', SILENT, card('Die App antwortet nicht. Bitte versuchen Sie es erneut.'), {
+      app: NOTES,
+      views: ['desktop', 'mobile', 'tiny'],
+      routes: GERMAN,
+    }),
     over(
       'under a toast',
       LIST,

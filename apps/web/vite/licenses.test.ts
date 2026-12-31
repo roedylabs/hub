@@ -1,5 +1,4 @@
 // @vitest-environment node
-import type { LicenseList } from '@roedy/ui';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,6 +15,7 @@ import {
   readPackage,
   repositoryUrl,
   resolvePackageRoot,
+  type LicenseFile,
   type LicensesOptions,
 } from './licenses.ts';
 
@@ -273,6 +273,11 @@ describe('buildLicenseList', () => {
       texts: ['ISC', 'MIT', 'BSD'],
     });
   });
+
+  it('says that it is incomplete, and nothing about it otherwise', () => {
+    expect(buildLicenseList([], true)).toEqual({ version: 1, incomplete: true, packages: [], texts: [] });
+    expect(Object.keys(buildLicenseList([]))).toEqual(['version', 'packages', 'texts']);
+  });
 });
 
 describe('licenses (plugin)', () => {
@@ -296,7 +301,7 @@ describe('licenses (plugin)', () => {
     });
     return outDir;
   }
-  const read = (dir: string) => JSON.parse(readFileSync(join(dir, FILE), 'utf8')) as LicenseList;
+  const read = (dir: string) => JSON.parse(readFileSync(join(dir, FILE), 'utf8')) as LicenseFile;
   const names = (dir: string) => read(dir).packages.map(({ name }) => name);
 
   it('finds fonts, icons, libraries and the bundler’s helpers in a build, and what Paraglide copies', async () => {
@@ -332,6 +337,8 @@ describe('licenses (plugin)', () => {
     expect(readFileSync(join(dir, FILE), 'utf8')).toBe(before);
     await bundle(`import '@fontsource-variable/nunito-sans/opsz.css';`, { append: true }, dir);
     expect(names(dir)).toEqual(['@fontsource-variable/nunito-sans', '@fontsource/young-serif']);
+    // Without the server's packages from the first build to the last.
+    expect(read(dir).incomplete).toBe(true);
   });
 
   it('has the packages of the web app and of the service worker in the list written last', () => {
@@ -346,7 +353,7 @@ describe('licenses (plugin)', () => {
     const written: string[][] = [];
     const context = {
       emitFile: ({ source }: { source: string }) =>
-        written.push((JSON.parse(source) as LicenseList).packages.map(({ name }) => name)),
+        written.push((JSON.parse(source) as LicenseFile).packages.map(({ name }) => name)),
       info: () => {},
     };
     const generateBundle = licenses({ fileName: FILE }).generateBundle as unknown as (
@@ -370,7 +377,16 @@ describe('licenses (plugin)', () => {
     };
     writeFileSync(server, JSON.stringify(about));
     const parts = fixedParts().map(({ name }) => name);
-    expect(names(await bundle('console.log(1);', { server })).sort()).toEqual(['a', ...parts].sort());
+    const dir = await bundle('console.log(1);', { server });
+    expect(names(dir).sort()).toEqual(['a', ...parts].sort());
+    expect(read(dir)).not.toHaveProperty('incomplete');
+    await bundle('console.log(1);', { append: true }, dir);
+    expect(read(dir)).not.toHaveProperty('incomplete');
+    // Whichever build brings them.
+    const later = await bundle('console.log(1);', {});
+    expect(read(later).incomplete).toBe(true);
+    await bundle('console.log(1);', { append: true, server }, later);
+    expect(read(later)).toEqual(read(dir));
 
     // One version without a text is enough, and it is named.
     const second = { package: { ...crate, version: '2.0.0' } };

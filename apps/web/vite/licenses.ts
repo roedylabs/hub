@@ -7,7 +7,7 @@
  *
  * Taken over from Roedy Mail (`apps/web/vite/licenses.ts`).
  */
-import type { LicenseList, LicensePackage } from '@roedy/ui';
+import type { LicensePackage } from '@roedy/ui';
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { findPackageJSON } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -18,6 +18,15 @@ import { CRATE_TEXTS, FIXED_PARTS, LICENSED_BY } from './license-parts.ts';
 /** A package with its texts, before `buildLicenseList()` puts indices in their place. */
 export interface CollectedPackage extends Omit<LicensePackage, 'texts'> {
   licenseTexts: string[];
+}
+
+/** The list as the file has it (docs/app-contract.md § 7.3). */
+export interface LicenseFile {
+  version: 1;
+  /** Built without the packages of the server. */
+  incomplete?: true;
+  packages: LicensePackage[];
+  texts: string[];
 }
 
 /** The hub's own packages and crates: published, but not by others. */
@@ -212,7 +221,7 @@ export function fixedParts(): CollectedPackage[] {
  * The list as the file has it: every text once and the packages by name, as the dialog shows them, all in a fixed
  * order, so that the same state gives the same file.
  */
-export function buildLicenseList(packages: CollectedPackage[]): LicenseList & { version: 1 } {
+export function buildLicenseList(packages: CollectedPackage[], incomplete = false): LicenseFile {
   const texts: string[] = [];
   const textIndex = new Map<string, number>();
   const unique = new Map<string, CollectedPackage>();
@@ -225,6 +234,7 @@ export function buildLicenseList(packages: CollectedPackage[]): LicenseList & { 
   );
   return {
     version: 1,
+    ...(incomplete ? { incomplete } : {}),
     packages: sorted.map(({ licenseTexts, ...pkg }) => ({
       ...pkg,
       texts: [...new Set(licenseTexts)].map((text) => {
@@ -241,8 +251,7 @@ export function buildLicenseList(packages: CollectedPackage[]): LicenseList & { 
 }
 
 /** The packages of a list written before, with their texts again. */
-function packagesOf(json: string): CollectedPackage[] {
-  const list = JSON.parse(json) as LicenseList;
+function packagesOf(list: LicenseFile): CollectedPackage[] {
   return list.packages.map(({ texts, ...pkg }) => ({ ...pkg, licenseTexts: texts.map((i) => list.texts[i]!) }));
 }
 
@@ -254,7 +263,10 @@ export interface LicensesOptions {
    * src/lib/paraglide.
    */
   include?: string[];
-  /** Output of `cargo about` (`pnpm licenses:server`); without it the list has only the web app's packages. */
+  /**
+   * Output of `cargo about` (`pnpm licenses:server`); without it the list has only the web app's packages, and says
+   * that it is `incomplete`.
+   */
   server?: string | undefined;
   /** Adds to the list an earlier build left there, instead of beginning a new one. */
   append?: boolean;
@@ -262,7 +274,7 @@ export interface LicensesOptions {
 
 export function licenses({ fileName, include = [], server, append = false }: LicensesOptions): Plugin {
   let root = process.cwd();
-  let before: CollectedPackage[] = [];
+  let before: LicenseFile | undefined;
   let fromServer: CollectedPackage[] | undefined;
   // Over all environments of a build: SvelteKit builds the service worker as one of its own into the same folder. Each
   // writes the list again, so the last one has to have the packages of all.
@@ -275,7 +287,7 @@ export function licenses({ fileName, include = [], server, append = false }: Lic
       root = config.root;
       if (server && !existsSync(server)) throw new Error(`${server} is missing: pnpm licenses:server writes it`);
       const list = resolve(root, config.build.outDir, fileName);
-      if (append && existsSync(list)) before = packagesOf(readFileSync(list, 'utf8'));
+      if (append && existsSync(list)) before = JSON.parse(readFileSync(list, 'utf8')) as LicenseFile;
     },
     generateBundle(_options, bundle) {
       if (!roots && !server && !append) {
@@ -290,12 +302,17 @@ export function licenses({ fileName, include = [], server, append = false }: Lic
         }
       }
       if (server) fromServer ??= [...readCargoAbout(readFileSync(server, 'utf8')), ...fixedParts()];
-      const packages = [...before, ...[...roots].flatMap((dir) => readPackage(dir) ?? []), ...(fromServer ?? [])];
+      const packages = [
+        ...(before ? packagesOf(before) : []),
+        ...[...roots].flatMap((dir) => readPackage(dir) ?? []),
+        ...(fromServer ?? []),
+      ];
       const bare = packages
         .filter(({ licenseTexts }) => !licenseTexts.length)
         .map(({ name, version }) => `${name} ${version}`.trimEnd());
       if (bare.length) this.error(`no license text found for ${bare.join(', ')} (see vite/license-parts.ts)`);
-      this.emitFile({ type: 'asset', fileName, source: `${JSON.stringify(buildLicenseList(packages))}\n` });
+      const list = buildLicenseList(packages, !server && (!before || !!before.incomplete));
+      this.emitFile({ type: 'asset', fileName, source: `${JSON.stringify(list)}\n` });
     },
   };
 }

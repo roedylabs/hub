@@ -12,7 +12,7 @@ import { toastLift } from '../toast-lift.svelte.ts';
 import LicensesDialog from './LicensesDialog.svelte';
 import Sheet from './Sheet.svelte';
 
-/** Made-up packages in the format of `licenses.json`. */
+/** Made-up packages in the format of an app's list. */
 const LIST = parseLicenseList({
   version: 1,
   generated: '2026-11-12T00:00:00.000Z',
@@ -326,6 +326,10 @@ describe('LicensesDialog', () => {
     view.unmount();
     const offline = open({ status: 'offline', list: null }).view;
     expect(offline.getByRole('alert')).toHaveTextContent('No connection. Please try again.');
+    offline.unmount();
+    const silent = open({ status: 'unavailable', list: null }).view;
+    expect(silent.getByRole('alert')).toHaveTextContent('The app isn’t answering. Please try again.');
+    expect(silent.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
   it('loads again by itself once the connection is back, but not after another failure', () => {
@@ -346,7 +350,7 @@ describe('LicensesDialog', () => {
   });
 
   it('reports a build without a server list under "Server", under "All" above the packages there are', () => {
-    const list: LicenseList = { packages: LIST.packages.filter((p) => p.origin === 'web'), texts: LIST.texts };
+    const list: LicenseList = { ...LIST, packages: LIST.packages.filter((p) => p.origin === 'web'), incomplete: true };
     const all = open({ list }).view;
     const [first, second] = all.container.querySelector('.scroll')!.children;
     expect(first).toHaveTextContent('The list of server packages is missing');
@@ -372,6 +376,13 @@ describe('LicensesDialog', () => {
     const note = view.getByRole('status');
     expect(note).toHaveTextContent('No packages found Check the spelling or try a different search term.');
     expect(note.querySelector('.tabler-icon-search-off')).not.toBeNull();
+  });
+
+  it('says no more than "No packages found" of a section without packages while there is no search', () => {
+    const { view } = open({ list: { ...LIST, packages: LIST.packages.slice(0, 1) }, seg: 'server' });
+    const note = view.getByRole('status');
+    expect(note).toHaveTextContent(/^No packages found$/);
+    expect(note.querySelector('.card-text')).toBeNull();
   });
 });
 

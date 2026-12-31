@@ -1,8 +1,8 @@
 /**
- * All licenses: the third-party packages from the app's `licenses.json` (built
- * per app, the hub's by its plugin `apps/web/vite/licenses.ts`) with their
- * license texts, opened from a row (the hub's on its page in Administration ›
- * Apps).
+ * All licenses: the third-party packages an app ships, with their license
+ * texts, from the list its build writes (docs/app-contract.md § 7.3, the hub's
+ * by its plugin `apps/web/vite/licenses.ts`), opened from a row (the hub's on
+ * the page of an app, and its own, in Administration › Apps).
  *
  * `LicenseStore` loads the list on the first open and keeps it; only after an
  * error does the next open or "Try again" reload it. `LicenseDialogState`
@@ -25,6 +25,7 @@ const t = texts({
     empty_title: 'No packages found',
     expr: 'License:',
     fail_act: 'That didn’t work. Please try again.',
+    fail_app: 'The app isn’t answering. Please try again.',
     fail_offline: 'No connection. Please try again.',
     fail_title: 'Couldn’t load the license list',
     loading: 'Loading licenses …',
@@ -47,6 +48,7 @@ const t = texts({
     empty_title: 'Keine Pakete gefunden',
     expr: 'Lizenz:',
     fail_act: 'Das hat nicht geklappt. Bitte versuchen Sie es erneut.',
+    fail_app: 'Die App antwortet nicht. Bitte versuchen Sie es erneut.',
     fail_offline: 'Keine Verbindung. Bitte versuchen Sie es erneut.',
     fail_title: 'Die Lizenzliste konnte nicht geladen werden',
     loading: 'Lizenzen werden geladen …',
@@ -85,13 +87,15 @@ export interface LicensePackage {
 export interface LicenseList {
   packages: LicensePackage[];
   texts: string[];
+  /** Built without the packages of the server, which the dialog then says. */
+  incomplete: boolean;
 }
 
-/** Loading: never, running, loaded, failed (response without a list) or without a connection. */
-export type LicenseStatus = 'idle' | 'busy' | 'ok' | 'fail' | 'offline';
-
-/** Default address of the list; the app's backend serves it like the web app (Roedy Mail's `web::static_files`). */
-export const LICENSES_URL = '/licenses.json';
+/**
+ * Loading: never, running, loaded, failed (response without a list), the hub had no answer from the app
+ * (`app_unavailable`) or without a connection.
+ */
+export type LicenseStatus = 'idle' | 'busy' | 'ok' | 'fail' | 'unavailable' | 'offline';
 
 /**
  * Address of a link, but only `http(s)` (without a scheme `https://` is assumed); otherwise `null`. The checked,
@@ -145,7 +149,7 @@ export function parseLicenseList(data: unknown): LicenseList | null {
       ),
     });
   }
-  return { packages, texts };
+  return { packages, texts, incomplete: data.incomplete === true };
 }
 
 /** Key of a row, unique per list (`parseLicenseList`). */
@@ -157,13 +161,13 @@ function rowKey(p: Pick<LicensePackage, 'origin' | 'name' | 'version'>): string 
 export const LICENSES_TIMEOUT_MS = 30_000;
 
 export interface LicenseStoreOptions {
-  /** Address of the list; without it `LICENSES_URL`. */
-  url?: string;
+  /** Address of the list. */
+  url: string;
   /** The app's `fetch` (e.g. one that reports the connection state); without it the browser's. */
   fetch?: typeof fetch;
 }
 
-/** Loaded list, once per app session. */
+/** The list of an app, loaded once. */
 export class LicenseStore {
   status = $state<LicenseStatus>('idle');
   list = $state.raw<LicenseList | null>(null);
@@ -173,17 +177,18 @@ export class LicenseStore {
   /** Counts `reset()`; a load from before writes nothing any more. */
   private generation = 0;
 
-  constructor(options: LicenseStoreOptions = {}) {
+  constructor(options: LicenseStoreOptions) {
     // The browser's `fetch` only when loading, so that a replaced `globalThis.fetch` applies.
     this.fetcher = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-    this.url = options.url ?? LICENSES_URL;
+    this.url = options.url;
   }
 
   /**
    * Loads while there is no list and no load is running. Without a response –
    * also if the body aborts or the timeout hits – "offline", a
-   * response without a valid list "fail". If the connection came back
-   * meanwhile, it loads once more instead: nobody will say so again.
+   * response without a valid list "fail", or "unavailable" if the hub names
+   * the app as the reason. If the connection came back meanwhile, it loads
+   * once more instead: nobody will say so again.
    */
   async load(): Promise<void> {
     if (this.status === 'ok' || this.status === 'busy') return;
@@ -200,25 +205,26 @@ export class LicenseStore {
         credentials: 'same-origin',
         signal: AbortSignal.timeout(LICENSES_TIMEOUT_MS),
       });
-      body = res.ok ? await res.text() : '';
+      body = await res.text();
     } catch {
       if (generation !== this.generation) return;
       this.status = 'offline';
       if (network.returns !== returns && !network.offline) await this.load();
       return;
     }
-    let list: LicenseList | null;
-    try {
-      list = res.ok ? parseLicenseList(JSON.parse(body)) : null;
-    } catch {
-      list = null;
-    }
     if (generation !== this.generation) return;
-    this.list = list;
-    this.status = list ? 'ok' : 'fail';
+    let data: unknown;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      // No list and no reason either, such as the page of a proxy.
+    }
+    const silent = isRecord(data) && data.error === 'app_unavailable';
+    this.list = res.ok ? parseLicenseList(data) : null;
+    this.status = this.list ? 'ok' : silent ? 'unavailable' : 'fail';
   }
 
-  /** Forgets the list (tests). */
+  /** Forgets the list. */
   reset(): void {
     this.generation++;
     this.status = 'idle';
@@ -279,6 +285,7 @@ export interface LicenseValues {
   note: boolean;
   noteIcon: IconName;
   noteTitle: string;
+  /** Empty where the title says it all. */
   noteText: string;
   q: string;
   onQ: (q: string) => void;
@@ -313,8 +320,8 @@ export function licenseValues(input: LicenseInput, ctx: LicenseContext): License
   const ready = status === 'ok' && list !== null;
   const busy = status === 'busy' || status === 'idle';
   const all = ready ? list.packages : [];
-  // Built without `cargo about` (`pnpm build` instead of `just web`): no server packages.
-  const noSrv = ready && !all.some((p) => p.origin === 'server');
+  // The list says so itself: a server may well have nothing by others, or an app no server of its own.
+  const noSrv = ready && list.incomplete;
   const q = input.q.trim().toLowerCase();
   // Search once per computation; rows and the sections' counters take the matches.
   const hits = q ? all.filter((p) => `${p.name} ${p.version} ${p.license}`.toLowerCase().includes(q)) : all;
@@ -381,15 +388,16 @@ export function licenseValues(input: LicenseInput, ctx: LicenseContext): License
     busy,
     loading: t.loading(),
     skel: SKEL.map((w) => ({ w })),
-    fail: status === 'fail' || status === 'offline',
+    fail: status === 'fail' || status === 'unavailable' || status === 'offline',
     offline: status === 'offline',
     failTitle: t.fail_title(),
-    failText: status === 'offline' ? t.fail_offline() : t.fail_act(),
+    failText: status === 'offline' ? t.fail_offline() : status === 'unavailable' ? t.fail_app() : t.fail_act(),
     retry: ctx.retry,
     note: srvGone || none,
     noteIcon: srvGone ? 'ti-server-off' : 'ti-search-off',
     noteTitle: srvGone ? t.no_server_title() : t.empty_title(),
-    noteText: srvGone ? t.no_server_text() : t.empty_text(),
+    // Without a search the section is empty, and no other word would help.
+    noteText: srvGone ? t.no_server_text() : q ? t.empty_text() : '',
     q: input.q,
     onQ: (value) => {
       ctx.setQ(value);
@@ -411,10 +419,10 @@ export class LicenseDialogState {
   seg = $state<LicenseSection>('all');
   exp = $state<string | null>(null);
 
-  /** The loaded list; the app keeps one store per session (without one the dialog state has its own). */
+  /** The loaded list, one store per app. */
   readonly store: LicenseStore;
 
-  constructor(store: LicenseStore = new LicenseStore()) {
+  constructor(store: LicenseStore) {
     this.store = store;
   }
 

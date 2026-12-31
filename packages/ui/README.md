@@ -128,7 +128,7 @@ tokens: README of `@roedy/tokens` › Focus ring.
 | Attachments (`{@attach …}`, see [Attachments](#attachments)) | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `closeOnOutside` (closes an open popup with a click outside it or once the focus moves on, but not under a dialog with `aria-modal` laid over the page), `dialogDrag` and the swipe gestures (`swipe.ts`: `dragSheet`, `closeSheet`, `stopClosing`, `swipeToast`; plain DOM without Svelte also as `@roedy/ui/swipe`) |
 | Shell state | `ui` (layout by the window's width, `width` and `height` in the pixels of the zoomed page, `isTight` where a small window or a large font leaves less room than the layout is drawn for, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more and names the page's account; `pollVisible`), `devLog` (developer log) |
 | Shared settings and account | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`), `account` (whose the page is: `pageAccount`, `ACCOUNT_HEADER`, `connectAccount`) |
-| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries, see [A lost connection](#a-lost-connection)), `DialogRoom` (a dialog in a window too low for it, see [Room for a dialog](#room-for-a-dialog)), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
+| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries, see [A lost connection](#a-lost-connection)), `DialogRoom` (a dialog in a window too low for it, see [Room for a dialog](#room-for-a-dialog)), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (a licence list and its dialog), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
 | Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()` |
 | Testing (`@roedy/ui/testing`, needs `axe-core`) | `pointer`/`swipe` gestures and a zoomed page (`zoomPage()`) in jsdom, WCAG contrast, whether an app's colour carries its texts (`accentProblems()`), axe-core (`violations()`) |
 
@@ -204,10 +204,17 @@ sight instead.
 
 ## The licences of an app
 
-`LicensesDialog` shows the packages of others that an app ships, with their
-licence texts, as the hub's page in Administration › Apps does. The app's build
-writes the list, its server serves the file with the web app, and one store per
-session loads it when the dialog opens for the first time:
+The hub shows the packages of others that an app ships, with their licence
+texts, on the app's page in Administration › Apps. For that the app needs
+nothing from this package: its build writes the list, its manifest names
+`licenses`, and its server answers `GET /<slug>/_roedy/v1/licenses` with the
+file (`docs/app-contract.md` § 7.3, with the format). How the hub's build
+collects its own, from the bundle and with `cargo about`, is in
+`apps/web/vite/licenses.ts`.
+
+`LicensesDialog` is the dialog the hub shows a list in. An app that wants to
+show its list itself, too, serves the same file with its web app, and one store
+per session loads it when the dialog opens for the first time:
 
 ```svelte
 <script module lang="ts">
@@ -229,22 +236,7 @@ session loads it when the dialog opens for the first time:
 {/if}
 ```
 
-On the desktop the page closes it on Escape (`lic.close`). The file:
-
-```json
-{
-  "version": 1,
-  "packages": [
-    { "name": "a-package", "version": "2.1.1", "license": "MIT", "url": "https://example.com", "origin": "web", "texts": [0] },
-    { "name": "a-crate", "version": "0.8.9", "license": "MIT OR Apache-2.0", "origin": "server", "texts": [1] }
-  ],
-  "texts": ["MIT License …", "Apache License …"]
-}
-```
-
-`origin` is `web` or `server`; `texts` of a package are places in the file's
-`texts`, which has each text once. How the hub's build collects them, from the
-bundle and with `cargo about`, is in its `apps/web/vite/licenses.ts`.
+On the desktop the page closes it on Escape (`lic.close`).
 
 ## Texts
 
