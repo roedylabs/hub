@@ -62,12 +62,12 @@ pub struct Manifest {
     /// it the hub only shows the installed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<UpdateSource>,
-    /// Where the app's source code is, for the app's page in the hub's
-    /// administration (contract § 8).
+    /// Where the app's source code is, for administrators and everyone who
+    /// uses the app (contract § 8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Source>,
-    /// The app lists the licences of what it ships, for the same page
-    /// (contract § 8, § 7.3).
+    /// The app lists the licences of what it ships, for its page in the hub's
+    /// administration (contract § 8, § 7.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub licenses: Option<Licenses>,
     /// The app answers the hub's search across apps (contract § 8, § 7.2);
