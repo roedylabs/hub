@@ -121,8 +121,8 @@ describe('“No connection” over that setup', () => {
     network.forget();
   });
 
-  /** The setup on its first step with a code entered, and the network: `answer` stands for the app's server. */
-  async function entered() {
+  /** The network: `answer` stands for the app's server. */
+  function stubbed() {
     connectSettings({ lang: () => 'en', mode: () => 'light' });
     const net = { lost: false, answer: async () => new Response(null), sent: [] as string[] };
     vi.stubGlobal('fetch', async (path: string) => {
@@ -131,6 +131,11 @@ describe('“No connection” over that setup', () => {
       net.sent.push(path);
       return net.answer();
     });
+    return net;
+  }
+  /** The setup on its first step with a code entered. */
+  async function entered() {
+    const net = stubbed();
     const { unmount } = render(Setup);
     const field = screen.getByLabelText<HTMLInputElement>('Pairing code');
     field.focus();
@@ -147,6 +152,20 @@ describe('“No connection” over that setup', () => {
     return { box, again };
   }
   const gone = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+  test('it is there from the start if the connection is lost by then, and whenever the app finds that out', async () => {
+    const net = stubbed();
+    net.lost = true;
+    network.record(location.origin, false);
+    render(Setup);
+    const { again } = await message();
+    net.lost = false;
+    await fireEvent.click(again);
+    await gone();
+    expect(heading().textContent?.trim()).toBe('Set up Roedy Board');
+    network.record(location.origin, false);
+    await message();
+  });
 
   test.each(['Enter', 'Continue'])('it comes in place of an error and leaves the step as it was (%s)', async (by) => {
     const { net, field } = await entered();

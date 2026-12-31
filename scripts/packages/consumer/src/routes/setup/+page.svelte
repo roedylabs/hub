@@ -23,6 +23,7 @@
     type Lang,
     type ModeName,
   } from '@roedy/ui';
+  import { untrack } from 'svelte';
 
   const logo: AppLogo = {
     key: 'board',
@@ -98,11 +99,10 @@
     );
   let box = $state<HTMLDivElement>();
   const net = new Reconnect({ probe, stayed: () => shake(box) });
-  let gone = false;
-  $effect(() => () => {
-    gone = true;
-    net.close();
+  $effect(() => {
+    if (network.offline) untrack(() => net.show());
   });
+  $effect(() => () => net.close());
 
   let step = $state(1);
   let code = $state('');
@@ -134,11 +134,8 @@
       done = answer.ok;
       if (!done) failed = answer.status === 422 ? 'wrong_code' : 'no_answer';
     } catch {
-      // The page has gone meanwhile: nobody would see "No connection", and nobody would close it again.
-      if (gone) return false;
       // If the connection is lost, "No connection" says so, and the same can be sent again after it.
-      if (network.offline) net.show();
-      else failed = 'no_answer';
+      if (!network.offline) failed = 'no_answer';
     }
     busy = done;
     return done;
