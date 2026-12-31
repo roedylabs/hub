@@ -188,7 +188,7 @@
   let signInOnAnswer = false;
   const net = new Reconnect({
     probe: probeSetup,
-    stayed: () => shake(netBox, undefined),
+    stayed: () => shake(netBox),
     answered: () => {
       // Step 4 asks again for a key that got no answer.
       flow.online();

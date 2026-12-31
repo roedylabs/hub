@@ -57,7 +57,7 @@
   let netBox: HTMLDivElement | undefined = $state();
   const net = new Reconnect({
     probe,
-    stayed: () => shake(netBox, undefined),
+    stayed: () => shake(netBox),
     answered: () => flow.online(),
   });
   flow.onoffline = () => net.show();

@@ -111,7 +111,7 @@
     offline: () => net.show(),
   });
 
-  const net = new Reconnect({ probe, stayed: () => shake(netBox, undefined), answered: () => flow.online() });
+  const net = new Reconnect({ probe, stayed: () => shake(netBox), answered: () => flow.online() });
 
   /** A fresh sign-in for a sensitive action (docs/app-contract.md › Fresh sign-in): signed in, the password again. */
   const reauth = $derived(isReauth(page.url));

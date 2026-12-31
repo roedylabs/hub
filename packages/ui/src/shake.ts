@@ -13,8 +13,8 @@ import { ui } from './state/ui.svelte.ts';
  * runs around that).
  */
 export function shake(
-  card: HTMLElement | undefined,
-  tile: HTMLElement | undefined,
+  card: HTMLElement | null | undefined,
+  tile?: HTMLElement | null,
   turns: readonly number[] = [0, -9, 7, -4, 0],
 ): void {
   if (!ui.motion) return;

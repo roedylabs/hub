@@ -19,18 +19,19 @@
   crossing the phone's width keeps it where it was (the heading or an action).
 
   Offline (the server does not answer as the app starts): in place of the
-  tile a scene – this device, the broken line, the server –, under the text
-  a status panel with the time until the next attempt and a bar that runs
-  empty towards it, and "Try now" as the only action. The page tries again
-  by itself after 5 s, 10 s, 20 s, then every 30 s (`Reconnect`), "Try now"
-  and the browser's `online` event at once, the event also in place of an
-  attempt that still runs. An attempt (`retry`) shows
-  "Checking the connection …" for at least 1.2 s – the line runs in the
-  accent, the chip in its gap spins, the bar sweeps – and the first answer
-  opens the app, or the error page it answered with. A "Try now" without an
-  answer shakes the card and tells the screen reader when the next attempt
-  comes; the countdown itself is never announced. "Try now" gets the focus
-  on entering and names the heading and the text as its description.
+  tile the scene of "No connection" (`ConnectionScene`: this device, the
+  broken line, the server), under the text its countdown (`RetryCountdown`:
+  the time until the next attempt, a bar that runs empty towards it), and
+  "Try now" as the only action. The page tries again by itself after 5 s,
+  10 s, 20 s, then every 30 s (`Reconnect`), "Try now" and the browser's
+  `online` event at once, the event also in place of an attempt that still
+  runs. An attempt (`retry`) shows "Checking the connection …" for at least
+  1.2 s – the line runs in the accent, the chip in its gap spins, the bar
+  sweeps – and the first answer opens the app, or the error page it answered
+  with. A "Try now" without an answer shakes the card and tells the screen
+  reader when the next attempt comes; the countdown itself is never
+  announced. "Try now" gets the focus on entering and names the heading and
+  the text as its description.
 
   Inside a layout's `main` (the settings' frame: "Access denied") only the
   card's content, centred, the kicker above the tile: the frame has its own
@@ -48,38 +49,36 @@
   import { untrack } from 'svelte';
   import { scrollbar } from '../actions/scrollbar.ts';
   import AppIcon from './AppIcon.svelte';
+  import ConnectionScene from './ConnectionScene.svelte';
   import Icon from './Icon.svelte';
+  import RetryCountdown from './RetryCountdown.svelte';
+  import { connectionTexts } from '../connection-texts.ts';
   import { ERRS, type ErrorCode, type ErrorPage } from '../errors.ts';
   import type { IconName } from '../icons.ts';
   import { rootTag } from '../landmark.ts';
   import type { AppLogo } from '../logo.ts';
   import { texts } from '../i18n.ts';
   import { Reconnect } from '../no-connection.svelte.ts';
+  import { shake } from '../shake.ts';
   import { ui } from '../state/ui.svelte.ts';
   import { waitText } from '../wait.ts';
 
   const t = texts({
     en: {
       back: 'Back',
-      checking: 'Checking the connection …',
       doc_title: ({ title, app }: { title: string; app: string }) => `${title} – ${app}`,
       home: 'Go to overview',
-      next: ({ time }: { time: string }) => `Trying again in ${time}`,
       retry: 'Try again',
       retrying: 'Loading',
       sign_out: 'Sign out',
-      try_now: 'Try now',
     },
     de: {
       back: 'Zurück',
-      checking: 'Verbindung wird geprüft …',
       doc_title: ({ title, app }) => `${title} – ${app}`,
       home: 'Zur Übersicht',
-      next: ({ time }) => `Neuer Versuch in ${time}`,
       retry: 'Erneut versuchen',
       retrying: 'Wird geladen',
       sign_out: 'Abmelden',
-      try_now: 'Jetzt versuchen',
     },
   });
 
@@ -182,34 +181,14 @@
     return true;
   }
 
-  /** "Try now" got no answer: the card shakes (Web Animations, so not without motion) and the next wait is said. */
+  /** "Try now" got no answer: the card shakes and the next wait is said. */
   function stayed() {
-    said = t.next({ time: waitText(net.total) });
-    if (!ui.motion) return;
-    root
-      ?.querySelector(framed ? '.inner' : '.card')
-      ?.animate?.(
-        [
-          { transform: 'translateX(0)' },
-          { transform: 'translateX(-10px)' },
-          { transform: 'translateX(8px)' },
-          { transform: 'translateX(-5px)' },
-          { transform: 'translateX(3px)' },
-          { transform: 'translateX(0)' },
-        ],
-        { duration: 460, easing: 'ease-out' },
-      );
+    said = connectionTexts.next({ time: waitText(net.total) });
+    shake(root?.querySelector<HTMLElement>(framed ? '.inner' : '.card'));
   }
 
   const net = new Reconnect({ probe, stayed });
   const checking = $derived(net.busy || leaving);
-  /** The status panel: while an attempt runs "Checking …", otherwise the time until the next one. */
-  const status = $derived(checking ? t.checking() : t.next({ time: waitText(Math.max(1, net.left)) }));
-  /** Its bar runs empty towards the next attempt; while one runs it sweeps. */
-  const barW = $derived(
-    checking ? '34%' : `${((100 * Math.min(net.left, net.total)) / Math.max(1, net.total)).toFixed(2)}%`,
-  );
-  const barTr = $derived(checking || net.left >= net.total || !ui.motion ? 'none' : 'width 1s linear');
 
   // The countdown starts with the page and ends when another page takes its place (an attempt's answer was an error).
   $effect.pre(() => {
@@ -307,9 +286,9 @@
       onclick={tryNow}
     >
       {#if checking}
-        <span class="bi turn"><Icon name="ti-loader-2" /></span><span class="ell">{t.checking()}</span>
+        <span class="bi turn"><Icon name="ti-loader-2" /></span><span class="ell">{connectionTexts.checking()}</span>
       {:else}
-        <span class="bi"><Icon name="ti-refresh" /></span><span class="ell">{t.try_now()}</span>
+        <span class="bi"><Icon name="ti-refresh" /></span><span class="ell">{connectionTexts.try_now()}</span>
       {/if}
     </button>
   {:else if page.retry}
@@ -334,45 +313,23 @@
   {/if}
 {/snippet}
 
-<!--
-  Offline in place of the tile: this device (accent, tilted like the logo) – the broken line with the rose plug chip in
-  its gap – the server (card-coloured, tilted the other way). While an attempt runs the line runs in the accent towards
-  the server and the chip spins
--->
-{#snippet scene()}
-  <div class={['scene', { checking }]} aria-hidden="true">
-    <span class="line"><span class="dash"></span><span class="dash far"></span></span>
-    <span class="end here"><Icon name="ti-device-desktop" /></span>
-    <span class="gap"><span class="gap-icon"><Icon name={checking ? 'ti-loader-2' : page.icon} /></span></span>
-    <span class="end there"><Icon name="ti-server" /></span>
-  </div>
-{/snippet}
-
 {#snippet body()}
   <div class="body">
     {#if framed}{@render chip(false)}{/if}
-    {#if offline}
-      {@render scene()}
-    {:else}
-      <div class="hero">
+    <div class="hero">
+      {#if offline}
+        <ConnectionScene {checking} />
+      {:else}
         <span class={['float', { on: page.float }]}>
           <span class={['tile', { acc: page.tone === 'acc' }]} aria-hidden="true"><Icon name={page.icon} /></span>
         </span>
-      </div>
-    {/if}
+      {/if}
+    </div>
     <h1 id="{uid}-title" tabindex="-1" bind:this={heading} data-focus="heading">{page.title()}</h1>
     <p class="text" id="{uid}-text">{page.text(appName)}</p>
     {#if note}<p class="note">{note}</p>{/if}
     {#if offline}
-      <!-- What happens next, and a bar that runs empty towards the next attempt; no live region: it changes every second -->
-      <div class="status">
-        <span class="status-line">
-          <span class="si"><Icon name={checking ? 'ti-refresh' : 'ti-clock'} /></span><span>{status}</span>
-        </span>
-        <span class="track" aria-hidden="true">
-          <span class={['track-fill', { sweep: checking }]} style:width={barW} style:transition={barTr}></span>
-        </span>
-      </div>
+      <div class="wait"><RetryCountdown {net} {checking} /></div>
       <p class="sr-only" role="status">{said}</p>
       {#if framed || !mobile}<div class="actions net">{@render primary(false)}</div>{/if}
     {:else}
@@ -622,121 +579,17 @@
     animation: evPop 380ms cubic-bezier(0.2, 1.2, 0.3, 1);
   }
 
-  .hero,
-  .scene {
+  .hero {
     margin-top: 26px;
     display: flex;
   }
 
-  .mobile .card .hero,
-  .mobile .card .scene {
+  .mobile .card .hero {
     margin-top: 0;
   }
 
-  .framed .hero,
-  .framed .scene {
+  .framed .hero {
     margin-top: 22px;
-  }
-
-  /* Offline: this device – the broken line – the server */
-  .scene {
-    position: relative;
-    width: 100%;
-    max-width: 264px;
-    height: 76px;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .line {
-    position: absolute;
-    left: 64px;
-    right: 64px;
-    top: 50%;
-    height: 4px;
-    margin-top: -2px;
-    display: flex;
-    justify-content: space-between;
-  }
-
-  .dash {
-    width: calc(50% - 24px);
-    height: 100%;
-    border-radius: 9999px;
-    background-image: repeating-linear-gradient(90deg, var(--bdhi) 0 8px, transparent 8px 14px);
-    background-size: 28px 100%;
-    transition: opacity 300ms;
-  }
-
-  .dash.far {
-    opacity: 0.55;
-  }
-
-  .scene.checking .dash {
-    background-image: repeating-linear-gradient(90deg, var(--acc) 0 8px, transparent 8px 14px);
-    animation: evFlow 700ms linear infinite;
-  }
-
-  .scene.checking .dash.far {
-    opacity: 1;
-  }
-
-  .end {
-    position: relative;
-    width: 56px;
-    height: 56px;
-    flex-shrink: 0;
-    border-radius: 19px;
-    display: grid;
-    place-items: center;
-    font-size: 26px;
-    box-shadow: var(--sh-edge), var(--sh1);
-    transition: background-color 300ms;
-  }
-
-  .end.here {
-    background: var(--acc);
-    color: var(--accink);
-    transform: rotate(-6deg);
-  }
-
-  .end.there {
-    background: var(--surface2);
-    color: var(--fg);
-    transform: rotate(6deg);
-  }
-
-  /* The chip in the line's gap: the rose plug while waiting, the accent's spinner while checking */
-  .gap {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 38px;
-    height: 38px;
-    margin: -19px 0 0 -19px;
-    border-radius: 9999px;
-    display: grid;
-    place-items: center;
-    background: var(--errsoft);
-    color: var(--errfg);
-    font-size: 19px;
-    box-shadow: 0 0 0 5px var(--surface);
-    transition:
-      background-color 300ms,
-      color 300ms;
-  }
-
-  .gap-icon {
-    display: grid;
-  }
-
-  .scene.checking .gap {
-    background: var(--accsoft);
-    color: var(--deep);
-  }
-
-  .scene.checking .gap-icon {
-    animation: evSpin 900ms linear infinite;
   }
 
   /* The error's icon, tilted like the logo: rose for what went wrong, the accent for what is on purpose */
@@ -820,60 +673,13 @@
     margin-top: 12px;
   }
 
-  /* Offline: what happens next, and a bar that runs empty towards the next attempt (sweeps while checking) */
-  .status {
+  /* Offline: the countdown to the next attempt */
+  .wait {
     margin-top: 24px;
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-    padding: 12px 14px 13px;
-    border-radius: 18px;
-    background: var(--surface2);
-    transition: background-color 300ms;
   }
 
-  .mobile .status {
+  .mobile .wait {
     margin-top: 22px;
-  }
-
-  .status-line {
-    min-height: 18px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13.5px;
-    font-weight: 700;
-    line-height: 1.3;
-    color: var(--mfg);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .si {
-    display: grid;
-    flex-shrink: 0;
-    font-size: 16px;
-  }
-
-  .track {
-    position: relative;
-    height: 6px;
-    border-radius: 9999px;
-    background: var(--sunken);
-    overflow: hidden;
-  }
-
-  .track-fill {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    border-radius: 9999px;
-    background: var(--acc);
-  }
-
-  .track-fill.sweep {
-    animation: evSweep 1100ms cubic-bezier(0.45, 0, 0.35, 1) infinite;
   }
 
   .sr-only {
@@ -1054,21 +860,6 @@
   @keyframes evSpin {
     to {
       transform: rotate(360deg);
-    }
-  }
-
-  @keyframes evFlow {
-    to {
-      background-position: 28px 0;
-    }
-  }
-
-  @keyframes evSweep {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(300%);
     }
   }
 </style>

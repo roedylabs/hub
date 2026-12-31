@@ -152,7 +152,7 @@
 
   const net = new Reconnect({
     probe,
-    stayed: () => shake(netBox, undefined),
+    stayed: () => shake(netBox),
     // Loading the invitation or step 4's key asks again for what got no answer.
     answered: () => flow.online(),
   });
