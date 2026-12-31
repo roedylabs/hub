@@ -23,7 +23,7 @@ const SCROLLING = 200;
 const EDGE = 12;
 
 /** What takes the focus for itself – not the page, which does too as what scrolls, nor a list around its options. */
-const CONTROL = 'a, button, input, select, textarea, summary';
+const CONTROL = 'a, button, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"])';
 
 /** On the bar's dock; `stand` where the bar can make way: whether it stands at the page's end. */
 export const keepClear =

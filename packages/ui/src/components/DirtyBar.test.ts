@@ -166,6 +166,7 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
     /** A phone's page, 800 px high, with a field in it; the pill covers it from 728 px on, 10 px from the sides. */
     let room: { left: number; right: number; top: number; bottom: number };
     let field: { left: number; right: number; top: number; bottom: number };
+    const FIELD = 'textarea, [contenteditable]';
     /** What is watched, and who hears of it when its size changes. */
     let watched: { target: Element; run: (entries: { target: Element }[]) => void }[];
     const measure = (target: Element) => {
@@ -175,10 +176,10 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
     const scrollIntoView = vi.fn();
 
     /** The page with the pill in it, the focus in the field, whose place is `field`. */
-    function open(focused = true) {
+    function open(focused = true, markup = '<textarea></textarea>') {
       const page = document.body.appendChild(document.createElement('div'));
-      page.innerHTML = '<div><textarea></textarea></div>';
-      const text = page.querySelector('textarea')!;
+      page.innerHTML = `<div>${markup}</div>`;
+      const text = page.querySelector<HTMLElement>(FIELD)!;
       if (focused) text.focus();
       const view = render(DirtyBar, { target: page, props: { onDiscard: vi.fn(), onSave: vi.fn(), pill: true } });
       return { ...view, page, text, content: page.firstElementChild! };
@@ -193,7 +194,7 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
       Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true });
       vi.spyOn(performance, 'now').mockImplementation(() => now);
       vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-        const at = this.matches('textarea')
+        const at = this.matches(FIELD)
           ? field
           : this.matches('.dock')
             ? { ...room, top: room.bottom - 12, bottom: room.bottom - 12 }
@@ -249,6 +250,22 @@ describe('DirtyBar as the pill of the settings’ frame', () => {
       open();
       expect(scrollIntoView).not.toHaveBeenCalled();
     });
+
+    it.each(['', 'true', 'plaintext-only'])(
+      'takes an editor of an app for a field (`contenteditable="%s"`)',
+      async (how) => {
+        const { page, text } = open(true, `<div contenteditable="${how}"></div>`);
+        expect(text).toHaveFocus();
+        expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+        expect(scrollIntoView.mock.contexts[0]).toBe(text);
+        await fireEvent.input(text);
+        await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+        room = { ...room, bottom: 121 };
+        measure(page);
+        await tick();
+        expect(document.querySelector('.dock')).toHaveClass('end');
+      },
+    );
 
     it('leaves the page where it is while nothing in it has the focus, or its own buttons have', () => {
       const { content } = open(false);
