@@ -63,6 +63,9 @@ function values(patch: Partial<LicenseInput> = {}) {
   return { ctx, lic: licenseValues(input, ctx) };
 }
 
+/** The key of a package's row. */
+const keyOf = (name: string) => values().lic.rows.find((r) => r.name === name)!.key;
+
 function response(body: string, status = 200): Response {
   return new Response(body, { status, headers: { 'Content-Type': 'application/json' } });
 }
@@ -105,6 +108,18 @@ describe('parseLicenseList', () => {
       'server:ring@0.17.14',
     ]);
     expect(list.packages[1]!.license).toBe('MIT');
+  });
+
+  it('tells packages apart whatever characters their names and versions have', () => {
+    const packages = [
+      { name: 'codec', version: 'compat@1.0', license: 'MIT', origin: 'web', texts: [1] },
+      { name: 'codec@compat', version: '1.0', license: 'ISC', origin: 'web', texts: [2] },
+    ];
+    const list = parseLicenseList({ ...FILE, packages: [...packages, packages[1]] })!;
+    expect(list.packages).toEqual(packages);
+    const { rows } = values({ list }).lic;
+    expect(rows[0]!.key).not.toBe(rows[1]!.key);
+    expect(values({ list, exp: rows[1]!.key }).lic.rows.map((r) => r.on)).toEqual([false, true]);
   });
 
   it('leaves out broken packages and references to missing texts', () => {
@@ -154,7 +169,7 @@ describe('licenseValues', () => {
   });
 
   it('expands a row with project page and license texts', () => {
-    const { lic, ctx } = values({ seg: 'server', exp: 'server:ring@0.17.14' });
+    const { lic, ctx } = values({ seg: 'server', exp: keyOf('ring') });
     const [axum, ring] = lic.rows;
     expect(axum).toMatchObject({ on: false, exp: 'false', hasUrl: true, url: 'https://github.com/tokio-rs/axum' });
     expect(ring).toMatchObject({
@@ -173,13 +188,13 @@ describe('licenseValues', () => {
     ]);
     // Collapsed without texts (only the expanded row needs them).
     expect(axum).toMatchObject({ texts: [], noText: false });
-    expect(values({ seg: 'server', exp: 'server:axum@0.8.6' }).lic.rows[0]!.texts).toEqual([
+    expect(values({ seg: 'server', exp: keyOf('axum') }).lic.rows[0]!.texts).toEqual([
       { t: 'MIT License …', label: 'License text of axum' },
     ]);
     ring!.toggle();
     expect(ctx.setExp).toHaveBeenLastCalledWith(null);
     axum!.toggle();
-    expect(ctx.setExp).toHaveBeenLastCalledWith('server:axum@0.8.6');
+    expect(ctx.setExp).toHaveBeenLastCalledWith(keyOf('axum'));
   });
 
   it('links only http(s) and names packages without a license text', () => {
@@ -268,7 +283,7 @@ describe('licenseValues', () => {
   });
 
   it('collapses when searching and when changing the section', () => {
-    const { lic, ctx } = values({ exp: 'web:svelte@5.40.0' });
+    const { lic, ctx } = values({ exp: keyOf('svelte') });
     lic.onQ('svel');
     expect(ctx.setQ).toHaveBeenCalledWith('svel');
     expect(ctx.setExp).toHaveBeenLastCalledWith(null);
@@ -421,7 +436,7 @@ describe('LicenseDialogState', () => {
     const dialog = new LicenseDialogState(store);
     dialog.q = 'old';
     dialog.seg = 'server';
-    dialog.exp = 'server:axum@0.8.6';
+    dialog.exp = keyOf('axum');
     dialog.show();
     expect(dialog).toMatchObject({ open: true, q: '', seg: 'all', exp: null });
     expect(dialog.values('Roedy Mail').busy).toBe(true);
@@ -429,7 +444,7 @@ describe('LicenseDialogState', () => {
 
     const lic = dialog.values('Roedy Mail');
     lic.rows[1]!.toggle();
-    expect(dialog.exp).toBe('web:svelte@5.40.0');
+    expect(dialog.exp).toBe(keyOf('svelte'));
     lic.onQ('svelte');
     expect(dialog).toMatchObject({ q: 'svelte', exp: null });
     lic.segs[2]!.onClick();
@@ -456,7 +471,7 @@ describe('LicenseDialogState', () => {
 describe('licenseValues in German', () => {
   it('has its German texts', () => {
     connectSettings({ lang: () => 'de' });
-    const { lic } = values({ seg: 'server', exp: 'server:ring@0.17.14' });
+    const { lic } = values({ seg: 'server', exp: keyOf('ring') });
     expect(lic.title).toBe('Alle Lizenzen');
     expect(lic.sub).toBe('5 Pakete, die Roedy Mail mitliefert');
     expect(lic.segs.map((s) => s.label)).toEqual(['Alle', 'Web-App', 'Server']);

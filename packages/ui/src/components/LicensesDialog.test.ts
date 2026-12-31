@@ -61,6 +61,9 @@ function values(patch: Partial<LicenseInput> = {}) {
   return { ctx, lic: licenseValues(input, ctx) };
 }
 
+/** The key of a package's row. */
+const keyOf = (name: string) => values().lic.rows.find((r) => r.name === name)!.key;
+
 function open(patch: Partial<LicenseInput> = {}, mobile = false) {
   const { ctx, lic } = values(patch);
   const view = render(LicensesDialog, { lic, mobile });
@@ -182,7 +185,7 @@ describe('LicensesDialog', () => {
     expect(ctx.setSeg).toHaveBeenLastCalledWith('web');
 
     await fireEvent.click(view.getByRole('button', { name: /^little-helper/ }));
-    expect(ctx.setExp).toHaveBeenLastCalledWith('web:little-helper@0.4.2');
+    expect(ctx.setExp).toHaveBeenLastCalledWith(keyOf('little-helper'));
   });
 
   it('closes with a click beside the dialog, whose press leaves the focus in it', async () => {
@@ -216,7 +219,7 @@ describe('LicensesDialog', () => {
   });
 
   it('shows an expanded row with two license texts, without a project page', () => {
-    const { view } = open({ seg: 'server', exp: 'server:crypto-parts@0.9.0' });
+    const { view } = open({ seg: 'server', exp: keyOf('crypto-parts') });
     const toggle = view.getByRole('button', { name: /^crypto-parts/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const row = toggle.closest('.row')!;
@@ -244,7 +247,7 @@ describe('LicensesDialog', () => {
   });
 
   it('links the project page in a new tab', () => {
-    const { view } = open({ exp: 'web:@example/font-variable@2.1.0' });
+    const { view } = open({ exp: keyOf('@example/font-variable') });
     const link = view.getByRole('link', { name: 'Project page' });
     // "License: …" sits above the project page.
     expect(link.previousElementSibling).toHaveClass('expr');
@@ -258,7 +261,7 @@ describe('LicensesDialog', () => {
   });
 
   it('names a package without license text and without a valid address', () => {
-    const { view } = open({ exp: 'web:no-text@1.0.0' });
+    const { view } = open({ exp: keyOf('no-text') });
     const row = view.getByRole('button', { name: /^no-text/ }).closest('.row') as HTMLElement;
     expect(within(row).getByText('This package has no license text of its own.')).toBeInTheDocument();
     expect(within(row).queryByRole('link')).toBeNull();
@@ -498,7 +501,7 @@ describe('LicensesDialog mobile', () => {
   });
 
   it('expands a row with project page and license text on mobile', () => {
-    const { view } = open({ seg: 'server', exp: 'server:net-core@3.0.1' }, true);
+    const { view } = open({ seg: 'server', exp: keyOf('net-core') }, true);
     const toggle = view.getByRole('button', { name: /^net-core/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const expr = toggle.closest('.row')!.querySelector('.m-list .detail > .expr');
@@ -550,8 +553,8 @@ describe('LicensesDialog texts and accessibility', () => {
 
   it('has no axe violations on desktop and mobile, loaded, expanded, loading and failed', async () => {
     for (const [patch, mobile] of [
-      [{ seg: 'server', exp: 'server:crypto-parts@0.9.0' }, false],
-      [{ exp: 'web:@example/font-variable@2.1.0' }, true],
+      [{ seg: 'server', exp: keyOf('crypto-parts') }, false],
+      [{ exp: keyOf('@example/font-variable') }, true],
       [{ status: 'busy', list: null }, false],
       [{ status: 'offline', list: null }, true],
     ] as [Partial<LicenseInput>, boolean][]) {

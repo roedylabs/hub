@@ -152,9 +152,9 @@ export function parseLicenseList(data: unknown): LicenseList | null {
   return { packages, texts, incomplete: data.incomplete === true };
 }
 
-/** Key of a row, unique per list (`parseLicenseList`). */
+/** Key of a row, unique per list (`parseLicenseList`) whatever characters an app's names and versions have. */
 function rowKey(p: Pick<LicensePackage, 'origin' | 'name' | 'version'>): string {
-  return `${p.origin}:${p.name}@${p.version}`;
+  return JSON.stringify([p.origin, p.name, p.version]);
 }
 
 /** Loading including the body waits at most this long, then it counts as without a response. */
