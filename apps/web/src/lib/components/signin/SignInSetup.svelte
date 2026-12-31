@@ -13,13 +13,12 @@
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { isSetupMobile, ui } from '@roedy/ui';
+  import { isSetupMobile, shake, ui } from '@roedy/ui';
   import StepCodes from '#lib/components/setup/StepCodes.svelte';
   import StepMfa from '#lib/components/setup/StepMfa.svelte';
   import { SetupTargets } from '#lib/components/setup/targets.ts';
   import type { LoginFlow } from '#lib/login.svelte.ts';
   import { MfaSetupFlow } from '#lib/mfa-setup.svelte.ts';
-  import { shake } from '#lib/shake.ts';
   import type { Focus } from '#lib/wizard.svelte.ts';
 
   interface Props {

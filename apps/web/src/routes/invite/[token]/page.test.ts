@@ -20,7 +20,7 @@ const nav = vi.hoisted(() => ({
 vi.mock('$app/navigation', () => ({ goto: nav.goto }));
 vi.mock('$app/state', () => ({ page: nav.page }));
 const shake = vi.hoisted(() => vi.fn());
-vi.mock('#lib/shake.ts', () => ({ shake }));
+vi.mock('@roedy/ui', async (importOriginal) => ({ ...(await importOriginal<typeof import('@roedy/ui')>()), shake }));
 
 /** The public configuration as the server sends it. */
 const CONFIG: PublicConfig = { setup_required: false };

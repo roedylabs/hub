@@ -15,7 +15,6 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import StepAdmin from '#lib/components/setup/StepAdmin.svelte';
   import StepCodes from '#lib/components/setup/StepCodes.svelte';
   import StepMfa from '#lib/components/setup/StepMfa.svelte';
@@ -23,11 +22,10 @@
   import StepReview from '#lib/components/setup/StepReview.svelte';
   import StepToken from '#lib/components/setup/StepToken.svelte';
   import { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { isSetupMobile, NET_PROBE_MS, Reconnect, ui } from '@roedy/ui';
+  import { isSetupMobile, NET_PROBE_MS, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
   import { choicesOf, SetupFlow, storeChoice, type Focus } from '#lib/setup.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
-  import { shake } from '#lib/shake.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
   import { guest } from '#lib/state/guest.svelte.ts';

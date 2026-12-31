@@ -14,9 +14,8 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { AppIcon, Icon, LoadCard, plainClick, Reconnect, ui } from '@roedy/ui';
+  import { AppIcon, Icon, LoadCard, NoConnection, plainClick, Reconnect, ui } from '@roedy/ui';
   import { LOGOS } from '#lib/brand.ts';
-  import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { HomePage, homeValues } from '#lib/home.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';

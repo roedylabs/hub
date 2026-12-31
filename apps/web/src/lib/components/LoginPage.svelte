@@ -20,7 +20,6 @@
 -->
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import SignInCode from '#lib/components/signin/SignInCode.svelte';
   import SignInEmail from '#lib/components/signin/SignInEmail.svelte';
   import SignInForgot from '#lib/components/signin/SignInForgot.svelte';
@@ -33,13 +32,12 @@
   import { SignInTargets } from '#lib/components/signin/targets.ts';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { isSetupMobile, Reconnect, ui } from '@roedy/ui';
+  import { isSetupMobile, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
   import { LoginFlow, type Field, type LoginPageValues, type LoginRoute } from '#lib/login.svelte.ts';
   import { leaveTo } from '#lib/navigate.ts';
   import { isReauth, nextOf } from '#lib/next.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
-  import { shake } from '#lib/shake.ts';
   import { forgetAccount, loadSession, signOut } from '#lib/state/account.ts';
   import { session } from '#lib/state/session.svelte.ts';
 

@@ -165,8 +165,9 @@ const TEXTS = {
     badDoc: m.login_doc_linkbad({}, german),
     badText: m.login_link_bad_text({}, german),
     newLink: m.login_new_link({}, german),
-    net: m.net_title({}, german),
-    netText: `${m.net_text_reset({}, german)} ${m.net_kept({}, german)}`,
+    // The title and what is kept: the message's own texts (`@roedy/ui`).
+    net: 'Keine Verbindung',
+    netText: `${m.net_text_reset({}, german)} Ihre Angaben bleiben erhalten.`,
   },
 } satisfies Record<Lang, Record<string, string>>;
 type Word = keyof (typeof TEXTS)['en'];

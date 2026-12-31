@@ -1,12 +1,12 @@
 /**
- * Shake on rejected input on the guest pages (setup, sign-in and
- * invitation): card sideways, tile of the graphic rotated. Uses Web
- * Animations; the CSS rule for "animations off" does not cover it, hence
- * the check here.
+ * The shake of a rejected input (a setup, the hub's sign-in and invitation)
+ * and of "No connection" when "Try now" got no answer: the card sideways, the
+ * tile of its graphic rotated. Uses Web Animations; the CSS rule for
+ * "animations off" does not cover it, hence the check here.
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/shake.ts`).
  */
-import { ui } from '@roedy/ui';
+import { ui } from './state/ui.svelte.ts';
 
 /**
  * `turns`: the tile's angles in degrees through the wobble (the sign-in's tile rests tilted at −6°, so its wobble

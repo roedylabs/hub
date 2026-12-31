@@ -1,42 +1,64 @@
 <!--
-  "No connection" of the guest pages (`Reconnect`; the page passes its own
-  probe: the setup status, or `public/config`): the screen behind blurs and
-  pales, the message sits centred in front of it and covers everything, so
-  nothing behind it takes input: the header, the tabs and an open sheet too,
-  whichever part of the page shows it. Calm, not alarming, and it says what is
-  going on: a small scene shows this device and the server with the line
-  between them broken (a rose plug chip in the gap); while checking the line
-  runs in the accent towards the server and the chip spins. Under the text,
-  which says how the page's flow goes on, a quiet green line says nothing
-  entered is lost; a status panel counts down to the next attempt, its bar
-  running empty (sweeping while checking); "Try now" attempts at once. Panel
-  and button never change size, so nothing moves between waiting and
-  checking. The focus moves to the button and stays there, with Tab and with a
-  press beside it; closing puts it back, in a question onto the dialog, which
-  then places it itself. In a window too low for all of it everything scrolls
-  but the button (`DialogRoom`), with the arrow keys too.
+  "No connection" over the whole page while the page's `Reconnect` is open (its
+  `probe` is the page's own: a request that the server answers in any state):
+  the screen behind blurs and pales, the message sits centred in front of it
+  and covers everything, so nothing behind it takes input: the header, the tabs
+  and an open sheet too, whichever part of the page shows it. Calm, not
+  alarming, and it says what is going on: a small scene shows this device and
+  the server with the line between them broken (a rose plug chip in the gap);
+  while checking the line runs in the accent towards the server and the chip
+  spins. Under the text, which says how the page's flow goes on, a quiet green
+  line says nothing entered is lost; a status panel counts down to the next
+  attempt, its bar running empty (sweeping while checking); "Try now" attempts
+  at once. Panel and button never change size, so nothing moves between waiting
+  and checking. The focus moves to the button and stays there, with Tab and
+  with a press beside it; closing puts it back, in a question onto the dialog,
+  which then places it itself. In a window too low for all of it everything
+  scrolls but the button (`DialogRoom`), with the arrow keys too.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/NoConnection.svelte`),
   in the setup's design.
 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { DialogRoom, errorTones, Icon, type Reconnect, ui, waitText } from '@roedy/ui';
-  import { m } from '#lib/paraglide/messages.js';
+  import Icon from './Icon.svelte';
+  import { DialogRoom } from '../dialog-room.svelte.ts';
+  import { texts } from '../i18n.ts';
+  import type { Reconnect } from '../no-connection.svelte.ts';
+  import { ui } from '../state/ui.svelte.ts';
+  import { errorTones } from '../theme.ts';
+  import { waitText } from '../wait.ts';
+
+  const t = texts({
+    en: {
+      checking: 'Checking the connection …',
+      kept: 'Your details are kept.',
+      next: ({ time }: { time: string }) => `Trying again in ${time}`,
+      title: 'No connection',
+      try_now: 'Try now',
+    },
+    de: {
+      checking: 'Verbindung wird geprüft …',
+      kept: 'Ihre Angaben bleiben erhalten.',
+      next: ({ time }) => `Neuer Versuch in ${time}`,
+      title: 'Keine Verbindung',
+      try_now: 'Jetzt versuchen',
+    },
+  });
 
   let {
     net,
     box = $bindable(),
     text,
-    kept = m.net_kept(),
+    kept,
     device = 'ti-device-desktop',
   }: {
     net: Reconnect;
     box?: HTMLDivElement | undefined;
     /** Text under the title: check the connection, and how the page's flow goes on. */
     text: string;
-    /** The quiet green line: what is kept (default: "Your details are kept."). */
-    kept?: string;
+    /** The quiet green line: what is kept ("Your details are kept." unless given). */
+    kept?: string | undefined;
     /** The icon of this device in the scene (on the phone in the hub's frame: `ti-device-mobile`). */
     device?: 'ti-device-desktop' | 'ti-device-mobile';
   } = $props();
@@ -46,7 +68,9 @@
   const low = new DialogRoom();
 
   const busy = $derived(net.busy);
-  const status = $derived(busy ? m.net_checking() : m.net_next({ time: waitText(Math.max(1, net.left)) }));
+  const status = $derived(busy ? t.checking() : t.next({ time: waitText(Math.max(1, net.left)) }));
+  /** What the green line says: the page's own words, or the message's. */
+  const line = $derived(kept ?? t.kept());
   /** The bar of the status panel runs empty towards the next attempt. */
   const barW = $derived(
     busy ? '34%' : `${((100 * Math.min(net.left, net.total)) / Math.max(1, net.total)).toFixed(2)}%`,
@@ -143,9 +167,9 @@
           </span>
           <span class="end there"><Icon name="ti-server" /></span>
         </div>
-        <h2 id="net-t">{m.net_title()}</h2>
-        <p id="net-d">{text} <span class="sr-only">{kept}</span></p>
-        <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{kept}</span>
+        <h2 id="net-t">{t.title()}</h2>
+        <p id="net-d">{text} <span class="sr-only">{line}</span></p>
+        <span class="kept-line" aria-hidden="true"><Icon name="ti-circle-check" />{line}</span>
         <div class="panel">
           <span class="panel-status"><Icon name={busy ? 'ti-refresh' : 'ti-clock'} /><span>{status}</span></span>
           <span class="track-bar" aria-hidden="true">
@@ -162,7 +186,7 @@
             onclick={() => void net.attempt(true)}
           >
             <span class="bi" class:spinning={busy}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span><span>
-              {busy ? m.net_checking() : m.net_retry()}
+              {busy ? t.checking() : t.try_now()}
             </span>
           </button>
         </div>

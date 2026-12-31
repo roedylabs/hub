@@ -7,7 +7,7 @@
  *
  * The component gives the dialog its largest height and marks its parts; how
  * they look while it is `tight` is in its styles (`SettingsDialog`,
- * `ConfirmDialog`, the hub's "No connection"):
+ * `ConfirmDialog`, `NoConnection`):
  *
  * - `{@attach low.room}` on what scrolls, with one child that holds everything.
  *   The buttons are in there too, so that the arrow keys scroll it from them.

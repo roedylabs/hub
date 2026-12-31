@@ -22,13 +22,21 @@
   import type { Attachment } from 'svelte/attachments';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { FieldMessage, Icon, type IconName, isSetupMobile, Reconnect, ui, waitText } from '@roedy/ui';
-  import NoConnection from '#lib/components/auth/NoConnection.svelte';
+  import {
+    FieldMessage,
+    Icon,
+    type IconName,
+    isSetupMobile,
+    NoConnection,
+    Reconnect,
+    shake,
+    ui,
+    waitText,
+  } from '@roedy/ui';
   import SignInShell from '#lib/components/signin/SignInShell.svelte';
   import { EmailConfirmFlow } from '#lib/email-confirm.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
-  import { shake } from '#lib/shake.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
   const token = $derived(page.url.searchParams.get('token') ?? '');

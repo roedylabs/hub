@@ -45,7 +45,7 @@ export default ({ mock, fill, submit, button, fits, pending, silentFrom, NO_MAIL
   };
   /** "No connection": the page's time stands still, so that no attempt starts during the checks. */
   const offline = async (page, m) => {
-    await page.getByRole('alertdialog', { name: m.net_title }).waitFor();
+    await page.getByRole('alertdialog', { name: m === de ? 'Keine Verbindung' : 'No connection' }).waitFor();
     await page.clock.setFixedTime(await page.evaluate(() => Date.now()));
   };
 

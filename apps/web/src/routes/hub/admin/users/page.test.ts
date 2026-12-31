@@ -4,8 +4,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
-import { network, Reconnect, ui } from '@roedy/ui';
-import NoConnection from '#lib/components/auth/NoConnection.svelte';
+import { network, NoConnection, Reconnect, ui } from '@roedy/ui';
 import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { pairedApp, pendingApp } from '#lib/test/apps.ts';

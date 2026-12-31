@@ -101,6 +101,7 @@
     type HeaderBrand,
     type HeaderValues,
     network,
+    NoConnection,
     Reconnect,
     avatarColors,
     scrollbar,
@@ -127,7 +128,6 @@
   import { shownEntries } from '#lib/apps.ts';
   import { areaAccent } from '#lib/area.ts';
   import { LOGOS, type HubEntryKey } from '#lib/brand.ts';
-  import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import HubBell from '#lib/components/HubBell.svelte';
   import HubSearchField from '#lib/components/search/HubSearchField.svelte';
   import HubSearchScreen from '#lib/components/search/HubSearchScreen.svelte';

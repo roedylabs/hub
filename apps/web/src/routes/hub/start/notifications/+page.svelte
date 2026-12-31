@@ -27,6 +27,7 @@
     loadFailText,
     network,
     NetworkError,
+    NoConnection,
     radiogroup,
     Reconnect,
     Skeleton,
@@ -37,7 +38,6 @@
   import { BELL_MESSAGES } from '../../../../frame/messages.ts';
   import { ALL, byDay, newest, sourceOf, when, type NotificationItem } from '../../../../frame/notifications.ts';
   import { dateTime, onTimeFormat, timeFormat } from '../../../../frame/time.ts';
-  import NoConnection from '#lib/components/auth/NoConnection.svelte';
   import { keepPlace } from '#lib/keep-place.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
