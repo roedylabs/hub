@@ -15,7 +15,9 @@
  *   "More actions" → source), or the toast that has it goes, focus returns to
  *   the dialog.
  * - On close focus jumps to the element that had it before,
- *   unless someone has moved it elsewhere meanwhile.
+ *   unless someone has moved it elsewhere meanwhile. If the page has built
+ *   that one anew under the dialog (a settings page in another width), it goes
+ *   to its successor: the element with its ID.
  *
  * Several open dialogs (level 2 sheet, confirmation above a dialog)
  * form a stack: only the topmost traps focus, everything below is
@@ -30,6 +32,8 @@ import type { Attachment } from 'svelte/attachments';
 interface Trap {
   node: HTMLElement;
   opener: HTMLElement | null;
+  /** The page it was opened on: on another one an ID may be for something else. */
+  path: string;
   observer: MutationObserver;
 }
 
@@ -208,13 +212,19 @@ function onTab(event: KeyboardEvent, current: Trap): void {
 }
 
 function restore(trap: Trap): void {
-  const { node, opener } = trap;
+  const { node, opener, path } = trap;
   // Free for returning: focus still in the dialog, on `body` or only on the dialog below itself
   // (the level 1 sheet focuses itself as soon as it is in front again) – not on a chosen target.
   const free = () => lost(node) || document.activeElement === top()?.node;
   if (!opener || !free()) return;
   const go = () => {
-    if (opener.isConnected && !isInert(opener)) opener.focus({ preventScroll: true });
+    const rebuilt = !opener.isConnected && path === location.pathname;
+    const target = rebuilt ? document.getElementById(opener.id) : opener;
+    if (!target?.isConnected || isInert(target)) return;
+    // The page stays where it is; only what it has built anew may be elsewhere by now, out of sight. Not left to
+    // `focus`: WebKit scrolls a moment later, and by then a dialog that takes a sheet's place has the focus.
+    target.focus({ preventScroll: true });
+    if (rebuilt) target.scrollIntoView?.({ block: 'nearest' });
   };
   go();
   // The opener still lies behind a sheet that Svelte releases in a moment (`behind`).
@@ -233,7 +243,7 @@ function setUp(node: HTMLElement): () => void {
     const now = document.activeElement;
     if (!now || now === document.body) node.focus({ preventScroll: true });
   });
-  const trap: Trap = { node, opener, observer };
+  const trap: Trap = { node, opener, path: location.pathname, observer };
   observer.observe(node, { childList: true, subtree: true });
 
   if (!stack.length) document.addEventListener('keydown', onKey);

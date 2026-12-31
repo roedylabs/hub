@@ -20,7 +20,7 @@
     "build": "pnpm -r --if-present run build",
     "e2e": "scripts/e2e.sh",
     "e2e:host": "scripts/e2e.sh --host",
-    "licenses:server": "mkdir -p target && cargo about generate --format json --locked -o target/licenses-server.json"
+    "licenses:server": "cargo fetch --locked && mkdir -p target && cargo about generate -c about.toml --manifest-path crates/server/Cargo.toml --features embed-web --locked --offline --fail --format json -o target/licenses-server.json"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

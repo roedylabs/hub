@@ -155,11 +155,17 @@ cosign verify ghcr.io/roedylabs/hub:0.1.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-**Building it yourself:** `just dist` (needs [Zig](https://ziglang.org), `cargo-zigbuild`, `cargo-auditable` and the
-Rust targets `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`; `just dist x86_64-unknown-linux-musl` for
-one), then `just image` or `docker buildx build --platform linux/amd64,linux/arm64 .`. The Dockerfile only packages
-the binaries from `dist/`. `just smoke` runs the image's smoke test, `just smoke-compose` the one of the Compose setup
-(with `just dist-example` and `just image-example` for the example app).
+**Licences:** the hub is free software under the [AGPL-3.0](../LICENSE). It carries the licence texts of everything in it
+that others wrote; read them under Administration › Apps › Roedy Hub, or fetch them without signing in from
+`https://<your host>/_hub/licenses.json`. The archives of a release have the hub's licence and that list next to the
+binary.
+
+**Building it yourself:** `just dist` (needs [Zig](https://ziglang.org), `cargo-zigbuild`, `cargo-auditable`,
+`cargo-about` for the licence texts of the Rust crates, and the Rust targets `x86_64-unknown-linux-musl` and
+`aarch64-unknown-linux-musl`; `just dist x86_64-unknown-linux-musl` for one), then `just image` or
+`docker buildx build --platform linux/amd64,linux/arm64 .`. The Dockerfile only packages the binaries from `dist/`.
+`just smoke` runs the image's smoke test, `just smoke-compose` the one of the Compose setup (with `just dist-example`
+and `just image-example` for the example app).
 
 ### Behind your own proxy
 

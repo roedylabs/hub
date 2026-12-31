@@ -21,11 +21,13 @@ check:
     pnpm check
     pnpm test
 
-# Build the web app (apps/web/build, embedded by `just dist`)
+# Build the web app with the license texts of the web packages and the crates (apps/web/build, embedded by `just dist`; needs cargo-about, `pnpm build` alone does without the crates)
 web:
-    pnpm build
+    @cargo about --version >/dev/null 2>&1 || { echo "cargo-about is missing, and the hub must not go out without the license texts of its crates: cargo install --locked cargo-about@0.9.2" >&2; exit 1; }
+    pnpm licenses:server
+    ROEDY_SERVER_LICENSES="{{ justfile_directory() }}/target/licenses-server.json" pnpm build
 
-# Hub binaries with embedded web app to dist/<amd64|arm64>/roedy-hub (needs zig, cargo-zigbuild, cargo-auditable and the rustup targets; default both targets)
+# Hub binaries with embedded web app to dist/<amd64|arm64>/roedy-hub (needs zig, cargo-zigbuild, cargo-auditable, cargo-about and the rustup targets; default both targets)
 dist *targets=targets: web
     rm -rf dist/amd64/roedy-hub dist/arm64/roedy-hub
     # One call for all targets: the LTO steps (codegen-units = 1) run in parallel.

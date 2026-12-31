@@ -29,9 +29,11 @@
     level?: 1 | 2 | 3;
     /** A level 2 sheet lies above. */
     behind?: boolean;
+    /** Always as high as it may get: its content changes while it is used (a search). */
+    tall?: boolean | undefined;
   }
 
-  let { label, onclose, children, level = 1, behind = false }: Props = $props();
+  let { label, onclose, children, level = 1, behind = false, tall = false }: Props = $props();
 
   let panel: HTMLDivElement | undefined = $state();
   let scrim: HTMLDivElement | undefined = $state();
@@ -80,7 +82,7 @@
 ></div>
 <!-- Behind a level 2 sheet neither operable nor visible to screen readers. -->
 <div
-  class={['sheet', { top: level === 2, own: level === 3, behind }]}
+  class={['sheet', { top: level === 2, own: level === 3, behind, tall }]}
   inert={behind}
   role="dialog"
   aria-modal="true"
@@ -146,6 +148,10 @@
 
   .sheet.behind {
     transform: translateY(-10px) scale(0.93);
+  }
+
+  .sheet.tall {
+    height: 100%;
   }
 
   .grip {

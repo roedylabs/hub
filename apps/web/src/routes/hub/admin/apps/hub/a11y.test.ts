@@ -1,17 +1,20 @@
 /**
  * axe-core over the hub's page in Administration › Apps in every state (with
  * a newer version, up to date, the users not loaded or still loading,
- * skeleton), desktop and phone, light and dark. The colour contrast is left to
- * the browser audit (`scripts/a11y/scenarios/apps.mjs`).
+ * skeleton, with the dialog of the licenses), desktop and phone, light and
+ * dark. The colour contrast is left to the browser audit
+ * (`scripts/a11y/scenarios/apps.mjs` and `licenses.mjs`).
  */
-import { within, type RenderResult } from '@testing-library/svelte';
+import { fireEvent, within, type RenderResult } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { licenses } from '#lib/licenses.ts';
 import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { violations } from '@roedy/ui/testing';
+import { LICENSES } from '#lib/test/licenses.ts';
 import { renderSignedIn, resetSignedIn, setPhone, TEST_USER, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { HUB, updatesView } from '#lib/test/updates.ts';
-import Page from './+page.svelte';
+import DialogHost from './DialogHost.svelte';
 
 const USERS = [
   { ...TEST_USER, role: 'admin' },
@@ -21,6 +24,7 @@ const USERS = [
 afterEach(() => {
   vi.useRealTimers();
   resetSignedIn();
+  licenses.reset();
   delete document.documentElement.dataset.mode;
 });
 
@@ -52,6 +56,13 @@ const CASES: Record<string, Case> = {
     routes: () => ({ 'GET users': [() => new Promise(() => {})] }),
     then: (v) => v.findByText('Loading data …'),
   },
+  licenses: {
+    routes: () => ({ 'GET /_hub/licenses.json': [{ body: LICENSES }] }),
+    then: async (v) => {
+      await fireEvent.click(await v.findByRole('link', { name: 'Licenses of all packages' }));
+      await fireEvent.click(await v.findByRole('button', { name: /^net-core/ }));
+    },
+  },
 };
 
 describe('Administration › Apps › the hub accessibility (axe)', () => {
@@ -63,7 +74,7 @@ describe('Administration › Apps › the hub accessibility (axe)', () => {
         setPhone(phone);
         const { routes, late, then } = CASES[name] as Case;
         if (late) vi.useFakeTimers();
-        const view = renderSignedIn(Page, {
+        const view = renderSignedIn(DialogHost, {
           path: '/hub/admin/apps/hub',
           api: {
             'GET users': [{ body: { users: USERS } }],

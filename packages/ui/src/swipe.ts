@@ -426,11 +426,15 @@ export function dragSheet(get: () => SheetDrag | null): Attachment<HTMLElement> 
     /** Ends the tracking of the current pointer when the attachment goes away during the gesture. */
     let cancel: (() => void) | null = null;
 
-    /** Vertical movement the panel takes on touch: anywhere, inside scrolled content only downwards from its top. */
+    /**
+     * Vertical movement the panel takes on touch: anywhere, inside scrolled content only downwards from its top – and
+     * from that of all the content around it (a text that scrolls in a list).
+     */
     const owns = (target: Element, dx: number, dy: number): boolean => {
       if (Math.abs(dx) > Math.abs(dy)) return false;
-      const sc = scroller(target, el);
-      return !sc || (dy > 0 && sc.scrollTop <= 0);
+      for (let sc = scroller(target, el); sc; sc = sc.parentElement && scroller(sc.parentElement, el))
+        if (dy <= 0 || sc.scrollTop > 0) return false;
+      return true;
     };
 
     // The panel has `touch-action: pan-y` so that its content scrolls natively; the browser would then also

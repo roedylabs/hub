@@ -115,6 +115,15 @@ describe('dragSheet', () => {
     window.dispatchEvent(new MouseEvent('click'));
   }
 
+  /** Touch event at (x, y) on `target`; returns whether the gesture kept it from the browser. */
+  function touch(type: string, x: number, y: number, target: Element): boolean {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    const touches = type === 'touchmove' ? [{ clientX: x, clientY: y }] : [];
+    Object.assign(e, { touches });
+    target.dispatchEvent(e);
+    return e.defaultPrevented;
+  }
+
   it('follows downwards, fades the backdrop and closes the layer via the backdrop when released beyond 30 %', () => {
     vi.useFakeTimers();
     const { scrim, el, closed } = sheet();
@@ -287,6 +296,29 @@ describe('dragSheet', () => {
     expect(el.style.translate).toBe('');
   });
 
+  it('leaves a text at its top to the browser as long as the list around it is scrolled', () => {
+    vi.useFakeTimers();
+    const { list, row } = sheet({ animations: false }, 50);
+    row.insertAdjacentHTML('afterend', '<pre style="overflow: auto">License</pre>');
+    const text = list.querySelector('pre')!;
+    Object.defineProperty(text, 'scrollHeight', { value: 600 });
+    Object.defineProperty(text, 'clientHeight', { value: 200 });
+    const takes = (dy: number) => {
+      pointer('pointerdown', 100, 100, text);
+      const taken = touch('touchmove', 100, 100 + dy, text);
+      pointer('pointercancel', 100, 100 + dy);
+      touch('touchcancel', 100, 100 + dy, text);
+      return taken;
+    };
+    // Down the list goes on scrolling, from the text's own top as from below it.
+    expect(takes(12)).toBe(false);
+    list.scrollTop = 0;
+    expect(takes(12)).toBe(true);
+    expect(takes(-12)).toBe(false);
+    text.scrollTop = 30;
+    expect(takes(12)).toBe(false);
+  });
+
   it('ignores sideways movement, fields and a missing gesture', () => {
     vi.useFakeTimers();
     const { el } = sheet();
@@ -308,15 +340,6 @@ describe('dragSheet', () => {
     expect(off.el.style.translate).toBe('');
     expect(off.closed).not.toHaveBeenCalled();
   });
-
-  /** Touch event at (x, y) on `target`; returns whether the gesture kept it from the browser. */
-  function touch(type: string, x: number, y: number, target: Element): boolean {
-    const e = new Event(type, { bubbles: true, cancelable: true });
-    const touches = type === 'touchmove' ? [{ clientX: x, clientY: y }] : [];
-    Object.assign(e, { touches });
-    target.dispatchEvent(e);
-    return e.defaultPrevented;
-  }
 
   it('keeps a vertical touch on the panel from the browser, so it follows wherever it is held', () => {
     vi.useFakeTimers();

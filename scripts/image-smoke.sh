@@ -4,9 +4,9 @@
 # containers with named volumes and the restrictions of deploy/compose.yml:
 #
 # - TLS off (ROEDY_TLS=off): waits for the HEALTHCHECK and checks user and
-#   privileges of the process, the endpoints, the embedded SPA, the internal
-#   listener (listening, but neither exposed nor on the public port), setup
-#   token, version and the idle memory.
+#   privileges of the process, the endpoints, the embedded SPA, the license
+#   texts, the internal listener (listening, but neither exposed nor on the
+#   public port), setup token, version and the idle memory.
 # - TLS from files (ROEDY_TLS=files, a self-signed certificate from
 #   scripts/test-cert.sh): the HEALTHCHECK over TLS, user and privileges,
 #   HTTPS on 8443 with that certificate for the public host only (SNI), HSTS,
@@ -155,6 +155,14 @@ check "asset from index.html ($asset)" sh -c "curl -fsS -D - -o /dev/null '$url$
 # SvelteKit's startup script is inline; the CSP must name its hash.
 check "CSP with the hash of the startup script" sh -c "curl -fsS -D - -o /dev/null '$url/' | grep -qi \"^content-security-policy: .*script-src 'self' 'sha256-\""
 check "key file created in the data directory" sh -c "docker logs '$name' 2>&1 | grep -q 'secret.key (newly created)'"
+# The license texts of what others wrote: packages of the web app, crates, and
+# the parts no lockfile names (apps/web/vite/licenses.ts).
+licenses=$(body /_hub/licenses.json || true)
+licensed() { printf '%s' "$licenses" | grep -qF "\"name\":\"$1\""; }
+for part in svelte @tabler/icons-svelte-runes @fontsource/young-serif @inlang/paraglide-js \
+  axum ring mimalloc "Rust standard library" musl; do
+  check "$part in /_hub/licenses.json" licensed "$part"
+done
 
 # The internal listener: not published, not on the public port, but listening
 # for the apps on the container's network (its address is reachable from the

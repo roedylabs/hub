@@ -1,17 +1,24 @@
 <!--
   Licenses dialog: all third-party packages from `licenses.json` with search,
-  segment "Web app | Server" and expandable rows with the license texts.
+  segment "All | Web app | Server" and expandable rows with the license texts.
   Values `lic` from `licenseValues()` in `licenses.svelte.ts`. The layout
   shows the dialog via `ui.pageDialog`: on desktop the component draws
   backdrop and dialog, on mobile the layout renders it in the sheet (then only
-  the content). Escape closes (layout); the focus trap of the dialog or sheet
-  handles returning to the row on close.
+  the content; `tall`, so that the sheet does not shrink with the matches).
+  The head and the search stay above the list; in a window too low for that (a
+  phone held sideways, its keyboard) everything scrolls, and the search field
+  is in sight when the keyboard opens (`keepSearch`) and while one types. A new
+  search or section starts at its first package. What failed without a
+  connection loads by itself once that is back. Escape closes (layout), × in
+  the sheet lets it glide down first (`sheetClose()`); the focus trap of the
+  dialog or sheet handles returning to the row on close.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/LicensesDialog.svelte`)
   with its own texts.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import { focustrap } from '../actions/focustrap.ts';
   import { radiogroup } from '../actions/radiogroup.ts';
   import { scrollbar } from '../actions/scrollbar.ts';
@@ -19,6 +26,10 @@
   import { texts } from '../i18n.ts';
   import type { IconName } from '../icons.ts';
   import type { LicenseValues } from '../licenses.svelte.ts';
+  import { sheetClose } from '../sheet-close.ts';
+  import { network } from '../state/network.svelte.ts';
+  import { ui } from '../state/ui.svelte.ts';
+  import { dialogButtons, sheetButtons } from '../toast-lift.svelte.ts';
   import Icon from './Icon.svelte';
 
   const t = texts({
@@ -37,22 +48,62 @@
   let dialog: HTMLDivElement | undefined = $state();
   let heading: HTMLHeadingElement | undefined = $state();
   let search: HTMLInputElement | undefined = $state();
+  let sections: HTMLDivElement | undefined = $state();
+  let list: HTMLDivElement | undefined = $state();
+
+  /** The sheet around it closes gliding down; without one `lic.close` at once. */
+  const glide = sheetClose();
+
+  /** Brings all of the search field into sight, with its ring; as one types, the browser brings only the caret. */
+  const showSearch = () => search?.scrollIntoView?.({ block: 'nearest' });
+
+  /**
+   * On what scrolls around the search field: when the keyboard takes room from it, the field it is for stays in sight.
+   * Once that room is back, or a package gets another height, nothing moves: the list may be scrolled far from there.
+   * (`DialogRoom` brings a field back each time; that is for a form, all of it hardly higher than the window.)
+   */
+  const keepSearch: Attachment<HTMLElement> = (room) => {
+    if (typeof ResizeObserver !== 'function') return;
+    let height = room.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const less = room.clientHeight < height;
+      height = room.clientHeight;
+      if (less && search?.matches(':focus')) showSearch();
+    });
+    observer.observe(room);
+    return () => observer.disconnect();
+  };
+
+  /** In a sheet its body scrolls. */
+  const inSheet: Attachment<HTMLElement> = (top) => keepSearch(top.parentElement!);
 
   // On open: on desktop to the dialog, on mobile to the heading (no keyboard).
   onMount(() => {
     (mobile ? heading : dialog)?.focus({ preventScroll: true });
+    return network.onReturn(() => {
+      if (lic.offline) lic.retry();
+    });
   });
 
-  // On mobile focus stays on the heading after "Try again"; the button disappears while loading.
+  // After "Try again" focus goes back there; the button disappears while loading.
   function retry() {
     lic.retry();
-    if (mobile) heading?.focus({ preventScroll: true });
+    (mobile ? heading : dialog)?.focus({ preventScroll: true });
   }
 
-  // On desktop once into the search field as soon as the list is loaded – unless focus is already on an element in the dialog.
+  /** Another search or section starts at its first package; in a sheet the list itself does not scroll. */
+  function toStart() {
+    if (!list) return;
+    list.scrollTop = 0;
+    if (mobile && sections && list.getBoundingClientRect().top < sections.getBoundingClientRect().bottom)
+      list.scrollIntoView?.({ block: 'start' });
+  }
+
+  // On desktop once into the search field as soon as the list is loaded – unless focus is already on an element in the
+  // dialog, or it would open the keyboard over the list (touch).
   let searched = false;
   $effect(() => {
-    if (mobile || !search || searched) return;
+    if (mobile || ui.isTablet || !search || searched) return;
     searched = true;
     const active = document.activeElement;
     if (!active || active === document.body || active === dialog) search.focus();
@@ -70,7 +121,9 @@
       <div class={['sub', { m: mobile }]}>{lic.sub}</div>
     </div>
     {#if mobile}
-      <button type="button" class="close m" aria-label={t.close()} onclick={lic.close}><Icon name="ti-x" /></button>
+      <button type="button" class="close m" aria-label={t.close()} onclick={() => (glide ?? lic.close)()}>
+        <Icon name="ti-x" />
+      </button>
     {:else}
       <button
         type="button"
@@ -87,23 +140,39 @@
 
 {#snippet tools()}
   <div class={['search', { m: mobile }]}>
-    <span class="search-icon"><Icon name="ti-search" /></span>
     <input
       bind:this={search}
       value={lic.q}
-      oninput={(e) => lic.onQ(e.currentTarget.value)}
+      oninput={(e) => {
+        lic.onQ(e.currentTarget.value);
+        toStart();
+        showSearch();
+      }}
       placeholder={lic.ph}
       aria-label={lic.ph}
+      autocomplete="off"
+      autocapitalize="none"
+      spellcheck="false"
     />
+    <span class="search-icon"><Icon name="ti-search" /></span>
   </div>
-  <div class={['segs', { m: mobile }]} role="radiogroup" aria-label={t.origin()} {@attach radiogroup()}>
+  <div
+    bind:this={sections}
+    class={['segs', { m: mobile }]}
+    role="radiogroup"
+    aria-label={t.origin()}
+    {@attach radiogroup()}
+  >
     {#each lic.segs as g (g.id)}
       <button
         type="button"
         class={['seg', { on: g.on === 'true' }]}
         role="radio"
         aria-checked={g.on}
-        onclick={g.onClick}
+        onclick={() => {
+          g.onClick();
+          toStart();
+        }}
       >
         {g.label} <span class="n">{g.n}</span>
       </button>
@@ -117,7 +186,7 @@
     <div class="card-title">{title}</div>
     <div class="card-text">{text}</div>
     {#if alert}
-      <button type="button" class="retry" onclick={retry}><Icon name="ti-refresh" />{t.retry()}</button>
+      <button type="button" class="act" onclick={retry}><Icon name="ti-refresh" />{t.retry()}</button>
     {/if}
   </div>
 {/snippet}
@@ -137,7 +206,10 @@
   {#each lic.rows as r (r.key)}
     <div class={['row', { on: r.on }]}>
       <button type="button" class="toggle" aria-expanded={r.exp} onclick={r.toggle}>
-        <span class="pkg"><span class="name">{r.name}</span> <span class="ver">{r.version}</span></span>
+        <span class="pkg">
+          <span class="name">{r.name}</span>
+          {#if r.version}<span class="ver">{r.version}</span>{/if}
+        </span>
         <span class="tag">{r.lic}</span>
         <span class="chev"><Icon name="ti-chevron-down" /></span>
       </button>
@@ -163,7 +235,17 @@
 {/snippet}
 
 {#if !mobile}
-  <div class="scrim" role="presentation" onmousedown={lic.overlay}>
+  <div class="layer">
+    <!-- A press keeps the focus in the dialog. -->
+    <button
+      type="button"
+      class="scrim"
+      data-scrim
+      tabindex="-1"
+      aria-hidden="true"
+      onmousedown={(event) => event.preventDefault()}
+      onclick={lic.close}
+    ></button>
     <div
       bind:this={dialog}
       class="dialog"
@@ -173,43 +255,65 @@
       aria-labelledby="{uid}-t"
       tabindex="-1"
     >
-      {@render head()}
-      {#if lic.ready}<div class="tools">{@render tools()}</div>{/if}
-      <div class="scroll no-scrollbar" {@attach scrollbar}>{@render body()}</div>
+      <div class="room" {@attach keepSearch}>
+        <div class="all">
+          {@render head()}
+          {#if lic.ready}<div class="tools" {@attach dialogButtons}>{@render tools()}</div>{/if}
+          <div bind:this={list} class="scroll no-scrollbar" {@attach scrollbar}>{@render body()}</div>
+        </div>
+      </div>
     </div>
   </div>
 {:else}
-  {@render head()}
-  {#if lic.ready}{@render tools()}{/if}
-  <div class="m-list">{@render body()}</div>
+  <div class="m-top" {@attach sheetButtons(false)} {@attach inSheet}>
+    {@render head()}
+    {#if lic.ready}{@render tools()}{/if}
+  </div>
+  <div bind:this={list} class="m-list">{@render body()}</div>
 {/if}
 
 <style>
+  .layer {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-dialog);
+    display: grid;
+    place-items: center;
+    padding: 24px;
+  }
+
   .scrim {
     position: absolute;
     inset: 0;
-    z-index: 90;
     background: var(--scrim);
-    backdrop-filter: blur(4px);
-    display: grid;
-    place-items: center;
-    padding: 32px;
-    animation: snFade 180ms ease-out;
+    animation: snFade 220ms ease-out;
   }
 
   .dialog {
+    position: relative;
     outline: none;
     width: 100%;
     max-width: 720px;
     height: 100%;
     max-height: 720px;
+    border-radius: var(--radius-sheet);
+    background: var(--pop);
+    color: var(--fg);
+    box-shadow:
+      0 0 0 1px var(--bd),
+      var(--sh3);
+    overflow: hidden;
+    animation: snDlg 300ms var(--ease-pop);
+  }
+
+  .room {
+    height: 100%;
+  }
+
+  .all {
+    height: 100%;
     display: flex;
     flex-direction: column;
-    border-radius: 30px;
-    background: var(--pop);
-    box-shadow: var(--sh3);
-    overflow: hidden;
-    animation: snDlg 300ms cubic-bezier(0.2, 1.2, 0.3, 1);
   }
 
   /* Head */
@@ -218,7 +322,16 @@
     display: flex;
     align-items: flex-start;
     gap: 16px;
-    padding: 22px 16px 14px 26px;
+    padding: 24px 18px 16px 26px;
+  }
+
+  /* Above the packages that scroll under it, with the space below the sections */
+  .m-top {
+    display: flow-root;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--pop);
   }
 
   .head.m {
@@ -236,7 +349,7 @@
     margin: 0;
     font-family: var(--font-serif);
     font-weight: 400;
-    font-size: 22px;
+    font-size: 24px;
     line-height: 1.2;
   }
 
@@ -246,8 +359,8 @@
   }
 
   .sub {
-    margin-top: 4px;
-    font-size: 13.5px;
+    margin-top: 5px;
+    font-size: 14px;
     color: var(--mfg);
   }
 
@@ -257,14 +370,15 @@
   }
 
   .close {
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
     flex-shrink: 0;
+    margin-top: -6px;
     border-radius: 9999px;
     display: grid;
     place-items: center;
     color: var(--mfg);
-    font-size: 19px;
+    font-size: 20px;
     transition:
       background-color var(--dur, 220ms),
       color var(--dur, 220ms);
@@ -278,6 +392,7 @@
   .close.m {
     width: 44px;
     height: 44px;
+    margin-top: 0;
     transition: none;
   }
 
@@ -299,34 +414,44 @@
     padding: 0 16px 12px;
   }
 
+  /* The symbol lies on the field. */
   .search {
-    position: relative;
     flex: 1;
     min-width: 0;
-    display: flex;
+    display: grid;
     align-items: center;
   }
 
+  .search-icon,
+  input {
+    grid-area: 1 / 1;
+  }
+
   .search-icon {
-    position: absolute;
-    left: 16px;
+    justify-self: start;
+    margin-left: 16px;
     display: grid;
     font-size: 18px;
     color: var(--mfg);
     pointer-events: none;
   }
 
+  /* Scrolled into sight with its ring */
   input {
+    scroll-margin: 6px;
     width: 100%;
     height: 44px;
     padding: 0 18px 0 44px;
-    border: 0;
+    border: 1.5px solid var(--bdhi);
     border-radius: 9999px;
     background: var(--surface2);
     font-size: 14.5px;
     font-weight: 600;
     outline: none;
-    transition: box-shadow var(--dur, 220ms);
+    transition:
+      border-color var(--dur, 220ms),
+      box-shadow var(--dur, 220ms),
+      background-color var(--dur, 220ms);
   }
 
   .search.m input {
@@ -335,28 +460,29 @@
     transition: none;
   }
 
-  input:focus-visible {
-    box-shadow:
-      inset 0 0 0 1.5px var(--deep),
-      0 0 0 4px var(--accsoft);
+  input:focus {
+    border-color: var(--deep);
+    background: var(--surface);
+    box-shadow: 0 0 0 4px var(--accsoft);
   }
 
   .segs {
     display: flex;
     gap: 2px;
-    padding: 4px;
+    padding: 3px;
     border-radius: 9999px;
     background: var(--sunken);
+    box-shadow: inset 0 0 0 1px var(--bd);
     flex-shrink: 0;
   }
 
   .segs.m {
-    margin-top: 10px;
+    margin: 10px 0;
   }
 
   /* `lic.segs[].bg`, `.fg`, `.sh` from `on` */
   .seg {
-    height: 36px;
+    height: 38px;
     display: flex;
     align-items: center;
     gap: 7px;
@@ -366,25 +492,34 @@
     color: var(--mfg);
     box-shadow: none;
     font-size: 13.5px;
-    font-weight: 700;
+    font-weight: 800;
     white-space: nowrap;
     transition:
       background-color var(--dur, 220ms),
-      color var(--dur, 220ms);
+      color var(--dur, 220ms),
+      box-shadow var(--dur, 220ms);
   }
 
   .seg.on {
     background: var(--surface);
     color: var(--fg);
-    box-shadow: var(--sh1);
+    box-shadow:
+      inset 0 0 0 1.5px color-mix(in oklab, var(--acc) 70%, transparent),
+      var(--sh1);
+  }
+
+  @media (hover: hover) {
+    .seg:not(.on):hover {
+      color: var(--fg);
+    }
   }
 
   .segs.m .seg {
-    flex: 1;
-    min-width: 0;
-    height: 38px;
+    flex: 1 1 0;
+    min-width: max-content;
+    height: 44px;
     justify-content: center;
-    padding: 0;
+    padding: 0 5px;
     font-size: 14px;
     transition: none;
   }
@@ -410,8 +545,13 @@
   }
 
   .m-list {
-    margin-top: 10px;
     padding-bottom: 6px;
+  }
+
+  /* What takes the focus is scrolled clear of the head and the search above. */
+  .m-list,
+  .m-list :is(.toggle, .site, .text, .act) {
+    scroll-margin-top: 216px;
   }
 
   .skel {
@@ -420,6 +560,8 @@
     align-items: center;
     gap: 12px;
     padding: 0 16px;
+    /* Only once it takes longer (`SKELETON_DELAY`). */
+    animation: snFade 200ms 150ms backwards;
   }
 
   .m-list .skel {
@@ -475,6 +617,11 @@
 
   .card.m.fail {
     padding: 34px 20px;
+  }
+
+  /* Above packages (`lic.note` under "All") */
+  .card:not(:last-child) {
+    margin-bottom: 10px;
   }
 
   .tile {
@@ -533,7 +680,7 @@
     font-size: 14px;
   }
 
-  .retry {
+  .act {
     margin-top: 20px;
     height: 44px;
     display: flex;
@@ -549,15 +696,15 @@
     transition: background-color var(--dur, 220ms);
   }
 
-  .retry :global(svg) {
+  .act :global(svg) {
     font-size: 17px;
   }
 
-  .retry:hover {
+  .act:hover {
     background: var(--sunken);
   }
 
-  .card.m .retry {
+  .card.m .act {
     margin-top: 18px;
     height: 48px;
     padding: 0 20px 0 16px;
@@ -566,20 +713,25 @@
     transition: none;
   }
 
-  .card.m .retry :global(svg) {
+  .card.m .act :global(svg) {
     font-size: 18px;
   }
 
-  .card.m .retry:hover {
+  .card.m .act:hover {
     background: var(--surface);
   }
 
-  .card.m .retry:active {
+  .card.m .act:active {
     background: var(--sunken);
   }
 
-  /* Rows; `lic.rows[].bg` and `.rot` from `on` */
+  /*
+   * Rows; `lic.rows[].bg` and `.rot` from `on`. Those out of sight are neither laid out nor painted: there are some
+   * hundred of them, and a phone would stumble over that at every change.
+   */
   .row {
+    content-visibility: auto;
+    contain-intrinsic-height: auto 52px;
     border-radius: 18px;
     background: transparent;
     transition: background-color var(--dur, 220ms);
@@ -590,6 +742,7 @@
   }
 
   .m-list .row {
+    contain-intrinsic-height: auto 56px;
     transition: none;
   }
 
@@ -756,9 +909,9 @@
   }
 
   .m-list .site {
-    height: 36px;
-    padding: 0 14px 0 12px;
-    font-size: 13.5px;
+    height: 44px;
+    padding: 0 16px 0 14px;
+    font-size: 14px;
   }
 
   .text {
@@ -769,7 +922,7 @@
     padding: 14px 16px;
     border-radius: 14px;
     background: var(--surface);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
     line-height: 1.6;
     white-space: pre-wrap;
@@ -777,10 +930,13 @@
     user-select: text;
   }
 
+  /* At its ends the finger goes on scrolling the packages. Its lines are too short for the texts' indents. */
   .m-list .text {
     max-height: 240px;
+    overscroll-behavior: auto;
     padding: 12px 14px;
     font-size: 11.5px;
+    white-space: pre-line;
   }
 
   .no-text {
@@ -791,5 +947,37 @@
 
   .m-list .no-text {
     font-size: 14px;
+  }
+
+  /* Too low for a list under the head and the search: everything scrolls, the license texts with it. */
+  @media (max-height: 419px) {
+    .room {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+    }
+
+    .all {
+      display: block;
+      height: auto;
+    }
+
+    .scroll {
+      overflow: visible;
+    }
+
+    .m-top {
+      position: static;
+    }
+
+    .m-list,
+    .m-list :is(.toggle, .site, .text, .act) {
+      scroll-margin-top: 8px;
+    }
+
+    .text,
+    .m-list .text {
+      max-height: none;
+    }
   }
 </style>

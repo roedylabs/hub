@@ -31,6 +31,7 @@ for a status that never comes.
 - Shared setup lives in composite actions in [`../actions/`](../actions):
   `setup-node` (pnpm, Node.js, `pnpm install`), `setup-rust` (stable
   toolchain, build cache written only on main), `setup-dist` (musl targets,
-  Zig, cargo-zigbuild, cargo-auditable for `just dist`) and `setup-buildx`
-  (Buildx with the BuildKit image pinned in `scripts/buildkit/Dockerfile`).
+  Zig, cargo-zigbuild, cargo-auditable, cargo-about for `just dist`) and
+  `setup-buildx` (Buildx with the BuildKit image pinned in
+  `scripts/buildkit/Dockerfile`).
 - Pull request runs are cancelled by newer pushes; runs on main and tags are not.
