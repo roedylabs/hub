@@ -68,6 +68,8 @@
       void dataExport?.read();
     });
   });
+  /** Takes what the page was opened for out of the address: neither reloading nor "Back" does it again. */
+  const forgetWish = () => void goto(resolve('/hub/account/profile'), { replace: true, reset: false });
   // `?change=email`: the email form open (Notifications › "Change address") once the profile is there, also after
   // "Try again"; not while a change is pending. Its first field takes the focus as it appears.
   let wantEmail = page.url.searchParams.get('change') === 'email';
@@ -76,11 +78,11 @@
     return whenInFront(() => {
       wantEmail = false;
       if (!p.me?.email_change) p.openEmail();
+      forgetWish();
     });
   });
   // `?show=data`: the card "Your data" – far down on the phone – with its title in focus, for the notice and the mail
-  // about a copy that is ready. The address loses it then: reloading and "Back" do not jump again, the notice does,
-  // also on this page, which stays mounted.
+  // about a copy that is ready. The notice jumps again, also on this page, which stays mounted.
   const wantData = $derived(page.url.searchParams.get('show') === 'data');
   $effect(() => {
     if (!wantData || p.status !== 'ready' || !p.me) return;
@@ -91,7 +93,7 @@
       title.tabIndex = -1;
       title.focus({ preventScroll: true });
       title.scrollIntoView?.({ block: 'start', behavior: ui.motion ? 'smooth' : 'auto' });
-      void goto(resolve('/hub/account/profile'), { replace: true, reset: false });
+      forgetWish();
     });
   });
   // The failure card goes once the profile is there: the heading takes the focus of its "Try again".
@@ -358,7 +360,9 @@
 
 <svelte:document
   onvisibilitychange={() => {
-    if (document.visibilityState === 'visible') void dataExport?.read();
+    if (document.visibilityState !== 'visible') return;
+    p.reload();
+    void dataExport?.read();
   }}
 />
 
@@ -385,7 +389,7 @@
       tone="var(--danger)"
       title={m.prof_load_failed()}
       titleId="st-err-title"
-      text={p.loadError || m.prof_load_failed_text()}
+      text={p.loadError}
       alert
       {isMobile}
     >

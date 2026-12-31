@@ -1,12 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { network } from '@roedy/ui';
-import { Aside, ASIDE_WAIT_MS, Retry, retryOnReturn } from '#lib/load.svelte.ts';
+import { AppPage, AppsPage } from '#lib/admin-apps.svelte.ts';
+import { BannerPage } from '#lib/admin-banner.svelte.ts';
+import { MaintenancePage } from '#lib/admin-maintenance.svelte.ts';
+import { UpdatesPage } from '#lib/admin-updates.svelte.ts';
+import { AuditPage } from '#lib/audit.svelte.ts';
+import { HomePage } from '#lib/home.svelte.ts';
+import { Aside, ASIDE_WAIT_MS, Failure, Retry, retryOnReturn } from '#lib/load.svelte.ts';
+import { NotificationSettings } from '#lib/notification-settings.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { ProfilePage } from '#lib/profile.svelte.ts';
+import { SecurityPage } from '#lib/security.svelte.ts';
+import { mockApi } from '#lib/state/fetch-mock.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
+import { SystemMailPage } from '#lib/system-mail.svelte.ts';
+import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
+import { UsersPage } from '#lib/users.svelte.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
   vi.useRealTimers();
   network.forget();
+  resetSignedIn();
 });
 
 /** Promises to settle by hand, one per call. */
@@ -61,6 +77,42 @@ describe('"Try again"', () => {
       ),
     ).rejects.toThrow('bug');
     expect(retry.running).toBe(false);
+  });
+});
+
+describe('why a load failed', () => {
+  it('is nothing until it has', () => {
+    const failure = new Failure();
+    expect(failure.text).toBe('');
+    failure.error = new Error('down');
+    expect(failure.text).toBe('That didn’t work. Please try again.');
+    failure.error = null;
+    expect(failure.text).toBe('');
+  });
+
+  it.each<[string, () => { load(): unknown; dispose(): void; failure?: string; loadError?: string; error?: unknown }]>([
+    ['the list of the apps', () => new AppsPage()],
+    ['an app', () => new AppPage('mail', { leave: () => {} })],
+    ['the banner', () => new BannerPage({ scrollTo: () => {} })],
+    ['maintenance', () => new MaintenancePage()],
+    ['updates', () => new UpdatesPage()],
+    ['the audit log', () => new AuditPage()],
+    ['start', () => new HomePage()],
+    ['notifications', () => new NotificationSettings()],
+    ['the profile', () => new ProfilePage()],
+    ['security', () => new SecurityPage()],
+    ['email', () => new SystemMailPage()],
+    ['the users', () => new UsersPage()],
+  ])('is said in the language there is by now, which may come only after it: %s', async (_page, open) => {
+    signIn('admin');
+    mockApi({});
+    const page = open();
+    const text = () => page.failure ?? page.loadError ?? page.error;
+    page.load();
+    await vi.waitFor(() => expect(text()).toBe(m.prof_load_failed_text({}, { locale: 'en' })));
+    prefs.set({ lang: 'de' });
+    expect(text()).toBe(m.prof_load_failed_text({}, { locale: 'de' }));
+    page.dispose();
   });
 });
 

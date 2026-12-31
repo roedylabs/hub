@@ -24,9 +24,9 @@
  * "Try again" of the card keeps it and shows "Loading …" on its button. What
  * loaded is handed to the header's apps menu and the search (`myApps`).
  */
-import { api, loadFailText, Loading, network, NetworkError } from '@roedy/ui';
+import { api, Loading, network, NetworkError } from '@roedy/ui';
 import { appName, shownEntries, type AdminApp, type HomeApp } from '#lib/apps.ts';
-import { Aside } from '#lib/load.svelte.ts';
+import { Aside, Failure } from '#lib/load.svelte.ts';
 import { normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
@@ -43,8 +43,9 @@ export type HomeStatus = 'loading' | 'ready' | 'failed';
 export class HomePage {
   apps = $state<HomeApp[]>([]);
   status = $state<HomeStatus>('loading');
+  readonly #failure = new Failure();
   /** Reason the first load failed (text of the card). */
-  failure = $state('');
+  readonly failure = $derived(this.#failure.text);
   /** "Try again" of the card is running. */
   retrying = $state(false);
   readonly loading = new Loading();
@@ -91,7 +92,7 @@ export class HomePage {
         return;
       }
       if (this.status === 'ready') return;
-      this.failure = loadFailText(error);
+      this.#failure.error = error;
       this.status = 'failed';
     }
   }

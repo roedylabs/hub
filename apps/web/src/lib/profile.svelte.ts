@@ -37,7 +37,7 @@
  * The browser's other tabs hear of a name, photo or colour the server has
  * saved (`session.announce`); this page hears of theirs through its session
  * (`catchUp`). What could not load comes by itself once the connection is back
- * (`reload`).
+ * or the tab shows again (`reload`).
  *
  * Taken over in part from Roedy Mail (`apps/web/src/lib/profile.svelte.ts`):
  * the races of "Resend link" and "Discard change".
@@ -52,12 +52,12 @@ import {
   hideTooltip,
   isApiError,
   isOffline,
-  loadFailText,
   retryAfter,
   ui,
   waitText,
 } from '@roedy/ui';
 import { isEmail } from '#lib/email.ts';
+import { Failure } from '#lib/load.svelte.ts';
 import { nameError, nameErrorText, normalizeName } from '#lib/name.ts';
 import { loginHref } from '#lib/next.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -177,8 +177,9 @@ export async function squarePhoto(file: Blob): Promise<string> {
 export class ProfilePage {
   me = $state<ProfileMe | null>(null);
   status = $state<LoadStatus>('loading');
+  readonly #failure = new Failure();
   /** Text of the failed first load. */
-  loadError = $state('');
+  readonly loadError = $derived(this.#failure.text);
   /** The failed first load runs again: its card stays until the answer, the button busy. */
   retrying = $state(false);
   /** Authenticator apps and recovery codes; `null` until known. */
@@ -291,7 +292,7 @@ export class ProfilePage {
     if (isApiError(error, 401)) this.#syncSession();
     // A reload in the background (after a change): the page keeps what it shows.
     if (this.me) return;
-    this.loadError = loadFailText(error);
+    this.#failure.error = error;
     this.status = 'failed';
   }
 
@@ -304,10 +305,10 @@ export class ProfilePage {
   }
 
   /**
-   * The connection is back (`network.onReturn`): what is missing loads by itself, the page, a value that shows as "Not
-   * available" or another look at the account (`#due`); what is being typed stays. A load on its way is not dropped
-   * for a new one, as often its own answer is what brought the connection back. With all of it there, what another tab
-   * changed may still be missing.
+   * The connection is back (`network.onReturn`) or the tab shows again: what is missing loads by itself, the page, a
+   * value that shows as "Not available" or another look at the account (`#due`); what is being typed stays. A load on
+   * its way is not dropped for a new one, as often its own answer is what brought the connection back. With all of it
+   * there, what another tab changed may still be missing.
    */
   reload(): void {
     const due = this.#readApplied < this.#due;

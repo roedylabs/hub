@@ -16,12 +16,13 @@
  * Taken over from Roedy Mail (`apps/web/src/lib/banner.svelte.ts`) without the deferred saving with undo (the hub's
  * toasts only inform) and the account setting of the closed banner, with texts per language and the end.
  */
-import { api, failText, fieldsOf, isApiError, loadFailText, ui, type IconName } from '@roedy/ui';
+import { api, failText, fieldsOf, isApiError, ui, type IconName } from '@roedy/ui';
 import { CLOSED_KEY, readClosed, reopenBanner } from '../frame/notice-bar.ts';
 import { TONES as BAR_TONES } from '../frame/notice-styles.ts';
 import { refreshNotices } from '#lib/notices.ts';
 import { lostAccess } from '#lib/access.ts';
 import { fromLocalInput, INVALID, timeError, toLocalInput, type TimeError } from '#lib/datetime-input.ts';
+import { Failure } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -85,6 +86,7 @@ const TEXT_KEYS = ['title_en', 'title_de', 'text_en', 'text_de', 'label_en', 'la
 type TextKey = (typeof TEXT_KEYS)[number];
 const KEYS: readonly BnKey[] = [...TEXT_KEYS, 'link', 'tone', 'icon', 'closable', 'ends'];
 
+const isText = (k: BnKey): k is TextKey => (TEXT_KEYS as readonly BnKey[]).includes(k);
 const isLabel = (k: BnKey): boolean => k === 'label_en' || k === 'label_de';
 
 /** The server's limits in characters. */
@@ -140,8 +142,7 @@ export function errorText(key: BnKey, code: BnError): string {
   if (code === 'past') return m.time_err_past();
   if (key === 'ends') return m.time_err_invalid();
   if (key === 'link') return code === 'too_long' ? m.bn_err_long({ max: BN_MAX.link }) : m.bn_err_link();
-  if (code === 'too_long' && (TEXT_KEYS as readonly string[]).includes(key))
-    return m.bn_err_long({ max: maxOf(key as TextKey) });
+  if (code === 'too_long' && isText(key)) return m.bn_err_long({ max: maxOf(key) });
   return m.bn_err_invalid();
 }
 
@@ -201,7 +202,8 @@ export interface BannerContext {
 
 export class BannerPage {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
-  failure = $state('');
+  readonly #failure = new Failure();
+  readonly failure = $derived(this.#failure.text);
   /** "Try again" after a failed load is under way; its card stays, with the button busy. */
   retrying = $state(false);
   saved = $state.raw<AdminBanner>(BANNER0);
@@ -215,7 +217,7 @@ export class BannerPage {
     this.endsBad ||
       KEYS.some((k) => !(isLabel(k) && !trimWs(this.draft.link)) && norm(k, this.draft[k]) !== norm(k, this.base[k])),
   );
-  /** The language picked for the content fields and the preview; before that the interface's. */
+  /** The language of the content fields and the preview, once picked or typed in; until then the interface's. */
   #picked = $state<BnLang | null>(null);
   saving = $state(false);
   switching = $state(false);
@@ -274,7 +276,7 @@ export class BannerPage {
     } catch (error) {
       if (seq !== this.#seq || this.#disposed) return;
       lostAccess(error);
-      this.failure = loadFailText(error);
+      this.#failure.error = error;
       this.status = 'failed';
     }
   }
@@ -292,6 +294,8 @@ export class BannerPage {
   /** An input; `bad` for the date field while its entry is incomplete (its value is empty then). */
   set<K extends BnKey>(key: K, value: BnDraft[K], bad = false): void {
     if (key === 'ends') this.endsBad = bad;
+    // Whoever types a text stays in it when the interface changes its language.
+    if (isText(key)) this.#picked ??= prefs.lang;
     this.edits = { ...this.edits, [key]: value };
     if (this.serverErrors[key]) {
       const rest = { ...this.serverErrors };

@@ -240,6 +240,42 @@ describe('loading', () => {
     await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
+  it('follows on the return to the tab what another one has changed; what is being saved here stays', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const change = (state: 'visible' | 'hidden') => {
+      seen.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const put = later();
+    const view = await open({
+      api: {
+        'GET notifications/settings': [{ body: { sources: sourcesOf() } }, FAILS, { body: { sources: quiet() } }],
+        'PUT notifications/settings': [put.reply],
+      },
+    });
+    const reads = () => view.calls.filter((c) => c.method === 'GET' && c.path === 'notifications/settings').length;
+    change('hidden');
+    expect(reads()).toBe(1);
+    // Not read: the page keeps what it shows, without a word.
+    change('visible');
+    await arrived();
+    expect([reads(), verdict(view), ui.toast]).toEqual([2, 'You’re in the loop', null]);
+    change('visible');
+    await vi.waitFor(() => expect(verdict(view)).toBe('Only security notices'));
+    // The answer to the change on its way has everything.
+    await fireEvent.click(box(view, 'Bell: Invitations'));
+    change('visible');
+    await arrived();
+    expect(reads()).toBe(3);
+    expect(box(view, 'Bell: Invitations')).toHaveAttribute('aria-checked', 'true');
+    put.answer({ body: { sources: sourcesOf() } });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    expect(verdict(view)).toBe('You’re in the loop');
+    view.unmount();
+    change('visible');
+    expect(reads()).toBe(3);
+  });
+
   it('leaves the focus where the user has moved it', async () => {
     const again = later();
     const view = show({ api: { 'GET notifications/settings': [FAILS, again.reply] } });

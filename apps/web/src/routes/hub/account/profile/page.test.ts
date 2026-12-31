@@ -354,10 +354,16 @@ describe('Profile page', () => {
   describe('with `?change=email`', () => {
     const PATH = '/hub/account/profile?change=email';
 
+    /** The address without what the page was opened for, in place of the one with it. */
+    const TAKEN_OUT = ['/hub/account/profile', { replace: true, reset: false }];
+
     it('opens the email form with the focus in it, also after "Try again", and only once', async () => {
       const view = show(null, { 'GET auth/me': [{ body: ME }, { body: ME }] }, PATH);
-      await fireEvent.click(await view.findByRole('button', { name: 'Try again' }));
+      const again = await view.findByRole('button', { name: 'Try again' });
+      expect(nav.goto).not.toHaveBeenCalled();
+      await fireEvent.click(again);
       await vi.waitFor(() => expect(view.getByLabelText('New email address')).toHaveFocus());
+      expect(nav.goto.mock.calls).toEqual([TAKEN_OUT]);
       await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
       await loaded(view);
       expect(view.queryByLabelText('New email address')).toBeNull();
@@ -366,6 +372,7 @@ describe('Profile page', () => {
     it('opens no form while a change is pending', async () => {
       const view = show({ ...ME, email_change: OPEN }, {}, PATH);
       await loaded(view);
+      await vi.waitFor(() => expect(nav.goto.mock.calls).toEqual([TAKEN_OUT]));
       expect(view.queryByLabelText('New email address')).toBeNull();
     });
 
@@ -726,6 +733,37 @@ describe('Profile page', () => {
     // Nobody had the focus in the card: it goes nowhere.
     await tick();
     expect(document.body).toHaveFocus();
+  });
+
+  it('loads what is missing on the return to the tab as well, and asks for nothing once all is there', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const change = (state: 'visible' | 'hidden') => {
+      seen.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const failed = { status: 500, body: {} };
+    const sessions = { body: { sessions: [{}] } };
+    const apps = { body: { devices: APPS, recovery: { unused: 9 } } };
+    const view = show(null, {
+      'GET auth/me': [{ body: ME }, { body: ME }],
+      'GET auth/totp/devices': [apps, apps, apps],
+      'GET auth/sessions': [sessions, failed, sessions],
+    });
+    const reads = () => view.calls.filter((c) => c.path === 'auth/me').length;
+    await view.findByRole('button', { name: 'Try again' });
+    change('hidden');
+    expect(reads()).toBe(1);
+    change('visible');
+    await loaded(view);
+    expect(stat(view, 'Devices')).toBe('Devices: Not available – open in Security');
+    change('visible');
+    await vi.waitFor(() => expect(stat(view, 'Devices')).toBe('Devices: 1 signed in – open in Security'));
+    change('visible');
+    await wait(0);
+    expect(reads()).toBe(3);
+    view.unmount();
+    change('visible');
+    expect(reads()).toBe(3);
   });
 
   it('asks for what is not available once the connection is back, and leaves what is typed and the focus', async () => {

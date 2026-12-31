@@ -1,12 +1,13 @@
 /**
- * Two parts of how a page loads: the load it has nothing to show without – the first one, and "Try again" on the card
- * of one that failed (`Retry`) –, and what it shows beside its main contents, loaded on its own (`Aside`).
+ * Three parts of how a page loads: the load it has nothing to show without – the first one, and "Try again" on the card
+ * of one that failed (`Retry`) –, why it failed (`Failure`), and what it shows beside its main contents, loaded on its
+ * own (`Aside`).
  *
  * If the connection returns while one of them is on its way with nothing to show yet, it is not dropped for a new one:
  * it goes on and is sent once more only if it fails. A page that has nothing to load again but what failed listens with
  * `retryOnReturn`.
  */
-import { network } from '@roedy/ui';
+import { loadFailText, network } from '@roedy/ui';
 
 /** The first load and "Try again": the card of a failed one stays, its button busy (`running`), until the answer. */
 export class Retry {
@@ -32,6 +33,17 @@ export class Retry {
   again(): void {
     this.#again = true;
   }
+}
+
+/**
+ * Why a load failed, for its card. The error is kept rather than its text: the language may come only after it, with the
+ * account's settings, and the card says "No connection" only while there is none.
+ */
+export class Failure {
+  /** What the load failed with; `null` while nothing has. */
+  error = $state.raw<unknown>(null);
+  /** Empty while nothing has failed. */
+  readonly text = $derived(this.error === null ? '' : loadFailText(this.error));
 }
 
 /**

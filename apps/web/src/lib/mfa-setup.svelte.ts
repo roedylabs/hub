@@ -256,7 +256,8 @@ export class MfaSetupFlow extends WizardFlow {
       return true;
     } catch (error) {
       if (isApiError(error, 401) || isApiError(error, 422, 'login_expired')) return 'out';
-      return this.offline(error) ? 'offline' : false;
+      // Left meanwhile: nobody would see "No connection", and it would go on asking the hub.
+      return !this.gone && this.offline(error) ? 'offline' : false;
     }
   }
 

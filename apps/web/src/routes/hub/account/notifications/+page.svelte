@@ -360,6 +360,13 @@
   const failedTitle = $derived(ui.isTight ? m.nt_load_failed() : m.nt_load_failed().replaceAll('\u00AD', ''));
 </script>
 
+<!-- Another tab may have changed a topic's channels meanwhile. The account's settings follow it by themselves. -->
+<svelte:document
+  onvisibilitychange={() => {
+    if (document.visibilityState === 'visible') topics.follow();
+  }}
+/>
+
 {#snippet failed()}
   <!-- In a card without a head, named by its title. -->
   <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
@@ -368,7 +375,7 @@
       tone="var(--danger)"
       title={failedTitle}
       titleId="st-err-title"
-      text={topics.failure || m.prof_load_failed_text()}
+      text={topics.failure}
       alert
       {isMobile}
     >

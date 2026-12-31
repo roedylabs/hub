@@ -410,6 +410,36 @@ describe('topics', () => {
     expect(sent('GET')).toBe(3);
   });
 
+  it('reads again when the tab shows again: once, unless an answer on its way tells, and after an outage', async () => {
+    const [first, put] = [later(), later()];
+    const { calls } = mockApi({
+      'GET notifications/settings': [first.reply, lost, { body: { sources: quiet() } }],
+      'PUT notifications/settings': [put.reply],
+      [ASKED]: [lost],
+    });
+    const s = new NotificationSettings();
+    const loading = s.load();
+    // The first load is still on its way.
+    s.follow();
+    expect(calls).toHaveLength(1);
+    first.answer({ body: { sources: sourcesOf() } });
+    await loading;
+    const saved = s.toggle('calendar', s.sources[1]!.topics[0]!, 'app');
+    s.follow();
+    await arrived();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT']);
+    put.answer({ body: { sources: sourcesOf(false) } });
+    await saved;
+    s.follow();
+    await arrived();
+    expect([s.status, s.sources, calls.length]).toEqual(['ready', sourcesOf(false), 3]);
+    // No answer to that: due once the connection is back.
+    s.reload();
+    await vi.waitFor(() => expect(s.sources).toEqual(quiet()));
+    s.reload();
+    expect(calls).toHaveLength(4);
+  });
+
   it('goes on with the next change while a failed one is still being read back, and keeps its answer', async () => {
     const back = later();
     const { sent } = settings([has(sourcesOf()), back.reply], [FAILS, has(sourcesOf(false))]);

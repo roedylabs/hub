@@ -31,11 +31,11 @@
  * language); with the credit for the places from GeoIP.
  */
 import { SvelteSet } from 'svelte/reactivity';
-import { api, failText, fieldsOf, isApiError, loadFailText, Loading, retryAfter, ui, waitText } from '@roedy/ui';
+import { api, failText, fieldsOf, isApiError, Loading, retryAfter, ui, waitText } from '@roedy/ui';
 import { AccessTokens, type TokenList } from '#lib/access-tokens.svelte.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { downloadCodes } from '#lib/download.ts';
-import { Aside } from '#lib/load.svelte.ts';
+import { Aside, Failure } from '#lib/load.svelte.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { badDeviceName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -131,8 +131,9 @@ export interface SecurityHooks {
 
 export class SecurityPage {
   status = $state<ListStatus>('loading');
+  readonly #failure = new Failure();
   /** Reason the first load failed (text of the card). */
-  failure = $state('');
+  readonly failure = $derived(this.#failure.text);
   /** Skeleton only after 150 ms. */
   loading = new Loading();
   devices = $state<TotpDevice[]>([]);
@@ -300,7 +301,7 @@ export class SecurityPage {
       if (seq !== this.#seq || this.#disposed) return;
       if (isApiError(error, 401)) void session.refreshUser().catch(() => {});
       if (this.status !== 'ready') {
-        this.failure = loadFailText(error);
+        this.#failure.error = error;
         this.status = 'failed';
       } else if (!isApiError(error, 401)) {
         ui.toasts.error(failText(error, m.security_list_failed()));

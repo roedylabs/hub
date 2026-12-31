@@ -275,7 +275,7 @@
       tone="var(--danger)"
       title={m.sec_load_failed()}
       titleId="st-err-title"
-      text={m.prof_load_failed_text()}
+      text={s.failure}
       alert
       {isMobile}
     >
