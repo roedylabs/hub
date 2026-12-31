@@ -9,9 +9,10 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{Env, PASSWORD, code, env};
+use common::{Env, PASSWORD, code, env, env_with};
 use roedy_hub_server::{
     auth::{challenge, session},
+    config::Config,
     db,
     db::repo::users::Role,
     reset_admin::{self, Secret},
@@ -860,6 +861,7 @@ async fn the_hub_has_a_fixed_name() {
             "setup_required": false,
             "system_mail_configured": false,
             "maintenance": null,
+            "source": { "url": "https://github.com/roedylabs/hub", "license": "AGPL-3.0" },
         })
     );
     let enroll = t
@@ -877,6 +879,22 @@ async fn public_config_reports_a_pending_setup() {
     let env = env().await;
     let reply = env.request(Method::GET, "/public/config", None, &[]).await;
     assert_eq!(reply.json()["setup_required"], true);
+}
+
+/// Whoever runs a changed hub names its source code (`ROEDY_SOURCE_URL`);
+/// the licence stays.
+#[tokio::test]
+async fn public_config_names_the_source_code_of_a_changed_hub() {
+    let env = env_with(Config {
+        source_url: "https://git.example.com/hub".to_owned(),
+        ..Config::default()
+    })
+    .await;
+    let reply = env.request(Method::GET, "/public/config", None, &[]).await;
+    assert_eq!(
+        reply.json()["source"],
+        json!({ "url": "https://git.example.com/hub", "license": "AGPL-3.0" })
+    );
 }
 
 /// `reset-admin` on the hub's database: the administrator signs in with the

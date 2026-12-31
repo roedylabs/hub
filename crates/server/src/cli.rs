@@ -30,7 +30,7 @@ use crate::{
                   ROEDY_ACME_AGREE_TOS, ROEDY_ACME_CHALLENGE, ROEDY_ACME_DNS_PROVIDER, \
                   ROEDY_DESEC_TOKEN, ROEDY_DESEC_TOKEN_FILE, ROEDY_TLS_CERT_FILE, \
                   ROEDY_TLS_KEY_FILE, ROEDY_UPDATE_CHECK, ROEDY_UPDATE_CHECK_INTERVAL, \
-                  ROEDY_GEOIP, ROEDY_GEOIP_DB."
+                  ROEDY_GEOIP, ROEDY_GEOIP_DB, ROEDY_SOURCE_URL."
 )]
 pub struct Cli {
     #[command(subcommand)]

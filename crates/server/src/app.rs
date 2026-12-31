@@ -32,6 +32,7 @@ use axum::{
     response::{IntoResponse as _, Response},
     routing::{any, get},
 };
+use roedy_hub_contract::manifest::Source;
 use tokio::{net::TcpListener, sync::watch, task::JoinSet};
 use tower_http::trace::TraceLayer;
 use url::Url;
@@ -78,6 +79,9 @@ const BACKGROUND_GRACE: Duration = Duration::from_secs(2);
 /// First path segment of the internal API, on both listeners.
 const INTERNAL: &str = "/internal";
 
+/// The hub's own licence, as the web app names it: also a changed hub's.
+const LICENSE: &str = "AGPL-3.0";
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: Db,
@@ -93,6 +97,9 @@ pub struct AppState {
     pub trust_proxy: TrustProxy,
     /// Public address of the hub (`ROEDY_PUBLIC_URL`).
     pub public_url: Arc<Url>,
+    /// Where the source code of this hub is (`ROEDY_SOURCE_URL`), for
+    /// everyone who uses it (`api::public`).
+    pub source: Arc<Source>,
     /// Key for secrets in the database.
     pub secrets: Arc<SecretKey>,
     /// Sending of the system mails (`mailer`).
@@ -226,6 +233,10 @@ impl AppState {
             gateway: Arc::new(Gateway::new(&public_url)?),
             keys: Arc::new(KeyStore::default()),
             public_url: Arc::new(public_url),
+            source: Arc::new(Source {
+                url: config.source_url.clone(),
+                license: LICENSE.to_owned(),
+            }),
             secrets: Arc::new(secrets),
             mailer: Arc::new(Mailer::new(mailer::http_client()?)),
             email_locks: Arc::new(KeyedLocks::default()),

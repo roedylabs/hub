@@ -898,6 +898,7 @@ names and descriptions in the user's language (`user.locale` of
     { "slug": "mail", "name": "Mail", "description": "Email for the team",
       "url": "/mail/", "icon": "/api/v1/apps/mail/icon.svg?v=3f2a…", "status": "online",
       "search": true,
+      "source": { "url": "https://github.com/roedylabs/mail", "license": "AGPL-3.0" },
       "entries": [
         { "id": null, "name": "Mail", "description": "Email for the team",
           "url": "/mail/", "icon": "/api/v1/apps/mail/icon.svg?v=3f2a…", "search": true }
@@ -905,6 +906,7 @@ names and descriptions in the user's language (`user.locale` of
     { "slug": "webmail", "name": "Webmail", "description": "Mail, calendar and contacts",
       "url": "/webmail/", "icon": "/api/v1/apps/webmail/icon.svg?v=91c0…", "status": "online",
       "search": false,
+      "source": null,
       "entries": [
         { "id": "mail", "name": "Mail", "description": "Email for the team",
           "url": "/webmail/mail", "icon": "/api/v1/apps/webmail/entries/mail/icon.svg?v=5d1e…",
@@ -921,7 +923,9 @@ names and descriptions in the user's language (`user.locale` of
 or there was none yet). `url` is `/<slug><home>` with `home` from the manifest.
 `icon` is the address of the icon below, with its version. `search`: the app
 answers the search across apps without an entry (`search` in its manifest,
-[`GET /api/v1/search/<slug>`](#get-apiv1searchslug)).
+[`GET /api/v1/search/<slug>`](#get-apiv1searchslug)). `source`: where the app's
+source code is, and under which licence, as its manifest says
+([§ 8](#8-manifest)), or `null`.
 
 `entries` is what the home page, the app switcher and the search show in the
 app's place, in the manifest's order, never empty: the app's entries
@@ -931,8 +935,9 @@ app's place, in the manifest's order, never empty: the app's entries
 `icon` the address of its icon with its version, its `search` whether it
 answers the search across apps (with `entry=<id>`). The app's own name,
 description and icon name the app as a whole: the hub shows them in its
-administration, at the notification bell and under updates, not on the home
-page or in the app switcher of an app with entries.
+administration, at the notification bell, under updates and next to the link to
+the app's source code (Account › General), not on the home page or in the app
+switcher of an app with entries.
 
 Only paired apps that are switched on are listed. An app that waits for
 pairing ([§ 9](#9-pairing)) is not, not even for hub administrators: it has
@@ -1524,7 +1529,7 @@ administration, the notification bell and updates:
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
 | `notifications` | Optional object: what the app notifies its users about ([§ 7.1](#71-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.1](#71-notifications-for-a-user). Users see the topics under Account › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
 | `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) that is neither a draft nor a pre-release among the newest releases GitHub lists – the newest 20, or up to 60 while those hold no stable release – and links that release's page; publish releases in version order so that the newest stable one is among them; or `url`, an `https` address up to 512 bytes with a host (a DNS name whose last label is not a number, an IPv4 address in dotted-decimal form or `[IPv6]`) and optionally a port 1–65535, without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
-| `source` | Optional object: where the app's source code is, and under which licence. The hub may show both to its administrators, on the app's page in Administration › Apps, and to everyone who uses the app. `url` is an `https` address by the rules of `updates.url`, which the hub links but never requests itself; `license` is the app's own licence, 1–100 characters without control characters, best an SPDX expression such as `AGPL-3.0`. Both are required. Unknown fields in it are ignored; `null` counts as absent. |
+| `source` | Optional object: where the app's source code is, and under which licence. The hub shows both to its administrators, on the app's page in Administration › Apps, and to everyone who uses the app, under Account › General. `url` is an `https` address by the rules of `updates.url`, which the hub links but never requests itself; `license` is the app's own licence, 1–100 characters without control characters, best an SPDX expression such as `AGPL-3.0`. Both are required. Unknown fields in it are ignored; `null` counts as absent. |
 | `licenses` | Optional object: the app answers `GET /<slug>/_roedy/v1/licenses` with the licences of what it ships ([§ 7.3](#73-licences-of-what-an-app-ships)), which the hub shows to its administrators only, on the app's page; independent of `source`. With `entries` too it is the app's: one list for all of them. Unknown fields in it are ignored; `null` counts as absent. |
 | `search` | Optional object: the app answers the search across apps of the hub's home page ([§ 7.2](#72-search-across-apps)). Unknown fields in it are ignored; `null` counts as absent. Not together with `entries`: there each entry names its own. |
 | `entries` | Optional list of 1–8 entries ([§ 1](#1-terms)); `null` counts as absent. Each: `id` `^[a-z][a-z0-9-]{0,31}$`, unique, stable (the hub names it in addresses); `name` and `description` as the manifest's; `icon` by the rules of the manifest's `icon`; `home`, its start path relative to the app's prefix by the rules of the manifest's `home`, e.g. `/mail`, required and unique; optional `search` as the manifest's, for this entry's hits ([§ 7.2](#72-search-across-apps)). Without `entries` the app is shown as one entry made of its `name`, `description`, `icon`, `home` and `search`. |

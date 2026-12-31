@@ -364,6 +364,10 @@ async fn permission_matrix_of_apps_icons_and_gateway() {
             "slug": "mail", "name": "Beispiel",
             "description": "Test-App, die den App-Vertrag umsetzt",
             "url": "/mail/", "icon": icon, "status": "offline", "search": true,
+            "source": {
+                "url": "https://github.com/roedylabs/hub/tree/main/crates/example-app",
+                "license": "AGPL-3.0",
+            },
             "entries": [{
                 "id": null, "name": "Beispiel",
                 "description": "Test-App, die den App-Vertrag umsetzt",
@@ -647,6 +651,49 @@ async fn entries_are_listed_with_their_icons() {
     assert_eq!(webmail["entries"][0]["icon"], webmail["icon"]);
     let reply = hub.get(&icons[0], None, &[]).await;
     assert_eq!(reply.status, StatusCode::NOT_FOUND);
+}
+
+/// Every user learns where the source code of their apps is: once for an app
+/// with entries, `null` for one that does not say, nothing about the others.
+#[tokio::test]
+async fn apps_name_their_source_code() {
+    let hub = hub().await;
+    let max = hub.env.session_for("max@example.com").await;
+    let own = json!({ "url": "https://git.example.com/webmail", "license": "MIT" });
+    let mut webmail = roedy_hub_example::manifest_with_entries();
+    webmail["source"] = own.clone();
+    let mut silent = manifest();
+    silent.as_object_mut().unwrap().remove("source");
+    for (slug, manifest) in [("webmail", &webmail), ("silent", &silent)] {
+        let (_, code) = hub.add(slug).await;
+        hub.pair_with(&code, slug, manifest).await;
+    }
+    let sources = async || {
+        let reply = hub.env.as_user(&max, Method::GET, "/apps", None).await;
+        let apps = reply.json()["apps"].as_array().unwrap().clone();
+        for entry in apps.iter().flat_map(|a| a["entries"].as_array().unwrap()) {
+            assert!(entry.get("source").is_none(), "{entry}");
+        }
+        apps.into_iter()
+            .map(|a| (a["slug"].as_str().unwrap().to_owned(), a["source"].clone()))
+            .collect::<Vec<_>>()
+    };
+    // Not `notes`, which Max may not use, nor `draft`, which is not paired.
+    let mail = ("mail".to_owned(), manifest()["source"].clone());
+    let silent = ("silent".to_owned(), Value::Null);
+    assert_eq!(
+        sources().await,
+        [mail.clone(), ("webmail".to_owned(), own), silent.clone()]
+    );
+    let reply = hub
+        .admin(
+            Method::PATCH,
+            "/admin/apps/webmail",
+            Some(json!({ "enabled": false })),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(sources().await, [mail, silent]);
 }
 
 #[tokio::test]

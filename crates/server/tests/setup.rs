@@ -18,6 +18,17 @@ use serde_json::{Value, json};
 /// The administrator's address in [`complete_body`].
 const EMAIL: &str = "Max@Example.com";
 
+/// [`Setup::public_config`] of a hub without a sending account, in normal
+/// operation.
+fn plain_config(setup_required: bool) -> Value {
+    json!({
+        "setup_required": setup_required,
+        "system_mail_configured": false,
+        "maintenance": null,
+        "source": { "url": "https://github.com/roedylabs/hub", "license": "AGPL-3.0" },
+    })
+}
+
 struct Setup {
     env: Env,
     token: String,
@@ -346,10 +357,7 @@ async fn complete_validates_before_storing_anything() {
 #[tokio::test]
 async fn completion_creates_and_signs_in_the_administrator() {
     let s = setup().await;
-    assert_eq!(
-        s.public_config().await,
-        json!({ "setup_required": true, "system_mail_configured": false, "maintenance": null })
-    );
+    assert_eq!(s.public_config().await, plain_config(true));
     let (_, codes, used) = s.confirmed().await;
     let reply = s.complete().await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
@@ -414,10 +422,7 @@ async fn completion_creates_and_signs_in_the_administrator() {
         assert_eq!(reply.status, StatusCode::CONFLICT, "{path}");
         assert_eq!(reply.error(), "setup_done");
     }
-    assert_eq!(
-        s.public_config().await,
-        json!({ "setup_required": false, "system_mail_configured": false, "maintenance": null })
-    );
+    assert_eq!(s.public_config().await, plain_config(false));
     assert_eq!(
         s.env.audit_actions().await,
         ["setup.complete", "auth.login"]

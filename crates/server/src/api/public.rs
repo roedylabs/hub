@@ -9,6 +9,9 @@
 //! - `maintenance`: `null` while maintenance mode is off, else as in `GET
 //!   notices` (`api::notices`) – the sign-in, the maintenance page and the
 //!   gateway's error page show it.
+//! - `source`: where the source code of this hub is (`ROEDY_SOURCE_URL`) and
+//!   under which licence, `{"url", "license"}` as an app names its own in its
+//!   manifest. Every user finds it under Account › General.
 //!
 //! Taken over from Roedy Mail (`crates/server/src/api/public.rs`) without
 //! the banner (`GET notices` has it, for the frame), version, update hint,
@@ -36,5 +39,6 @@ async fn config(State(state): State<AppState>) -> Result<Json<Value>, ApiError> 
         "setup_required": !admin_exists,
         "system_mail_configured": system_mail,
         "maintenance": notices::maintenance(&state.instance.maintenance(), false, jiff::Timestamp::now()),
+        "source": &*state.source,
     })))
 }
