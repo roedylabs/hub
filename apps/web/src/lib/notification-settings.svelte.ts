@@ -1,5 +1,5 @@
 /**
- * Settings › Notifications against `GET`/`PUT notifications/settings`: per
+ * Account › Notifications against `GET`/`PUT notifications/settings`: per
  * source (the hub, then the user's apps with topics) the topics with the
  * user's channels – the bell (`app`), email and push, each switched on its
  * own. Locked channels (the hub's security topic: bell and email) cannot be

@@ -1,4 +1,4 @@
-// Page tests of Settings › Profile; the flows' rules (requests, errors, races) are in `#lib/profile.test.ts` and, for
+// Page tests of Account › Profile; the flows' rules (requests, errors, races) are in `#lib/profile.test.ts` and, for
 // the copy of the data, in `#lib/data-export.test.ts`.
 import { fireEvent, within } from '@testing-library/svelte';
 import { tick } from 'svelte';

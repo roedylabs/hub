@@ -1,5 +1,5 @@
 <!--
-  Settings › Profile (canvas "Settings › Account", artboard "Profile"): the
+  Account › Profile (canvas "Settings › Account", artboard "Profile"): the
   hero (avatar with its camera button, name, address, role and since when),
   the profile picture (photo or initials on a colour), the personal details
   as value tiles (display name, email address with its form and "Confirmation

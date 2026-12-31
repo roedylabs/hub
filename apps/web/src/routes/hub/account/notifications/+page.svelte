@@ -1,5 +1,5 @@
 <!--
-  Settings › Notifications, in the layout of profile and security: the banner
+  Account › Notifications, in the layout of profile and security: the banner
   top left says what reaches you (or, while paused, with the bell off or only
   security left, the one step that changes it), then a card per part. Channels: the
   bell, the address the emails go to (test email, change address, how emails

@@ -1,5 +1,5 @@
 <!--
-  Settings › Security (canvas "Settings › Account", artboard "Security"): the
+  Account › Security (canvas "Settings › Account", artboard "Security"): the
   banner top left (well protected, or the one step that fixes it), then a
   card per part, each value a tile inside it – the password (its form opens
   in the tile), multi-factor (one tile per authenticator app; removing asks

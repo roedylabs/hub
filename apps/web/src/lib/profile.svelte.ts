@@ -1,5 +1,5 @@
 /**
- * Settings › Profile (canvas "Settings › Account", artboard "Profile")
+ * Account › Profile (canvas "Settings › Account", artboard "Profile")
  * against `GET/PATCH/DELETE auth/me` (`api::me`), the email change of
  * `api::email` and the avatar of `api::avatar`:
  *

@@ -1,4 +1,4 @@
-// Settings › Notifications without the page: the banner's counts and tone, the pause, the test email, what the page
+// Account › Notifications without the page: the banner's counts and tone, the pause, the test email, what the page
 // loads (`NotificationsPage`), and the topics' channels (`NotificationSettings`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatTime, ui } from '@roedy/ui';

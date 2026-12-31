@@ -1,5 +1,5 @@
 /**
- * axe-core over Settings › Notifications in every state – an administrator's
+ * axe-core over Account › Notifications in every state – an administrator's
  * and a user's page, paused and choosing for how long, quiet hours, the bell
  * off, push on and blocked, only security left or nothing else there, no
  * system mail, notices there and not loaded, loading failed –, on the desktop

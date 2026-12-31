@@ -1,4 +1,4 @@
-// Page tests of Settings › Notifications, state by state; the helpers and the queue of changes are in
+// Page tests of Account › Notifications, state by state; the helpers and the queue of changes are in
 // `#lib/notifications-page.test.ts`.
 import { fireEvent, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -135,7 +135,7 @@ const THIS_BROWSER: PushSubscriptionEntry = {
   current: true,
 };
 
-describe('Settings › Notifications', () => {
+describe('Account › Notifications', () => {
   it('shows the banner, the channels, do not disturb and a table per source', async () => {
     const view = await open();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Notifications');

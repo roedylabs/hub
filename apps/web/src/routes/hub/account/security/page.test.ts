@@ -1,4 +1,4 @@
-// Page tests of Settings › Security; the flows' rules (requests, errors, races) are in `#lib/security.test.ts`.
+// Page tests of Account › Security; the flows' rules (requests, errors, races) are in `#lib/security.test.ts`.
 import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { goto } from '$app/navigation';
