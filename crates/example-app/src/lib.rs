@@ -28,6 +28,7 @@
 //! | `/<slug>/respond?status=&header=Name:%20Value&body=` | A response with this status, these headers (repeatable) and body |
 //! | `/<slug>/_roedy/v1/events` | Event delivery (contract § 10.1), `204`; another status or a delay while [`Example::fail_events`] or [`Example::delay_events`] say so |
 //! | `/<slug>/_roedy/v1/search?q=&limit=&entry=` | Search across apps (contract § 7.2): the [`NOTES`] whose title or detail contains `q`, for a verified identity (otherwise `401`); with `entry=calendar` only the events, with `entry=notes` the others; a delay while [`Example::delay_search`] says so |
+//! | `/<slug>/_roedy/v1/licenses` | The licences of what it ships (contract § 7.3): [`licenses`], without an identity; something else while [`Example::break_licenses`] says so |
 //!
 //! [`manifest`] describes the example as one app; [`manifest_with_entries`]
 //! as an app with two entries, Notes (its page) and Calendar
@@ -62,6 +63,7 @@ use axum::{
 use futures_util::{Stream, StreamExt as _, stream};
 use roedy_hub_contract::{
     Error as TokenError, Event, Expected, IDENTITY_HEADER, Identity, Jwks,
+    licenses::MAX_LEN,
     pairing::{
         EventPage, ManifestAccepted, PairRequest, Paired, User, Users, is_valid_slug,
         normalize_pairing_code,
@@ -101,6 +103,11 @@ pub fn manifest() -> Value {
               "admin": true }
         ],
         "search": {},
+        "source": {
+            "url": "https://github.com/roedylabs/hub/tree/main/crates/example-app",
+            "license": "AGPL-3.0"
+        },
+        "licenses": {},
         "notifications": { "topics": [
             { "id": "greetings", "name": { "en": "Greetings", "de": "Grüße" },
               "description": {
@@ -229,6 +236,20 @@ struct Inner {
     processing: tokio::sync::Mutex<()>,
     /// Delay before a search answers ([`Example::delay_search`]).
     search_delay: Mutex<Option<Duration>>,
+    /// What is wrong with the licences ([`Example::break_licenses`]).
+    broken_licenses: Mutex<Option<BrokenLicenses>>,
+}
+
+/// What the example answers in place of its licences
+/// ([`Example::break_licenses`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrokenLicenses {
+    /// The list, but only after this time.
+    Late(Duration),
+    /// An answer with this status.
+    Status(u16),
+    /// One byte more than the contract allows.
+    TooLong,
 }
 
 #[derive(Default)]
@@ -298,6 +319,7 @@ impl Example {
             events: Mutex::new(Events::default()),
             processing: tokio::sync::Mutex::new(()),
             search_delay: Mutex::new(None),
+            broken_licenses: Mutex::new(None),
         })))
     }
 
@@ -386,6 +408,15 @@ impl Example {
             .search_delay
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = delay;
+    }
+
+    /// Answers `broken` in place of its licences (`None`: the list again).
+    pub fn break_licenses(&self, broken: Option<BrokenLicenses>) {
+        *self
+            .0
+            .broken_licenses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = broken;
     }
 
     /// Waits `delay` before answering a delivery (`None`: at once).
@@ -695,6 +726,7 @@ impl Example {
             .route(&format!("{p}/respond"), any(respond))
             .route(&format!("{p}/_roedy/v1/events"), post(events))
             .route(&format!("{p}/_roedy/v1/search"), get(search))
+            .route(&format!("{p}/_roedy/v1/licenses"), get(list_licenses))
             .with_state(self.clone())
     }
 }
@@ -1006,6 +1038,44 @@ async fn search(
         .collect();
     let limit = query.limit.unwrap_or(10).min(found.len());
     Json(json!({ "results": &found[..limit], "total": found.len() })).into_response()
+}
+
+/// The example's licences (contract § 7.3): a package of its page and one of
+/// its server, both made up. A real app's build writes this list.
+pub fn licenses() -> Value {
+    json!({
+        "version": 1,
+        "packages": [
+            { "name": "little-helper", "version": "0.4.2", "license": "MIT",
+              "url": "https://example.com/little-helper", "origin": "web", "texts": [0] },
+            { "name": "net-core", "version": "3.0.1", "license": "MIT OR Apache-2.0",
+              "url": "https://example.com/net-core", "origin": "server", "texts": [1, 0] }
+        ],
+        "texts": [
+            "MIT License\n\nCopyright (c) 2026 The authors of the example",
+            "Apache License\nVersion 2.0, January 2004"
+        ]
+    })
+}
+
+async fn list_licenses(State(example): State<Example>) -> Response {
+    let broken = *example
+        .0
+        .broken_licenses
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    match broken {
+        Some(BrokenLicenses::Status(status)) => json_error(
+            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            "broken",
+        ),
+        Some(BrokenLicenses::TooLong) => vec![b' '; MAX_LEN + 1].into_response(),
+        Some(BrokenLicenses::Late(delay)) => {
+            tokio::time::sleep(delay).await;
+            Json(licenses()).into_response()
+        }
+        None => Json(licenses()).into_response(),
+    }
 }
 
 async fn echo(State(example): State<Example>, request: Request) -> Response {
@@ -1341,6 +1411,7 @@ mod tests {
         let manifest = Manifest::parse(&manifest()).unwrap();
         assert_eq!(manifest.id, MANIFEST_ID);
         assert_eq!(manifest.role_for_hub_admins().unwrap().id, "admin");
+        assert!(manifest.source.is_some() && manifest.licenses.is_some());
     }
 
     #[test]

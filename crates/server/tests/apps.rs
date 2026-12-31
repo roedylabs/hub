@@ -171,6 +171,7 @@ async fn the_administration_needs_an_administrator() {
             Some(json!({ "slug": "mail", "internal_url": "http://mail.test" })),
         ),
         (Method::POST, "/admin/apps/mail/pairing-code", None),
+        (Method::GET, "/admin/apps/mail/licenses", None),
         (Method::DELETE, "/admin/apps/mail", None),
     ] {
         let reply = env.as_user(&user, method.clone(), path, body.clone()).await;

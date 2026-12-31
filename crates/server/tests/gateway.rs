@@ -28,7 +28,7 @@ use hyper_util::{
     rt::TokioExecutor,
 };
 use roedy_hub_contract::{IDENTITY_HEADER, Identity};
-use roedy_hub_example::{Example, download_byte};
+use roedy_hub_example::{BrokenLicenses, Example, download_byte};
 use roedy_hub_server::{
     app::{internal_router, router},
     auth::{extract::ACCOUNT, session::COOKIE},
@@ -2190,4 +2190,148 @@ async fn search_across_apps() {
         .request(Method::GET, "/search/example?q=sam", None, &[])
         .await;
     assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.body);
+}
+
+/// `GET /api/v1/admin/apps/<slug>/licenses` for `session`.
+async fn licenses(hub: &Hub, session: &str, slug: &str) -> common::Reply {
+    hub.env
+        .as_user(
+            session,
+            Method::GET,
+            &format!("/admin/apps/{slug}/licenses"),
+            None,
+        )
+        .await
+}
+
+#[tokio::test]
+async fn licences_of_an_app() {
+    let hub = hub().await;
+    let of_example = async || {
+        let reply = hub
+            .env
+            .as_user(&hub.anna, Method::GET, "/admin/apps/example", None)
+            .await;
+        reply.json()["app"].clone()
+    };
+    // The app's page learns where the source code is, and that there is a list.
+    let app = of_example().await;
+    assert_eq!(app["source"], roedy_hub_example::manifest()["source"]);
+    assert_eq!(app["licenses"], json!(true));
+
+    let reply = licenses(&hub, &hub.anna, "example").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.header("content-type"), Some("application/json"));
+    assert_eq!(reply.json(), roedy_hub_example::licenses());
+
+    // For administrators, whether or not they have access to the app.
+    let reply = licenses(&hub, &hub.max, "example").await;
+    assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.body);
+    let reply = hub
+        .env
+        .request(Method::GET, "/admin/apps/example/licenses", None, &[])
+        .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED, "{}", reply.body);
+    let anna_id = hub.user_id("anna@example.com").await;
+    let path = format!("/users/{anna_id}/apps/example");
+    let reply = hub
+        .env
+        .as_user(&hub.anna, Method::DELETE, &path, None)
+        .await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let (status, _, _) = hub.json("/example/whoami", Some(&hub.anna)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let reply = licenses(&hub, &hub.anna, "example").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // Neither the last health check counts nor that the app is switched off.
+    hub.example.set_ready(false);
+    health_poll::check_one(&hub.env.state, "example")
+        .await
+        .unwrap();
+    switch(&hub, false).await;
+    let reply = licenses(&hub, &hub.anna, "example").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    switch(&hub, true).await;
+
+    // An app that says neither, although it would still answer.
+    let mut silent = roedy_hub_example::manifest();
+    let fields = silent.as_object_mut().unwrap();
+    fields.remove("source");
+    fields.remove("licenses");
+    hub.example.send_manifest_with(&silent).await.unwrap();
+    let app = of_example().await;
+    assert_eq!(app["source"], Value::Null);
+    assert_eq!(app["licenses"], json!(false));
+    let reply = licenses(&hub, &hub.anna, "example").await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+
+    // An app waiting for pairing, and one that does not exist.
+    let reply = hub
+        .env
+        .as_user(
+            &hub.anna,
+            Method::POST,
+            "/admin/apps",
+            Some(json!({ "slug": "mail", "internal_url": format!("http://{}", hub.app) })),
+        )
+        .await;
+    assert_eq!(reply.json()["app"]["licenses"], Value::Null);
+    for slug in ["mail", "notes"] {
+        let reply = licenses(&hub, &hub.anna, slug).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{}", reply.body);
+    }
+}
+
+#[tokio::test]
+async fn licences_the_app_does_not_answer() {
+    let hub = hub().await;
+    let unavailable = async |what: &str| {
+        let reply = licenses(&hub, &hub.anna, "example").await;
+        assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE, "{what}");
+        assert_eq!(reply.error(), "app_unavailable", "{what}");
+    };
+    let late = BrokenLicenses::Late(Duration::from_secs(60));
+    for broken in [
+        BrokenLicenses::Status(500),
+        BrokenLicenses::Status(404),
+        BrokenLicenses::TooLong,
+        late,
+    ] {
+        hub.example.break_licenses(Some(broken));
+        let started = Instant::now();
+        unavailable(&format!("{broken:?}")).await;
+        let waited = started.elapsed();
+        let patient = (10..15).contains(&waited.as_secs());
+        assert_eq!(patient, broken == late, "{broken:?}: {waited:?}");
+    }
+    hub.example.break_licenses(None);
+    let reply = licenses(&hub, &hub.anna, "example").await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+
+    // The app is asked for them without an identity, in its own words.
+    let headers = axum::routing::get(async |headers: HeaderMap| {
+        let names: Vec<_> = headers.keys().map(ToString::to_string).collect();
+        axum::Json(json!({ "names": names, "accept": headers["accept"].to_str().unwrap() }))
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let other = axum::Router::new().route("/example/_roedy/v1/licenses", headers);
+    let served = tokio::spawn(async move { axum::serve(listener, other).await.unwrap() });
+    hub.move_app(address).await;
+    let reply = licenses(&hub, &hub.anna, "example").await.json();
+    assert_eq!(reply["accept"], "application/json");
+    let names = reply["names"].as_array().unwrap();
+    assert!(
+        !names.iter().any(|name| {
+            let name = name.as_str().unwrap();
+            name.starts_with("x-roedy") || name == "cookie"
+        }),
+        "{names:?}"
+    );
+
+    // Not running.
+    served.abort();
+    let _ = served.await;
+    unavailable("stopped").await;
 }
