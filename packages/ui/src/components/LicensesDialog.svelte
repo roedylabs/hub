@@ -1,5 +1,5 @@
 <!--
-  Licenses dialog: all third-party packages from `licenses.json` with search,
+  Licenses dialog: all third-party packages of an app with search,
   segment "All | Web app | Server" and expandable rows with the license texts.
   Values `lic` from `licenseValues()` in `licenses.svelte.ts`. The layout
   shows the dialog via `ui.pageDialog`: on desktop the component draws
@@ -184,7 +184,7 @@
   <div class={['card', { m: mobile, fail: alert }]} role={alert ? 'alert' : 'status'}>
     <span class="tile" aria-hidden="true"><Icon name={icon} /></span>
     <div class="card-title">{title}</div>
-    <div class="card-text">{text}</div>
+    {#if text}<div class="card-text">{text}</div>{/if}
     {#if alert}
       <button type="button" class="act" onclick={retry}><Icon name="ti-refresh" />{t.retry()}</button>
     {/if}

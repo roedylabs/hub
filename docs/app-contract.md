@@ -87,9 +87,12 @@ These first path segments belong to the hub and can never be a slug:
 `error`, `help`, `logout`, `oauth`, `settings`, `static`.
 
 Inside an app's prefix, `/<slug>/_roedy/` is reserved for calls from the hub
-to the app ([§ 10](#10-events)). The hub answers 404 to any request from
-outside for this path and never forwards it – also in the spellings a server
-may normalize to it (percent-encoded, with empty, `.` or `..` segments).
+to the app: events ([§ 10](#10-events)), the search
+([§ 7.2](#72-search-across-apps)) and the licence list
+([§ 7.3](#73-licences-of-what-an-app-ships)). The hub answers 404 to any
+request from outside for this path and never forwards it – also in the
+spellings a server may normalize to it (percent-encoded, with empty, `.` or
+`..` segments).
 
 ### 3.2 Request headers the hub sends to the app
 
@@ -1386,6 +1389,61 @@ object with a `results` list makes the hub leave the app's group out and name
 the app as not answering. Without a valid identity the app answers `401`.
 Requests from outside never reach this path ([§ 3.1](#31-path-prefix)).
 
+### 7.3 Licences of what an app ships
+
+An app carries code, fonts and icons that others wrote, whose licences want
+their texts passed on with it. The hub shows them to its administrators on the
+app's page (Administration › Apps › the app) if the app names `licenses` in its
+manifest ([§ 8](#8-manifest)). Once an administrator opens the list, the hub
+asks the app for it at its internal address, also while the app is switched off
+([§ 3.7](#37-switched-off)):
+
+```http
+GET /<slug>/_roedy/v1/licenses
+Accept: application/json
+```
+
+The request carries **no identity**: the list is the same for everyone and
+nothing in it is secret. The app answers within **10 s** with `200` and the
+list as JSON, at most 4 MiB, usually a file that its build has written:
+
+```json
+{
+  "version": 1,
+  "packages": [
+    { "name": "axum", "version": "0.8.9", "license": "MIT",
+      "url": "https://github.com/tokio-rs/axum", "origin": "server", "texts": [0] },
+    { "name": "musl", "version": "", "license": "MIT",
+      "url": "https://musl.libc.org", "origin": "server", "texts": [1] },
+    { "name": "svelte", "version": "5.61.1", "license": "MIT",
+      "url": "https://svelte.dev", "origin": "web", "texts": [2] }
+  ],
+  "texts": ["Copyright (c) 2019–2025 axum Contributors …", "…", "…"]
+}
+```
+
+| Field | Rules |
+|---|---|
+| `version` | Integer, the version of this format: `1`. |
+| `packages` | What others wrote and the app ships, in the order the hub shows it: sort by name. |
+| `packages[].name` | Name of the package, or of any other part, such as the C library of a statically linked binary. |
+| `packages[].version` | Its version as a string; empty where the app does not know it. |
+| `packages[].license` | Its licence as a string, as an SPDX expression where there is one: `MIT OR Apache-2.0`. |
+| `packages[].url` | Optional: its project page. The hub links only `http` and `https` addresses. |
+| `packages[].origin` | `web` for what reaches the browser, `server` for everything else in the app's image. |
+| `packages[].texts` | Its licence texts, with the copyright lines, as positions in `texts` (from 0). |
+| `texts` | Every licence text once, as plain text: many packages share one. |
+| `incomplete` | Optional: `true` in a build that could not list the packages of the server, such as one on a developer's machine; the hub then says so. |
+
+`name`, `version` and `origin` together name a package: one that occurs a
+second time is left out, and so is one that breaks a rule, or a position without
+a text. Unknown fields are ignored. If the app answers with another status, not
+within 10 s or with more than 4 MiB, the hub says that the app is not answering;
+if the body is no such list, that loading it failed.
+
+Requests from outside never reach this path ([§ 3.1](#31-path-prefix)). An app
+that wants to show the list itself serves it at an address of its own as well.
+
 ## 8. Manifest
 
 The app describes itself with a manifest. It sends it when pairing and on every
@@ -1417,6 +1475,8 @@ hub stay current.
     ]
   },
   "updates": { "github": "roedylabs/mail" },
+  "source": { "url": "https://github.com/roedylabs/mail", "license": "AGPL-3.0" },
+  "licenses": {},
   "search": {}
 }
 ```
@@ -1461,6 +1521,8 @@ administration, the notification bell and updates:
 | `roles` | 1–16 roles. `id` `^[a-z][a-z0-9_-]{0,31}$`, unique; `name` and `description` as above. Exactly one role has `"default": true`; at most one has `"admin": true` (the role that gives full control of the app). |
 | `notifications` | Optional object: what the app notifies its users about ([§ 7.1](#71-notifications-for-a-user)). `topics`: up to 32 topics, each with `id` (as a role's, unique), `name` (as a role's), an optional `description` (up to 200 characters, `en` and `de`) and `channels`, the channels a user gets the topic on until they choose others: any of `app` (the bell), `email` and `push`, default `["app"]`; an empty list means off until the user turns it on; how `email` and `push` are delivered: [§ 7.1](#71-notifications-for-a-user). Users see the topics under Account › Notifications and choose per topic; a topic that leaves the manifest no longer gets notifications, the ones sent stay until they expire. |
 | `updates` | Optional object: where the hub learns the app's newest version for Administration › Updates (docs/ops.md › Update check). Exactly one of: `github`, a public GitHub repository as `owner/name` (the owner 1–39 letters, digits and inner hyphens; the name 1–100 letters, digits, `.`, `_`, `-`) – the hub takes the highest SemVer tag (`v1.2.3` or `1.2.3`) that is neither a draft nor a pre-release among the newest releases GitHub lists – the newest 20, or up to 60 while those hold no stable release – and links that release's page; publish releases in version order so that the newest stable one is among them; or `url`, an `https` address up to 512 bytes with a host (a DNS name whose last label is not a number, an IPv4 address in dotted-decimal form or `[IPv6]`) and optionally a port 1–65535, without credentials or fragment, of a **release feed**: a JSON object `{"version": "1.2.0", "notes": "https://…"}` with the newest version as SemVer 2.0 (no `v`) and optionally an `https` link to its release notes; unknown fields are ignored. The hub fetches a feed only at public addresses, without following redirects, at most 64 KiB within 10 seconds, sending no cookies, credentials or anything about the instance; serve it as a static file. Without the field the hub shows only the installed `version`. |
+| `source` | Optional object: where the app's source code is, and under which licence. The hub may show both to its administrators, on the app's page in Administration › Apps, and to everyone who uses the app. `url` is an `https` address by the rules of `updates.url`, which the hub links but never requests itself; `license` is the app's own licence, 1–100 characters without control characters, best an SPDX expression such as `AGPL-3.0`. Both are required. Unknown fields in it are ignored; `null` counts as absent. |
+| `licenses` | Optional object: the app answers `GET /<slug>/_roedy/v1/licenses` with the licences of what it ships ([§ 7.3](#73-licences-of-what-an-app-ships)), which the hub shows to its administrators only, on the app's page; independent of `source`. With `entries` too it is the app's: one list for all of them. Unknown fields in it are ignored; `null` counts as absent. |
 | `search` | Optional object: the app answers the search across apps of the hub's home page ([§ 7.2](#72-search-across-apps)). Unknown fields in it are ignored; `null` counts as absent. Not together with `entries`: there each entry names its own. |
 | `entries` | Optional list of 1–8 entries ([§ 1](#1-terms)); `null` counts as absent. Each: `id` `^[a-z][a-z0-9-]{0,31}$`, unique, stable (the hub names it in addresses); `name` and `description` as the manifest's; `icon` by the rules of the manifest's `icon`; `home`, its start path relative to the app's prefix by the rules of the manifest's `home`, e.g. `/mail`, required and unique; optional `search` as the manifest's, for this entry's hits ([§ 7.2](#72-search-across-apps)). Without `entries` the app is shown as one entry made of its `name`, `description`, `icon`, `home` and `search`. |
 
@@ -1486,7 +1548,9 @@ object or a list, `notifications.topics` `too_many` beyond 32,
 `notifications.topics.<n>.channels` `invalid` for an unknown channel or
 `duplicate` for one twice; `updates` gets `invalid` when it is no object
 (`null` counts as absent) or names neither or both, `updates.github` and
-`updates.url` when they break their rules; `search` `invalid` as well when
+`updates.url` when they break their rules; `source` and `licenses` `invalid`
+when they are no object, `source.url` and `source.license` `required`,
+`invalid` or `too_long`; `search` `invalid` as well when
 it stands beside `entries`; `entries` `invalid` when it is no list,
 `required` when it is empty, `too_many` beyond 8, `entries.<n>` `invalid`
 when an entry is no object, `entries.<n>.id` `duplicate` and
@@ -1878,6 +1942,10 @@ It SHOULD:
 - [ ] name `search` in its manifest (with `entries`, in each entry that has
   content of its own) and answer `GET /<slug>/_roedy/v1/search`
   ([§ 7.2](#72-search-across-apps)) if it has content users look for;
+- [ ] name its `source` code in its manifest, and `licenses` with an answer to
+  `GET /<slug>/_roedy/v1/licenses`
+  ([§ 7.3](#73-licences-of-what-an-app-ships)), so that the licence texts of
+  others go along with it;
 - [ ] catch up on events at start;
 - [ ] send keep-alives at least every 30 s on long-lived streams;
 - [ ] log `X-Roedy-Request-Id`;

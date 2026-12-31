@@ -131,43 +131,21 @@ async fn search_app(
     if let Some(entry) = &query.entry {
         url.query_pairs_mut().append_pair("entry", entry);
     }
-    let answer = async {
-        let mut response = client
-            .get(url)
-            .header(IDENTITY_HEADER, token.as_ref())
-            .header(reqwest::header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|error| format!("not reached: {error}"))?;
-        if response.status() != reqwest::StatusCode::OK {
-            return Err(format!("answered {}", response.status()));
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| format!("answer not read: {error}"))?
-        {
-            if body.len() + chunk.len() > MAX_ANSWER_BYTES {
-                return Err("answer too large".to_owned());
-            }
-            body.extend_from_slice(&chunk);
-        }
-        let value: Value =
-            serde_json::from_slice(&body).map_err(|_| "answer is no JSON".to_owned())?;
-        Answer::parse(&value, LIMIT).ok_or_else(|| "answer has no results".to_owned())
-    };
-    let answer = match tokio::time::timeout(TIMEOUT, answer).await {
-        Ok(Ok(answer)) => answer,
-        Ok(Err(error)) => {
+    let request = client
+        .get(url)
+        .header(IDENTITY_HEADER, token.as_ref())
+        .header(reqwest::header::ACCEPT, "application/json");
+    let answer = apps::ask(request, MAX_ANSWER_BYTES)
+        .await
+        .and_then(|body| {
+            let value: Value =
+                serde_json::from_slice(&body).map_err(|_| "answer is no JSON".to_owned())?;
+            Answer::parse(&value, LIMIT).ok_or_else(|| "answer has no results".to_owned())
+        })
+        .map_err(|error| {
             tracing::info!(slug = app.slug, error, "search not answered");
-            return Err(unavailable());
-        }
-        Err(_) => {
-            tracing::info!(slug = app.slug, "search not answered in time");
-            return Err(unavailable());
-        }
-    };
+            unavailable()
+        })?;
     let results: Vec<Value> = answer
         .results
         .into_iter()

@@ -32,8 +32,10 @@ pub const MAX_VERSION_LEN: usize = 64;
 pub const MAX_TOPICS: usize = 32;
 /// Most entries per app (`entries`).
 pub const MAX_ENTRIES: usize = 8;
-/// Longest `updates.url`, in bytes.
-pub const MAX_UPDATES_URL_LEN: usize = 512;
+/// Longest address (`updates.url`, `source.url`), in bytes.
+pub const MAX_URL_LEN: usize = 512;
+/// Longest `source.license`, in characters.
+pub const MAX_LICENSE_CHARS: usize = 100;
 /// Languages every name and description has.
 pub const REQUIRED_LANGUAGES: [&str; 2] = ["en", "de"];
 
@@ -60,6 +62,14 @@ pub struct Manifest {
     /// it the hub only shows the installed version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updates: Option<UpdateSource>,
+    /// Where the app's source code is, for administrators and everyone who
+    /// uses the app (contract § 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    /// The app lists the licences of what it ships, for its page in the hub's
+    /// administration (contract § 8, § 7.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licenses: Option<Licenses>,
     /// The app answers the hub's search across apps (contract § 8, § 7.2);
     /// never together with `entries`, which name it per entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -123,6 +133,23 @@ impl Shown<'_> {
 /// that options can follow; unknown fields in it are ignored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Search {}
+
+/// The app's source code (`source` in the manifest): the hub links it, but
+/// never asks its address for anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    /// Where the source code is, by the rules of `updates.url`
+    /// ([`is_https_url`]).
+    pub url: String,
+    /// The app's own licence, best as an SPDX expression: `AGPL-3.0`.
+    pub license: String,
+}
+
+/// The app lists the licences of what it ships (`licenses` in the manifest):
+/// it answers `GET /<slug>/_roedy/v1/licenses` (contract § 7.3). An object,
+/// so that options can follow; unknown fields in it are ignored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Licenses {}
 
 /// What the app tells its users about (`notifications` in the manifest).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,7 +318,9 @@ impl Manifest {
         let roles = errors.roles(object);
         let notifications = errors.notifications(object);
         let updates = errors.updates(object);
-        let search = errors.search(object.get("search"), "search");
+        let source = errors.source(object);
+        let licenses = errors.options(object.get("licenses"), "licenses");
+        let search = errors.options(object.get("search"), "search");
         let entries = errors.entries(object);
         let has_entries =
             matches!(object.get("entries"), Some(Value::Array(list)) if !list.is_empty());
@@ -320,6 +349,8 @@ impl Manifest {
                 roles,
                 notifications,
                 updates,
+                source,
+                licenses,
                 search,
                 entries,
             }),
@@ -493,11 +524,12 @@ impl Errors {
         (self.0.len() == before).then_some(texts)
     }
 
-    /// An optional `search` object; unknown fields in it are ignored.
-    fn search(&mut self, value: Option<&Value>, path: &str) -> Option<Search> {
+    /// An optional object that has no options yet (`search`, `licenses`);
+    /// unknown fields in it are ignored.
+    fn options<T: Default>(&mut self, value: Option<&Value>, path: &str) -> Option<T> {
         match value {
             None | Some(Value::Null) => None,
-            Some(Value::Object(_)) => Some(Search {}),
+            Some(Value::Object(_)) => Some(T::default()),
             Some(_) => {
                 self.add(path, "invalid");
                 None
@@ -579,7 +611,7 @@ impl Errors {
                     }
                     valid
                 });
-            let search = self.search(entry.get("search"), &format!("{path}.search"));
+            let search = self.options(entry.get("search"), &format!("{path}.search"));
             if let (Some(id), Some(name), Some(description), Some(icon), Some(home)) =
                 (id, name, description, icon, home)
             {
@@ -719,7 +751,7 @@ impl Errors {
                 self.add("updates.github", "invalid");
                 None
             }
-            (None, Some(Value::String(url))) if is_update_url(url) => {
+            (None, Some(Value::String(url))) if is_https_url(url) => {
                 Some(UpdateSource::Url(url.clone()))
             }
             (None, Some(_)) => {
@@ -732,6 +764,45 @@ impl Errors {
                 None
             }
         }
+    }
+
+    /// The optional `source` object with both `url` and `license`; unknown
+    /// fields in it are ignored.
+    fn source(&mut self, object: &Map<String, Value>) -> Option<Source> {
+        let fields = match object.get("source") {
+            None | Some(Value::Null) => return None,
+            Some(Value::Object(fields)) => fields,
+            Some(_) => {
+                self.add("source", "invalid");
+                return None;
+            }
+        };
+        let mut text = |key: &str, broken: fn(&str) -> Option<&'static str>| {
+            let path = format!("source.{key}");
+            let text = self.string_at(fields, key, &path)?;
+            match broken(&text) {
+                Some(code) => {
+                    self.add(&path, code);
+                    None
+                }
+                None => Some(text),
+            }
+        };
+        let url = text("url", |url| match url {
+            _ if url.len() > MAX_URL_LEN => Some("too_long"),
+            _ if !is_https_url(url) => Some("invalid"),
+            _ => None,
+        });
+        let license = text("license", |license| match license {
+            _ if license.trim().is_empty() => Some("required"),
+            _ if license.chars().count() > MAX_LICENSE_CHARS => Some("too_long"),
+            _ if license.chars().any(char::is_control) => Some("invalid"),
+            _ => None,
+        });
+        Some(Source {
+            url: url?,
+            license: license?,
+        })
     }
 
     /// 1 to [`MAX_ROLES`] roles with unique IDs, exactly one default and at
@@ -910,10 +981,11 @@ pub fn is_github_repository(repo: &str) -> bool {
         && name != ".."
 }
 
-/// `updates.url`: an absolute `https` address up to [`MAX_UPDATES_URL_LEN`]
-/// bytes with a host, without credentials, fragment, spaces or control
-/// characters. The hub also checks where it points before each request.
-pub fn is_update_url(url: &str) -> bool {
+/// `updates.url` and `source.url`: an absolute `https` address up to
+/// [`MAX_URL_LEN`] bytes with a host, without credentials, fragment, spaces or
+/// control characters. The hub also checks where a release feed points before
+/// each request.
+pub fn is_https_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
     };
@@ -952,7 +1024,7 @@ pub fn is_update_url(url: &str) -> bool {
             .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
             .and_then(|digits| digits.parse::<u16>().ok())
             .is_some_and(|port| port > 0);
-    url.len() <= MAX_UPDATES_URL_LEN
+    url.len() <= MAX_URL_LEN
         && valid_host
         && valid_port
         && !url.contains(['#', '\\'])
@@ -1296,6 +1368,109 @@ mod tests {
                 [("search".to_owned(), "invalid")]
             );
         }
+    }
+
+    #[test]
+    fn source_code() {
+        assert_eq!(Manifest::parse(&example()).unwrap().source, None);
+        let source =
+            json!({ "url": "https://example.com/mail", "license": "AGPL-3.0", "x-later": 1 });
+        let parsed = Manifest::parse(&with(|v| v["source"] = source.clone())).unwrap();
+        assert_eq!(
+            parsed.source,
+            Some(Source {
+                url: "https://example.com/mail".into(),
+                license: "AGPL-3.0".into()
+            })
+        );
+        // Stored without what the hub does not know, and it parses again.
+        let stored = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(
+            stored["source"],
+            json!({ "url": "https://example.com/mail", "license": "AGPL-3.0" })
+        );
+        assert_eq!(Manifest::parse(&stored).unwrap(), parsed);
+        let null = with(|v| v["source"] = Value::Null);
+        assert_eq!(Manifest::parse(&null).unwrap().source, None);
+
+        for wrong in [json!("https://example.com/mail"), json!(true), json!([])] {
+            assert_eq!(
+                fields(&with(|v| v["source"] = wrong)),
+                [("source".to_owned(), "invalid")]
+            );
+        }
+        assert_eq!(
+            fields(&with(|v| v["source"] = json!({}))),
+            [
+                ("source.license".to_owned(), "required"),
+                ("source.url".to_owned(), "required"),
+            ],
+            "both are named at once"
+        );
+        let long = format!("https://example.com/{}", "a".repeat(MAX_URL_LEN));
+        for (field, value, code) in [
+            ("url", Value::Null, "required"),
+            ("url", json!(1), "invalid"),
+            ("url", json!(""), "invalid"),
+            ("url", json!("http://example.com/mail"), "invalid"),
+            ("url", json!("https://user@example.com/mail"), "invalid"),
+            ("url", json!("javascript:alert(1)"), "invalid"),
+            ("url", json!(long), "too_long"),
+            ("license", Value::Null, "required"),
+            ("license", json!(["MIT"]), "invalid"),
+            ("license", json!(""), "required"),
+            ("license", json!(" "), "required"),
+            ("license", json!("MIT\nApache-2.0"), "invalid"),
+            (
+                "license",
+                json!("ä".repeat(MAX_LICENSE_CHARS + 1)),
+                "too_long",
+            ),
+        ] {
+            assert_eq!(
+                fields(&with(|v| {
+                    v["source"] = source.clone();
+                    v["source"][field] = value.clone();
+                })),
+                [(format!("source.{field}"), code)],
+                "{value}"
+            );
+        }
+        let longest = with(|v| {
+            v["source"] = json!({
+                "url": &long[..MAX_URL_LEN],
+                "license": "ä".repeat(MAX_LICENSE_CHARS),
+            });
+        });
+        assert!(Manifest::parse(&longest).is_ok(), "characters, not bytes");
+    }
+
+    #[test]
+    fn licenses_of_what_it_ships() {
+        assert_eq!(Manifest::parse(&example()).unwrap().licenses, None);
+        let parsed = Manifest::parse(&with(|v| v["licenses"] = json!({ "x-later": 1 }))).unwrap();
+        assert_eq!(parsed.licenses, Some(Licenses {}));
+        assert_eq!(parsed.source, None, "one goes without the other");
+        let stored = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(stored["licenses"], json!({}));
+        assert_eq!(Manifest::parse(&stored).unwrap(), parsed);
+        let null = with(|v| v["licenses"] = Value::Null);
+        assert_eq!(Manifest::parse(&null).unwrap().licenses, None);
+        for wrong in [json!(true), json!("/licenses.json"), json!([])] {
+            assert_eq!(
+                fields(&with(|v| v["licenses"] = wrong)),
+                [("licenses".to_owned(), "invalid")]
+            );
+        }
+        // The app's own, also beside `entries`.
+        let entries = with(|v| {
+            v["licenses"] = json!({});
+            v["entries"] = json!([entry("mail", "/mail")]);
+        });
+        assert_eq!(
+            Manifest::parse(&entries).unwrap().licenses,
+            Some(Licenses {})
+        );
     }
 
     fn entry(id: &str, home: &str) -> Value {
@@ -1716,7 +1891,7 @@ mod tests {
     }
 
     #[test]
-    fn update_urls() {
+    fn https_urls() {
         for url in [
             "https://updates.example.com/app.json",
             "https://example.com:8443/feed?app=mail",
@@ -1724,7 +1899,7 @@ mod tests {
             "https://[2001:db8::1]:8443/feed.json",
             "https://updates.example.com./app.json",
         ] {
-            assert!(is_update_url(url), "{url}");
+            assert!(is_https_url(url), "{url}");
         }
         for url in [
             "http://example.com/app.json",
@@ -1750,7 +1925,7 @@ mod tests {
             "ftp://example.com/",
             &format!("https://example.com/{}", "a".repeat(512)),
         ] {
-            assert!(!is_update_url(url), "{url}");
+            assert!(!is_https_url(url), "{url}");
         }
     }
 

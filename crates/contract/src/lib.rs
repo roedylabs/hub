@@ -20,6 +20,7 @@
 mod claims;
 mod jwks;
 mod jws;
+pub mod licenses;
 pub mod manifest;
 pub mod pairing;
 pub mod search;
@@ -28,8 +29,8 @@ pub use claims::{Event, Identity};
 pub use jwks::{Jwk, Jwks};
 pub use jws::{Error, Expected, InvalidKey, SigningKey, verify};
 pub use manifest::{
-    Channel, Entry, Manifest, ManifestError, Notifications, Search, Shown, Topic, UpdateSource,
-    compare_semver,
+    Channel, Entry, Licenses, Manifest, ManifestError, Notifications, Search, Shown, Source, Topic,
+    UpdateSource, compare_semver,
 };
 
 /// The request header with the identity (contract § 4.1).

@@ -16,6 +16,8 @@ in the hub's repository.
   hub's side.
 - **Manifest** (`Manifest`, § 8) with its rules, and the bodies of the
   internal API and pairing (`pairing`, § 7 and § 9).
+- **What the hub asks an app for:** hits of the search across apps (`search`,
+  § 7.2) and the licences of what it ships (`licenses`, § 7.3).
 
 The hub and its example app use this crate, so all three agree. The test
 vectors in `docs/app-contract/vectors.json` (§ 15) are made and checked with

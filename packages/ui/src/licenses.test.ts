@@ -13,7 +13,7 @@ import {
 import { connectSettings } from './settings.svelte.ts';
 import { network } from './state/network.svelte.ts';
 
-/** Like `licenses.json` (format `vite/licenses.ts`), packages made up for the test. */
+/** A list as an app's build writes it (docs/app-contract.md § 7.3), packages made up for the test. */
 const FILE = {
   version: 1,
   generated: '2026-11-12T00:00:00.000Z',
@@ -63,9 +63,15 @@ function values(patch: Partial<LicenseInput> = {}) {
   return { ctx, lic: licenseValues(input, ctx) };
 }
 
+/** The key of a package's row. */
+const keyOf = (name: string) => values().lic.rows.find((r) => r.name === name)!.key;
+
 function response(body: string, status = 200): Response {
   return new Response(body, { status, headers: { 'Content-Type': 'application/json' } });
 }
+
+const ADDRESS = '/mail/licenses.json';
+const storeOf = (fetcher: typeof fetch) => new LicenseStore({ url: ADDRESS, fetch: fetcher });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -77,6 +83,12 @@ describe('parseLicenseList', () => {
     expect(LIST.packages).toHaveLength(5);
     expect(LIST.packages[0]).toEqual(FILE.packages[0]);
     expect(LIST.texts).toEqual(FILE.texts);
+  });
+
+  it('is incomplete only if the file says so', () => {
+    expect(LIST.incomplete).toBe(false);
+    expect(parseLicenseList({ ...FILE, incomplete: true })!.incomplete).toBe(true);
+    expect(parseLicenseList({ ...FILE, incomplete: 'false' })!.incomplete).toBe(false);
   });
 
   it('rejects another version or missing lists', () => {
@@ -96,6 +108,18 @@ describe('parseLicenseList', () => {
       'server:ring@0.17.14',
     ]);
     expect(list.packages[1]!.license).toBe('MIT');
+  });
+
+  it('tells packages apart whatever characters their names and versions have', () => {
+    const packages = [
+      { name: 'codec', version: 'compat@1.0', license: 'MIT', origin: 'web', texts: [1] },
+      { name: 'codec@compat', version: '1.0', license: 'ISC', origin: 'web', texts: [2] },
+    ];
+    const list = parseLicenseList({ ...FILE, packages: [...packages, packages[1]] })!;
+    expect(list.packages).toEqual(packages);
+    const { rows } = values({ list }).lic;
+    expect(rows[0]!.key).not.toBe(rows[1]!.key);
+    expect(values({ list, exp: rows[1]!.key }).lic.rows.map((r) => r.on)).toEqual([false, true]);
   });
 
   it('leaves out broken packages and references to missing texts', () => {
@@ -140,12 +164,12 @@ describe('licenseValues', () => {
   });
 
   it('names a single package in the singular', () => {
-    const list: LicenseList = { packages: LIST.packages.slice(3, 4), texts: LIST.texts };
+    const list: LicenseList = { ...LIST, packages: LIST.packages.slice(3, 4) };
     expect(values({ list, seg: 'server' }).lic.sub).toBe('1 package that Roedy Mail ships');
   });
 
   it('expands a row with project page and license texts', () => {
-    const { lic, ctx } = values({ seg: 'server', exp: 'server:ring@0.17.14' });
+    const { lic, ctx } = values({ seg: 'server', exp: keyOf('ring') });
     const [axum, ring] = lic.rows;
     expect(axum).toMatchObject({ on: false, exp: 'false', hasUrl: true, url: 'https://github.com/tokio-rs/axum' });
     expect(ring).toMatchObject({
@@ -164,13 +188,13 @@ describe('licenseValues', () => {
     ]);
     // Collapsed without texts (only the expanded row needs them).
     expect(axum).toMatchObject({ texts: [], noText: false });
-    expect(values({ seg: 'server', exp: 'server:axum@0.8.6' }).lic.rows[0]!.texts).toEqual([
+    expect(values({ seg: 'server', exp: keyOf('axum') }).lic.rows[0]!.texts).toEqual([
       { t: 'MIT License …', label: 'License text of axum' },
     ]);
     ring!.toggle();
     expect(ctx.setExp).toHaveBeenLastCalledWith(null);
     axum!.toggle();
-    expect(ctx.setExp).toHaveBeenLastCalledWith('server:axum@0.8.6');
+    expect(ctx.setExp).toHaveBeenLastCalledWith(keyOf('axum'));
   });
 
   it('links only http(s) and names packages without a license text', () => {
@@ -201,8 +225,20 @@ describe('licenseValues', () => {
     });
   });
 
+  it('says of a section without packages only that, without a search nothing about one', () => {
+    const list: LicenseList = { ...LIST, packages: LIST.packages.filter((p) => p.origin === 'web') };
+    expect(values({ list }).lic).toMatchObject({ note: false, rows: { length: 3 } });
+    const empty = { note: true, noteIcon: 'ti-search-off', noteTitle: 'No packages found', rows: [] };
+    expect(values({ list, seg: 'server' }).lic).toMatchObject({ ...empty, noteText: '' });
+    expect(values({ list, seg: 'server', q: ' ' }).lic).toMatchObject({ ...empty, noteText: '' });
+    expect(values({ list, seg: 'server', q: 'svelte' }).lic).toMatchObject({
+      ...empty,
+      noteText: 'Check the spelling or try a different search term.',
+    });
+  });
+
   it('reports a build without a server list under “Server” and above the other packages under “All”', () => {
-    const list: LicenseList = { packages: LIST.packages.filter((p) => p.origin === 'web'), texts: LIST.texts };
+    const list: LicenseList = { ...LIST, packages: LIST.packages.filter((p) => p.origin === 'web'), incomplete: true };
     expect(values({ list, seg: 'web' }).lic).toMatchObject({ note: false, rows: { length: 3 } });
     for (const [seg, length] of [
       ['all', 3],
@@ -225,7 +261,7 @@ describe('licenseValues', () => {
     expect(lic.skel.map((s) => s.w)).toEqual(['46%', '34%', '52%', '28%', '40%', '36%']);
   });
 
-  it('shows the error card on failure, without a connection with the offline text', () => {
+  it('shows the error card on failure, with a text of its own without a connection or an answer of the app', () => {
     const fail = values({ status: 'fail', list: null });
     expect(fail.lic).toMatchObject({ ready: false, busy: false, fail: true, offline: false, note: false, sub: '' });
     expect(fail.lic.failTitle).toBe('Couldn’t load the license list');
@@ -237,10 +273,17 @@ describe('licenseValues', () => {
       offline: true,
       failText: 'No connection. Please try again.',
     });
+    expect(values({ status: 'unavailable', list: null }).lic).toMatchObject({
+      fail: true,
+      // Nobody will say when the app is back: it loads again only with the button.
+      offline: false,
+      failTitle: 'Couldn’t load the license list',
+      failText: 'The app isn’t answering. Please try again.',
+    });
   });
 
   it('collapses when searching and when changing the section', () => {
-    const { lic, ctx } = values({ exp: 'web:svelte@5.40.0' });
+    const { lic, ctx } = values({ exp: keyOf('svelte') });
     lic.onQ('svel');
     expect(ctx.setQ).toHaveBeenCalledWith('svel');
     expect(ctx.setExp).toHaveBeenLastCalledWith(null);
@@ -254,7 +297,7 @@ describe('licenseValues', () => {
 describe('LicenseStore', () => {
   it('loads the first time and keeps the list', async () => {
     const fetcher = vi.fn(() => Promise.resolve(response(JSON.stringify(FILE))));
-    const store = new LicenseStore({ fetch: fetcher });
+    const store = storeOf(fetcher);
     expect(store.status).toBe('idle');
     const first = store.load();
     expect(store.status).toBe('busy');
@@ -265,7 +308,7 @@ describe('LicenseStore', () => {
     expect(store.list?.packages).toHaveLength(5);
     await store.load();
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(fetcher).toHaveBeenCalledWith('/licenses.json', expect.objectContaining({ credentials: 'same-origin' }));
+    expect(fetcher).toHaveBeenCalledWith(ADDRESS, expect.objectContaining({ credentials: 'same-origin' }));
   });
 
   it('reports a response without a list as failed and reloads next time', async () => {
@@ -274,7 +317,7 @@ describe('LicenseStore', () => {
       .mockResolvedValueOnce(response('', 404))
       .mockResolvedValueOnce(response('<!doctype html><title>Roedy Mail</title>'))
       .mockResolvedValueOnce(response(JSON.stringify(FILE)));
-    const store = new LicenseStore({ fetch: fetcher });
+    const store = storeOf(fetcher);
     await store.load();
     expect(store.status).toBe('fail');
     await store.load();
@@ -285,8 +328,25 @@ describe('LicenseStore', () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
+  it('knows when the hub had no answer from the app, and takes no error for a list', async () => {
+    const error = (code: string, status: number) => response(JSON.stringify({ ...FILE, error: code }), status);
+    const store = storeOf(
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(error('app_unavailable', 503))
+        .mockResolvedValueOnce(error('internal', 500))
+        .mockResolvedValueOnce(response(JSON.stringify(FILE))),
+    );
+    for (const status of ['unavailable', 'fail', 'ok']) {
+      expect(store.list).toBeNull();
+      await store.load();
+      expect(store.status).toBe(status);
+    }
+    expect(store.list?.packages).toHaveLength(5);
+  });
+
   it('reports "offline" without a response, even if the body aborts', async () => {
-    const store = new LicenseStore({ fetch: () => Promise.reject(new TypeError('Failed to fetch')) });
+    const store = storeOf(() => Promise.reject(new TypeError('Failed to fetch')));
     await store.load();
     expect(store.status).toBe('offline');
 
@@ -297,7 +357,7 @@ describe('LicenseStore', () => {
         },
       }),
     );
-    const cut = new LicenseStore({ fetch: () => Promise.resolve(broken) });
+    const cut = storeOf(() => Promise.resolve(broken));
     await cut.load();
     expect(cut.status).toBe('offline');
   });
@@ -319,7 +379,7 @@ describe('LicenseStore', () => {
         .fn<typeof fetch>()
         .mockResolvedValueOnce(hanging)
         .mockResolvedValueOnce(response(JSON.stringify(FILE)));
-      const store = new LicenseStore({ fetch: fetcher });
+      const store = storeOf(fetcher);
       const pending = store.load();
       network.simulate(true);
       network.simulate(false);
@@ -341,7 +401,7 @@ describe('LicenseStore', () => {
       signal = init?.signal;
       return Promise.resolve(response(JSON.stringify(FILE)));
     }
-    const store = new LicenseStore({ fetch: strictFetch });
+    const store = storeOf(strictFetch);
     await store.load();
     expect(store.status).toBe('ok');
     expect(signal).toBeInstanceOf(AbortSignal);
@@ -349,26 +409,19 @@ describe('LicenseStore', () => {
     expect(store).toMatchObject({ status: 'idle', list: null });
   });
 
-  it('loads from the given address, by default with the browser’s fetch', async () => {
-    const fetcher = vi.fn(() => Promise.resolve(response(JSON.stringify(FILE))));
-    await new LicenseStore({ fetch: fetcher, url: '/app/licenses.json' }).load();
-    expect(fetcher).toHaveBeenCalledWith('/app/licenses.json', expect.objectContaining({ credentials: 'same-origin' }));
-
+  it('loads by default with the browser’s fetch', async () => {
     const browser = vi.fn(() => Promise.resolve(response(JSON.stringify(FILE))));
     // Replaced after construction: the store reads `globalThis.fetch` only when loading.
-    const store = new LicenseStore();
+    const store = new LicenseStore({ url: ADDRESS });
     vi.stubGlobal('fetch', browser);
     await store.load();
     expect(store.status).toBe('ok');
-    expect(browser).toHaveBeenCalledWith(
-      '/licenses.json',
-      expect.objectContaining({ headers: { Accept: 'application/json' } }),
-    );
+    expect(browser).toHaveBeenCalledWith(ADDRESS, expect.objectContaining({ headers: { Accept: 'application/json' } }));
   });
 
   it('lets a load from before reset() write nothing any more', async () => {
     let answer: (res: Response) => void = () => {};
-    const store = new LicenseStore({ fetch: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    const store = storeOf(() => new Promise<Response>((resolve) => (answer = resolve)));
     const pending = store.load();
     store.reset();
     answer(response(JSON.stringify(FILE)));
@@ -379,11 +432,11 @@ describe('LicenseStore', () => {
 
 describe('LicenseDialogState', () => {
   it('opens empty with “All”, loads and closes collapsed', async () => {
-    const store = new LicenseStore({ fetch: () => Promise.resolve(response(JSON.stringify(FILE))) });
+    const store = storeOf(() => Promise.resolve(response(JSON.stringify(FILE))));
     const dialog = new LicenseDialogState(store);
     dialog.q = 'old';
     dialog.seg = 'server';
-    dialog.exp = 'server:axum@0.8.6';
+    dialog.exp = keyOf('axum');
     dialog.show();
     expect(dialog).toMatchObject({ open: true, q: '', seg: 'all', exp: null });
     expect(dialog.values('Roedy Mail').busy).toBe(true);
@@ -391,7 +444,7 @@ describe('LicenseDialogState', () => {
 
     const lic = dialog.values('Roedy Mail');
     lic.rows[1]!.toggle();
-    expect(dialog.exp).toBe('web:svelte@5.40.0');
+    expect(dialog.exp).toBe(keyOf('svelte'));
     lic.onQ('svelte');
     expect(dialog).toMatchObject({ q: 'svelte', exp: null });
     lic.segs[2]!.onClick();
@@ -405,7 +458,7 @@ describe('LicenseDialogState', () => {
       .fn<typeof fetch>()
       .mockRejectedValueOnce(new TypeError('offline'))
       .mockResolvedValueOnce(response(JSON.stringify(FILE)));
-    const store = new LicenseStore({ fetch: fetcher });
+    const store = storeOf(fetcher);
     const dialog = new LicenseDialogState(store);
     dialog.show();
     await vi.waitFor(() => expect(store.status).toBe('offline'));
@@ -413,26 +466,21 @@ describe('LicenseDialogState', () => {
     await vi.waitFor(() => expect(store.status).toBe('ok'));
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
-
-  it('has its own store without one', () => {
-    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
-    const dialog = new LicenseDialogState();
-    dialog.show();
-    expect(dialog.store.status).toBe('busy');
-    expect(new LicenseDialogState().store).not.toBe(dialog.store);
-  });
 });
 
 describe('licenseValues in German', () => {
   it('has its German texts', () => {
     connectSettings({ lang: () => 'de' });
-    const { lic } = values({ seg: 'server', exp: 'server:ring@0.17.14' });
+    const { lic } = values({ seg: 'server', exp: keyOf('ring') });
     expect(lic.title).toBe('Alle Lizenzen');
     expect(lic.sub).toBe('5 Pakete, die Roedy Mail mitliefert');
     expect(lic.segs.map((s) => s.label)).toEqual(['Alle', 'Web-App', 'Server']);
     expect(lic.rows[1]!.texts[0]!.label).toBe('Lizenztext von ring (1 von 2)');
     expect(values({ status: 'offline', list: null }).lic.failText).toBe(
       'Keine Verbindung. Bitte versuchen Sie es erneut.',
+    );
+    expect(values({ status: 'unavailable', list: null }).lic.failText).toBe(
+      'Die App antwortet nicht. Bitte versuchen Sie es erneut.',
     );
   });
 });

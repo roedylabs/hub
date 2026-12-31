@@ -158,7 +158,8 @@ cosign verify ghcr.io/roedylabs/hub:0.1.0 \
 **Licences:** the hub is free software under the [AGPL-3.0](../LICENSE). It carries the licence texts of everything in it
 that others wrote; read them under Administration › Apps › Roedy Hub, or fetch them without signing in from
 `https://<your host>/_hub/licenses.json`. The archives of a release have the hub's licence and that list next to the
-binary.
+binary. An app that names its source code and its licences has both on its own page there; the hub asks the app for the
+list, so its container has to run (the app may be switched off).
 
 **Building it yourself:** `just dist` (needs [Zig](https://ziglang.org), `cargo-zigbuild`, `cargo-auditable`,
 `cargo-about` for the licence texts of the Rust crates, and the Rust targets `x86_64-unknown-linux-musl` and

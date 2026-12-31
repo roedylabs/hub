@@ -165,6 +165,30 @@ describe('the page of an app', () => {
     expect(everyone.people?.without).toBeNull();
   });
 
+  it('names its source code and licenses, or only the one there is', async () => {
+    const code = { url: 'https://github.com/example/mail', license: 'AGPL-3.0' };
+    expect((await values(pairedApp())).source).toEqual({
+      title: 'Source code and licenses',
+      desc: 'Where its source code is, and what it is built on.',
+      code,
+      licenses: true,
+    });
+    expect((await values(pairedApp({ licenses: false }))).source).toEqual({
+      title: 'Source code',
+      desc: 'Where its source code is.',
+      code,
+      licenses: false,
+    });
+    expect((await values(pairedApp({ source: null }))).source).toEqual({
+      title: 'Licenses',
+      desc: 'What it is built on.',
+      code: null,
+      licenses: true,
+    });
+    expect((await values(pairedApp({ source: null, licenses: false }))).source).toBeNull();
+    expect((await values(pendingApp())).source).toBeNull();
+  });
+
   it('writes the day it was paired in the account’s time zone', async () => {
     // Paired at 10:00 UTC: on the easternmost islands it is the next day by then.
     prefs.set({ time_zone: 'Pacific/Kiritimati', time_zone_auto: false });

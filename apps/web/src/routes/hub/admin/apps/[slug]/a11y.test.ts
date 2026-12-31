@@ -1,10 +1,11 @@
 /**
  * axe-core over the page of an app in every state (paired with entries and a
  * newer version, offline with waiting events, switched off, waiting for
- * pairing, the new pairing code, the questions before switching off and
- * removing, who has access not loaded or still loading, skeleton, not found,
- * failed load), desktop and phone, light and dark. The colour contrast is left
- * to the browser audit (`scripts/a11y/scenarios/apps.mjs`).
+ * pairing, the new pairing code, the licenses it ships and that it does not
+ * answer with them, the questions before switching off and removing, who has
+ * access not loaded or still loading, skeleton, not found, failed load),
+ * desktop and phone, light and dark. The colour contrast is left to the
+ * browser audit (`scripts/a11y/scenarios/apps.mjs` and `licenses.mjs`).
  */
 import { cleanup, fireEvent, within, type RenderResult } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ import { prefs } from '#lib/state/prefs.svelte.ts';
 import { APP_USERS, disabledApp, entriesApp, offlineApp, pairedApp, PAIRING, pendingApp } from '#lib/test/apps.ts';
 import { violations } from '@roedy/ui/testing';
 import type { AdminApp } from '#lib/apps.ts';
+import { LICENSES } from '#lib/test/licenses.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { app as updateOf, HUB, updatesView } from '#lib/test/updates.ts';
@@ -51,6 +53,8 @@ interface Case {
 }
 
 const press = async (v: View, name: string) => fireEvent.click(await v.findByRole('button', { name }));
+const openLicenses = async (v: View) =>
+  fireEvent.click(await v.findByRole('link', { name: 'Licenses of all packages' }));
 
 const CASES: Record<string, Case> = {
   paired: { app: entriesApp(), then: (v) => v.findByText('Newest version') },
@@ -65,6 +69,24 @@ const CASES: Record<string, Case> = {
     then: async (v) => {
       await press(v, 'New pairing code');
       await v.findByRole('dialog', { name: 'Pairing code for wiki' });
+    },
+  },
+  'licenses of what it ships': {
+    app: pairedApp(),
+    routes: () => ({ 'GET admin/apps/mail/licenses': [{ body: LICENSES }] }),
+    then: async (v) => {
+      await openLicenses(v);
+      await v.findByText('2 packages that Mail ships');
+    },
+  },
+  'licenses of an app that does not answer': {
+    app: offlineApp(),
+    routes: () => ({
+      'GET admin/apps/notes/licenses': [{ status: 503, body: { error: 'app_unavailable' } }],
+    }),
+    then: async (v) => {
+      await openLicenses(v);
+      await v.findByText('The app isn’t answering. Please try again.');
     },
   },
   'question before switching off': {

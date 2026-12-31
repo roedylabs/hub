@@ -20,6 +20,7 @@ pub mod error;
 pub mod health;
 pub mod home;
 pub mod invites;
+pub mod licenses;
 pub mod log;
 pub mod maintenance;
 pub mod me;
@@ -75,6 +76,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .merge(invites::routes())
         .merge(users::routes())
         .merge(apps::routes())
+        .merge(licenses::routes())
         .merge(audit::routes())
         .merge(security::routes())
         .merge(banner::routes())

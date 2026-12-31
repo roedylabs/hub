@@ -17,7 +17,10 @@ const NO_EVENTS = {
   given_up: false,
 } as const;
 
-/** A paired app ("Mail", `/mail/`, roles "User" (default) and "Administrator"); `over` replaces fields. */
+/**
+ * A paired app ("Mail", `/mail/`, roles "User" (default) and "Administrator") that names its source code and licenses;
+ * `over` replaces fields.
+ */
 export function pairedApp(over: Partial<AdminApp> = {}): AdminApp {
   const slug = over.slug ?? 'mail';
   return {
@@ -35,6 +38,8 @@ export function pairedApp(over: Partial<AdminApp> = {}): AdminApp {
     icon: `/api/v1/apps/${slug}/icon.svg?v=0123456789abcdef`,
     search: false,
     entries: [],
+    source: { url: `https://github.com/example/${slug}`, license: 'AGPL-3.0' },
+    licenses: true,
     roles: [
       {
         id: 'user',
@@ -82,6 +87,8 @@ export function pendingApp(expires = '2026-10-26T12:10:00Z', over: Partial<Admin
     icon: null,
     search: null,
     entries: null,
+    source: null,
+    licenses: null,
     roles: null,
     access_default: 'all',
     position: 1,
