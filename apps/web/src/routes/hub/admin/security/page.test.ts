@@ -163,9 +163,11 @@ describe('Administration › Security', () => {
       'GET admin/security': [{ status: 500, body: { error: 'internal' } }, { body: { mfa_required: 'none' } }],
       'GET users': [{ body: { users: ACCOUNTS } }, { body: { users: ACCOUNTS } }],
     });
-    expect(await view.findByRole('alert')).toHaveTextContent('Couldn’t load the security settings');
+    // In a card of its own, named by its title.
+    const failed = await view.findByRole('region', { name: 'Couldn’t load the security settings' });
+    expect(within(failed).getByRole('alert')).toHaveTextContent('That didn’t work. Please try again.');
     expect(view.queryByRole('radiogroup')).toBeNull();
-    await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    await fireEvent.click(within(failed).getByRole('button', { name: 'Try again' }));
     expect(checked(await group(view))).toEqual(['mfa-r-none']);
   });
 });

@@ -72,18 +72,22 @@
 </script>
 
 {#snippet failed()}
-  <SettingsEmpty
-    icon="ti-cloud-off"
-    tone="var(--danger)"
-    title={m.sec_load_failed()}
-    text={m.prof_load_failed_text()}
-    alert
-    {isMobile}
-  >
-    {#snippet actions()}
-      <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => s.retry()} />
-    {/snippet}
-  </SettingsEmpty>
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.sec_load_failed()}
+      titleId="st-err-title"
+      text={m.prof_load_failed_text()}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => s.retry()} />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
 {#snippet required()}

@@ -7,12 +7,14 @@
  * or the empty state without any.
  *
  * Apps that wait for pairing are never among them, not even for
- * administrators; for them the page also loads `GET admin/apps` and points
- * to Administration › Apps while any app waits. That answer also tells "no
- * app is paired yet" from "no access to the apps there are", so without apps
- * of their own administrators see the empty state only after it. If that
- * request fails or takes too long, the hint and the distinction are left out
- * (beside new tiles also those of an earlier answer), the tiles stay.
+ * administrators; for them the page also loads `GET admin/apps`, at the same
+ * time, and points to Administration › Apps while any app waits. The hint
+ * stands above the tiles: they wait a moment for it, so that it does not push
+ * them down right after they came. That answer also tells "no app is paired
+ * yet" from "no access to the apps there are", so without apps of their own
+ * administrators see the empty state only after it. If that request fails or
+ * takes too long, the hint and the distinction are left out (beside new tiles
+ * also those of an earlier answer), the tiles stay.
  *
  * The list loads again when the tab becomes visible again (an app may have
  * come back online or access may have changed), quietly: a failure then
@@ -24,13 +26,17 @@
  */
 import { api, loadFailText, Loading, network, NetworkError } from '@roedy/ui';
 import { appName, shownEntries, type AdminApp, type HomeApp } from '#lib/apps.ts';
+import { Aside } from '#lib/load.svelte.ts';
 import { normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
 
-/** Once the user's apps are there the page waits at most this long for `GET admin/apps`, then it goes without. */
-export const REASON_WAIT_MS = 5_000;
+/**
+ * How long the apps' tiles wait for `GET admin/apps` once they are there. Without any the page waits longer for it
+ * (`ASIDE_WAIT_MS`), as it tells why.
+ */
+export const TILES_WAIT_MS = 300;
 
 export type HomeStatus = 'loading' | 'ready' | 'failed';
 
@@ -42,10 +48,12 @@ export class HomePage {
   /** "Try again" of the card is running. */
   retrying = $state(false);
   readonly loading = new Loading();
+  /** Administrators: what the administration knows of all apps. */
+  readonly #all = new Aside(() => api<{ apps: AdminApp[] }>('GET', 'admin/apps').then(({ apps }) => apps));
   /** Administrators: names of the apps waiting for pairing (`admin/apps`); otherwise empty. */
-  pending = $state<string[]>([]);
+  readonly pending = $derived((this.#all.last ?? []).filter((a) => a.state === 'pending').map(appName));
   /** Administrators: number of paired apps (`admin/apps`); `null` for users or while unknown. */
-  paired = $state<number | null>(null);
+  readonly paired = $derived(this.#all.last && this.#all.last.length - this.pending.length);
 
   #seq = 0;
   #disposed = false;
@@ -63,7 +71,8 @@ export class HomePage {
   async load(): Promise<void> {
     const seq = ++this.#seq;
     const latest = () => seq === this.#seq && !this.#disposed;
-    const admin = session.isAdmin ? this.#loadAdmin(latest) : null;
+    const admin = session.isAdmin;
+    if (admin) void this.#all.load();
     try {
       const { apps, told } = await this.loading.run(this.#loadApps(admin));
       if (!latest()) return;
@@ -72,10 +81,8 @@ export class HomePage {
       myApps.set(apps);
       // The tiles are new. Without an answer of the administration this time, what it said before may contradict
       // them (an app paired meanwhile): the page goes without it. Not awaited, the tiles are there.
-      void told?.then((answered) => {
-        if (answered || !latest()) return;
-        this.pending = [];
-        this.paired = null;
+      void told?.then(() => {
+        if (latest() && (this.#all.busy || this.#all.status === 'failed')) this.#all.forget();
       });
     } catch (error) {
       if (!latest()) return;
@@ -90,29 +97,15 @@ export class HomePage {
   }
 
   /**
-   * The user's apps and, for administrators, whether the administration answers in time after them (`told`); without
-   * any app only once that is known, as it tells why.
+   * The user's apps, for administrators only after a moment for what the administration says of all of them; `told` ends
+   * once it has, or no longer keeps anyone waiting. Without any app that is awaited.
    */
-  async #loadApps(admin: Promise<boolean> | null): Promise<{ apps: HomeApp[]; told: Promise<boolean> | null }> {
+  async #loadApps(admin: boolean): Promise<{ apps: HomeApp[]; told: Promise<void> | null }> {
     const { apps } = await api<{ apps: HomeApp[] }>('GET', 'apps');
-    const told = admin && inTime(admin);
-    if (apps.length === 0) await told;
+    if (!admin) return { apps, told: null };
+    const told = this.#all.settled();
+    await (apps.length ? this.#all.settled(TILES_WAIT_MS) : told);
     return { apps, told };
-  }
-
-  /** What the administration knows of all apps; whether it answered. */
-  async #loadAdmin(latest: () => boolean): Promise<boolean> {
-    try {
-      const { apps } = await api<{ apps: AdminApp[] }>('GET', 'admin/apps');
-      if (latest()) {
-        this.pending = apps.filter((a) => a.state === 'pending').map(appName);
-        this.paired = apps.length - this.pending.length;
-      }
-      return true;
-    } catch {
-      // Without it the page shows the tiles only.
-      return false;
-    }
   }
 
   /** The tab became visible again: load quietly. */
@@ -134,21 +127,8 @@ export class HomePage {
 
   dispose(): void {
     this.#disposed = true;
+    this.#all.dispose();
   }
-}
-
-/**
- * Whether the administration answers within `REASON_WAIT_MS` from now. Only the wait ends, not the request: a late
- * answer still counts.
- */
-async function inTime(answer: Promise<boolean>): Promise<boolean> {
-  let limit: ReturnType<typeof setTimeout> | undefined;
-  const tooLate = new Promise<boolean>((resolve) => {
-    limit = setTimeout(() => resolve(false), REASON_WAIT_MS);
-  });
-  const answered = await Promise.race([answer, tooLate]);
-  clearTimeout(limit);
-  return answered;
 }
 
 /** Tile of one of the hub's entries, of an app, or of an entry of one. */

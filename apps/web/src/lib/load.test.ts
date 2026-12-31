@@ -167,6 +167,45 @@ describe('what loads beside the main contents', () => {
     expect([aside.value, vi.getTimerCount()]).toEqual(['in time', 0]);
   });
 
+  it('is waited for as long as each likes, from then on', async () => {
+    vi.useFakeTimers();
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    void aside.load();
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    const [short, long] = [vi.fn(), vi.fn()];
+    void aside.settled(300).then(short);
+    void aside.settled().then(long);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(short).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(short).toHaveBeenCalled();
+    expect(long).not.toHaveBeenCalled();
+    at(0).resolve('there');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(long).toHaveBeenCalled();
+    // What has settled keeps no one waiting.
+    const later = vi.fn();
+    void aside.settled().then(later);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(later).toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('is forgotten altogether where even what came last no longer holds, until an answer comes', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    const first = aside.load();
+    at(0).resolve('one');
+    await first;
+    const second = aside.load();
+    aside.forget();
+    expect([aside.value, aside.last, aside.busy]).toEqual([null, null, true]);
+    at(1).resolve('two');
+    await second;
+    expect([aside.value, aside.last]).toEqual(['two', 'two']);
+  });
+
   it('is sent once more if it fails after the connection returned; who waits for it waits for that, too', async () => {
     const { request, at } = calls<string>();
     const aside = new Aside(request);

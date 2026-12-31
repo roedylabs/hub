@@ -11,11 +11,12 @@
   entries the last card says only the newest show.
 -->
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    formatNumber,
     network,
     SettingsButton,
     SettingsCard,
@@ -56,10 +57,10 @@
   // Now, for "Just now", the last seven days and the months: once a minute and when the tab shows again.
   let now = $state(Date.now());
   onMount(() => {
-    const tick = () => (now = Date.now());
-    const timer = setInterval(tick, 60_000);
+    const look = () => (now = Date.now());
+    const timer = setInterval(look, 60_000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') tick();
+      if (document.visibilityState === 'visible') look();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -97,7 +98,12 @@
   });
 
   const set = (patch: Partial<LogFilter>) => (filter = { ...filter, ...patch });
-  const reset = () => (filter = { ...NO_FILTER });
+  /** "Reset filters" disappears with the filters: the focus goes on to the categories, where "All" is on now. */
+  async function reset(): Promise<void> {
+    filter = { ...NO_FILTER };
+    await tick();
+    document.querySelector<HTMLElement>('[aria-labelledby="st-l-lgc"] [role="checkbox"]')?.focus();
+  }
 
   const base = $derived(baseOf(log.entries, filter, now));
   const seen = $derived(filter.cats.length ? base.filter((e) => filter.cats.includes(e.cat)) : base);
@@ -118,14 +124,25 @@
     prof: m.log_cat_prof,
     set: m.log_cat_set,
   };
-  const count = (n: number) => (n === 1 ? m.log_n1() : m.log_nn({ n }));
+  const count = (n: number) => (n === 1 ? m.log_n1() : m.log_nn({ n: formatNumber(n) }));
 
+  /** The count at a chip; none until the entries are there. */
+  const countOf = (n: number) =>
+    log.status === 'ready' ? { count: n, countLabel: count(n) } : { count: null, countLabel: '' };
   /** The categories as chips, each with what the other filters leave of it. */
   const chips = $derived(
-    LOG_CATEGORIES.map((cat): SettingsFilterChip<LogCategory> => {
-      const n = base.filter((e) => e.cat === cat).length;
-      return { value: cat, label: CAT_LABEL[cat](), icon: CAT_ICON[cat], count: n, countLabel: count(n) };
-    }),
+    LOG_CATEGORIES.map((cat): SettingsFilterChip<LogCategory> => ({
+      value: cat,
+      label: CAT_LABEL[cat](),
+      icon: CAT_ICON[cat],
+      ...countOf(base.filter((e) => e.cat === cat).length),
+    })),
+  );
+  /** "14 of 1,000 entries"; until they are there a line without text keeps the height of the card's head. */
+  const summary = $derived(
+    log.status === 'ready'
+      ? m.log_count({ n: formatNumber(seen.length), t: formatNumber(log.entries.length) })
+      : '\u00a0',
   );
 
   const periods = $derived([
@@ -230,13 +247,15 @@
   <SettingsCard
     id="lgf"
     title={m.log_filters()}
-    desc={m.log_count({ n: seen.length, t: log.entries.length })}
+    desc={summary}
     tile={{ icon: 'ti-filter', bg: 'var(--acc)', fg: 'var(--accink)' }}
     index={0}
     {isMobile}
   >
     {#snippet head()}
-      {#if changed}<SettingsButton label={m.log_reset()} tone="ghost" icon="ti-x" {isMobile} onclick={reset} />{/if}
+      {#if changed}
+        <SettingsButton label={m.log_reset()} tone="ghost" icon="ti-x" {isMobile} onclick={() => void reset()} />
+      {/if}
     {/snippet}
     <SettingsRow
       id="lgq"
@@ -262,7 +281,7 @@
       {#snippet extra()}
         <SettingsFilterChips
           labelledby="st-l-lgc"
-          all={{ label: m.log_cat_all(), icon: 'ti-list', count: base.length, countLabel: count(base.length) }}
+          all={{ label: m.log_cat_all(), icon: 'ti-list', ...countOf(base.length) }}
           {chips}
           value={filter.cats}
           onchange={(cats: LogCategory[]) => set({ cats })}
@@ -343,7 +362,7 @@
       {isMobile}
     >
       {#snippet actions()}
-        <SettingsButton label={m.log_reset()} icon="ti-x" {isMobile} onclick={reset} />
+        <SettingsButton label={m.log_reset()} icon="ti-x" {isMobile} onclick={() => void reset()} />
       {/snippet}
     </SettingsEmpty>
   </SettingsCard>

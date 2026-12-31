@@ -75,7 +75,7 @@ export class Aside<T> {
 
   /**
    * Loads it (again), `busy` until the answer; never rejects. Who waits for it goes on after `ASIDE_WAIT_MS` without
-   * one. Only the wait ends, not the request: a late answer still counts.
+   * one (`settled`).
    *
    * `keep`: a request on its way with nothing to show yet – the first one, "Try again" – goes on instead of a new one
    * and is sent once more if it fails, however late that is.
@@ -83,12 +83,20 @@ export class Aside<T> {
   async load(keep = false): Promise<void> {
     if (keep && this.busy && this.value === null) this.#again = true;
     else this.#newest = this.#load();
-    let limit: ReturnType<typeof setTimeout> | undefined;
+    await this.settled();
+  }
+
+  /**
+   * Waits for the newest load, at most `limit` ms from now. Only the wait ends, not the request: a late answer still
+   * counts.
+   */
+  async settled(limit = ASIDE_WAIT_MS): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const tooLate = new Promise<void>((resolve) => {
-      limit = setTimeout(resolve, ASIDE_WAIT_MS);
+      timer = setTimeout(resolve, limit);
     });
     await Promise.race([this.#newest, tooLate]);
-    clearTimeout(limit);
+    clearTimeout(timer);
   }
 
   /**
@@ -105,6 +113,11 @@ export class Aside<T> {
   drop(): void {
     this.#seq++;
     this.busy = false;
+  }
+
+  /** What it showed no longer holds, `last` as well: unknown until an answer comes, also the one on its way. */
+  forget(): void {
+    this.value = this.last = null;
   }
 
   async #load(): Promise<void> {

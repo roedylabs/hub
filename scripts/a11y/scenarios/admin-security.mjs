@@ -63,7 +63,12 @@ export default ({ mock, USER }) => {
       id: 'admin security load failed',
       path,
       opts: routes('admins', users, { 'GET admin/security': { status: 500, body: { error: 'internal' } } }),
-      prepare: (page) => page.getByRole('button', { name: 'Try again' }).waitFor(),
+      // In a card named by its title, as on every page.
+      prepare: (page) =>
+        page
+          .getByRole('region', { name: 'Couldn’t load the security settings' })
+          .getByRole('button', { name: 'Try again' })
+          .waitFor(),
     },
   ];
 };
