@@ -1,12 +1,18 @@
 <script lang="ts">
   import {
+    api,
     appFetch,
     applyTheme,
     connectSettings,
     FieldMessage,
+    network,
+    NetworkError,
+    NoConnection,
+    Reconnect,
     settings,
     SetupShell,
     SetupSummary,
+    shake,
     SUMMARY_DESK,
     SUMMARY_MOB,
     TextField,
@@ -45,6 +51,7 @@
     finish: 'Finish setup',
     wrong_code: 'This code is wrong or has expired.',
     no_answer: 'Something went wrong.',
+    offline: 'Check your internet connection. Setup continues as soon as you’re back online.',
   };
   const de: typeof en = {
     step: ({ n }) => `Schritt ${n} von 2`,
@@ -64,6 +71,7 @@
     finish: 'Einrichtung abschließen',
     wrong_code: 'Dieser Code ist falsch oder abgelaufen.',
     no_answer: 'Etwas ist schiefgelaufen.',
+    offline: 'Prüfen Sie Ihre Internetverbindung. Die Einrichtung geht weiter, sobald die Verbindung wieder steht.',
   };
   const t = texts({ en, de });
   const heads = [en, de].flatMap((x) => [
@@ -81,6 +89,16 @@
     document.documentElement.lang = lang ?? app.lang();
     applyTheme(document.documentElement, themeOf({ mode: mode ?? app.mode() }, ui.systemDark.current));
   });
+
+  /** Whether the hub answers: that nobody is signed in and a server error are answers too. */
+  const probe = (signal: AbortSignal) =>
+    api('GET', 'session', undefined, { signal }).then(
+      () => true,
+      (error) => !(error instanceof NetworkError),
+    );
+  let box = $state<HTMLDivElement>();
+  const net = new Reconnect({ probe, stayed: () => shake(box) });
+  $effect(() => () => net.close());
 
   let step = $state(1);
   let code = $state('');
@@ -103,23 +121,31 @@
    * success the page stays busy until what follows is there: the next step, or the app in place of the setup.
    */
   async function send(path: string, body?: object) {
+    let done = false;
     busy = true;
     failed = undefined;
     try {
       const headers = { 'content-type': 'application/json' };
       const answer = await appFetch(path, { method: 'POST', headers, body: JSON.stringify(body ?? {}) });
-      if (!answer.ok) failed = answer.status === 422 ? 'wrong_code' : 'no_answer';
+      done = answer.ok;
+      if (!done) failed = answer.status === 422 ? 'wrong_code' : 'no_answer';
     } catch {
-      failed = 'no_answer';
+      // If the connection is lost, "No connection" says so, and the same can be sent again after it.
+      if (network.offline) net.show();
+      else failed = 'no_answer';
     }
-    busy = !failed;
-    return !failed;
+    busy = done;
+    return done;
   }
 
   async function pair() {
     // A code works once: back on this step, the same one is not sent again.
     if (code !== paired) {
-      if (!(await send('setup/pair', { code }))) return field?.focus();
+      if (!(await send('setup/pair', { code }))) {
+        // "No connection" keeps the focus, and gives it back.
+        if (!net.open) field?.focus();
+        return;
+      }
       paired = code;
     }
     go(2);
@@ -139,14 +165,19 @@
     overview: { label: t.steps(), items: [t.pair(), t.review()], current: step },
     heads,
     contentKey: failed,
-    // After "Continue" and "Back" the focus goes to the new step's heading, which a screen reader then reads.
+    hidden: net.open,
+    // After "Continue" and "Back" the focus goes to the new step's heading, which a screen reader then reads: once, and
+    // if "No connection" lies over it, after that.
     reg: (key: 'heading' | 'card') => (el: HTMLElement) => {
-      if (key === 'heading' && moved) el.focus();
+      if (key !== 'heading' || !moved || net.open) return;
+      moved = false;
+      el.focus();
     },
   });
 </script>
 
 <svelte:head><title>{t.step({ n: step })} · Roedy Board</title></svelte:head>
+<svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 
 {#if step === 1}
   <SetupShell
@@ -204,3 +235,4 @@
     {/snippet}
   </SetupShell>
 {/if}
+{#if net.open}<NoConnection {net} text={t.offline()} bind:box />{/if}

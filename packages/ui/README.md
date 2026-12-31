@@ -126,11 +126,11 @@ tokens: README of `@roedy/tokens` › Focus ring.
 
 | Area | Modules |
 |---|---|
-| Components | `AccountMenu`, `AppIcon` (`logo`: an app's own, its plate's two colours and the shapes of its mark on a 48 × 48 grid; `src`: a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog` (see [The licences of an app](#the-licences-of-an-app)), `LoadCard`, `PickerList`, `SettingsNav`, `Sheet` (a × in its content lets it glide down with `sheetClose()`; `tall` keeps it as high as it may get while its content changes), `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo", which Tab reaches from an open dialog too, and swiping, above every dialog; its place above a page's bar – `bottomBar` –, a sheet's action – `sheetButtons` – or, on the desktop, a dialog's buttons that it would touch – `dialogButtons` – comes from `toastLift.bottom`), `Tooltip` |
+| Components | `AccountMenu`, `AppIcon` (`logo`: an app's own, its plate's two colours and the shapes of its mark on a 48 × 48 grid; `src`: a paired app's icon), `CommandPalette`, `ConfirmDialog`, `DebugBar`, `DirtyBar`, `ErrorView`, `FirstLoad`, `Header`, `Icon`, `LicensesDialog` (see [The licences of an app](#the-licences-of-an-app)), `LoadCard`, `NoConnection` (over the whole page, see [A lost connection](#a-lost-connection)), `PickerList`, `SettingsNav`, `Sheet` (a × in its content lets it glide down with `sheetClose()`; `tall` keeps it as high as it may get while its content changes), `ShortcutsDialog`, `Skeleton`, `TimePicker`, `Toast` (with "Undo", which Tab reaches from an open dialog too, and swiping, above every dialog; its place above a page's bar – `bottomBar` –, a sheet's action – `sheetButtons` – or, on the desktop, a dialog's buttons that it would touch – `dialogButtons` – comes from `toastLift.bottom`), `Tooltip` |
 | Attachments (`{@attach …}`, see [Attachments](#attachments)) | `focustrap`, `radiogroup`, `scrollbar`, `tablist`, `tooltip`, `closeOnOutside` (closes an open popup with a click outside it or once the focus moves on, but not under a dialog with `aria-modal` laid over the page), `dialogDrag` and the swipe gestures (`swipe.ts`: `dragSheet`, `closeSheet`, `stopClosing`, `swipeToast`; plain DOM without Svelte also as `@roedy/ui/swipe`) |
 | Shell state | `ui` (layout by the window's width, `width` and `height` in the pixels of the zoomed page, `isTight` where a small window or a large font leaves less room than the layout is drawn for, dark theme and motion, menus, the page's dialog, confirmation, command palette and shortcuts help, toasts, tooltip), `Loading`, `network` (connection state: a request to the hub without an answer counts as a lost connection only if the hub does not answer `network`'s own question either; `appFetch`, which otherwise sends a `GET` once more and names the page's account; `pollVisible`), `devLog` (developer log) |
 | Shared settings and account | `connectHub`, `hubPrefs`, `prefs` (choices, `REGION_FORMATS` and `resolveFormats`, `HubPrefs`, `readHubPrefs`, `applyDisplay`, `effectiveZone`), `account` (whose the page is: `pageAccount`, `ACCOUNT_HEADER`, `connectAccount`) |
-| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` ("No connection" with retries, see [A lost connection](#a-lost-connection)), `DialogRoom` (a dialog in a window too low for it, see [Room for a dialog](#room-for-a-dialog)), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
+| Helpers | `api` (the hub's browser API, `/api/v1`), `ago`, `waitText`/`clockText`, `zoomOf` and `rectOf` (`@roedy/ui/zoom`, plain DOM: from the window's pixels, in which pointers and rectangles count, to those of a zoomed page), `theme` (`themeOf`, `applyTheme`, `applyAccent`), `errors` (error pages, the gateway's codes), `keys`, `landmark`, `shell` (values of the shell components, command palette, shortcuts), `Reconnect` (when "No connection" shows, with its retries, see [A lost connection](#a-lost-connection)), `shake` (a card, and its tile with it, that takes no input or gets no answer), `DialogRoom` (a dialog in a window too low for it, see [Room for a dialog](#room-for-a-dialog)), `icons`, `undo` (`Toasts`: deferred actions with "Undo"), `date`, `time-picker`, `licenses` (the app's licence list), `developer` (debug bar), `AppWorker` (the app's service worker and new-build detection) |
 | Texts and settings | `texts()` (the package's `en`/`de` tables), `connectSettings()`, `textLang()` (the language the texts are in: the chosen one, except while a setup is measured in the other one) |
 | A setup (see [The setup of an app](#the-setup-of-an-app)) | `SetupShell` (a step), `CardFrame` (the card alone), `TextField`, `FieldMessage`, `SetupSummary`; for the sizes `deskLevels()`, `mobLevels()`, `SETUP_FIT`, `stepLook()` and `isSetupMobile()` |
 | Testing (`@roedy/ui/testing`, needs `axe-core`) | `pointer`/`swipe` gestures and a zoomed page (`zoomPage()`) in jsdom, WCAG contrast, whether an app's colour carries its texts (`accentProblems()`), axe-core (`violations()`) |
@@ -266,7 +266,58 @@ type). A text reads the language on every call, so templates follow a change.
 ## A lost connection
 
 `network` knows from the requests of `api` and `appFetch` whether the hub
-answers; `Reconnect` is the "No connection" of a page and tries again by itself.
+answers. `Reconnect` opens "No connection" and tries again by itself;
+`NoConnection` is the message, over the whole page. An app shows it from its
+layout, over all of its pages:
+
+```svelte
+<script lang="ts">
+  import { api, network, NetworkError, NoConnection, Reconnect, shake } from '@roedy/ui';
+  import { untrack, type Snippet } from 'svelte';
+
+  let { children }: { children: Snippet } = $props();
+
+  let box = $state<HTMLDivElement>();
+  const net = new Reconnect({
+    probe: (signal) =>
+      api('GET', 'session', undefined, { signal }).then(
+        () => true,
+        (error) => !(error instanceof NetworkError),
+      ),
+    stayed: () => shake(box),
+  });
+  $effect(() => {
+    if (network.offline) untrack(() => net.show());
+  });
+  $effect(() => () => net.close());
+</script>
+
+<svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
+
+{@render children()}
+{#if net.open}
+  <NoConnection
+    {net}
+    text="Check your internet connection. Your boards load again as soon as you’re back online."
+    kept="Your changes are kept."
+    bind:box
+  />
+{/if}
+```
+
+- **`probe`** asks for something the hub answers in any state. Every answer
+  counts: also that nobody is signed in, or a server error. `GET /api/v1/session`
+  suits every app, sent with `api`, which does not wait until it is known whose
+  the page is.
+- **`text`** says what to do and how this page goes on afterwards, `kept` what is
+  not lost ("Your details are kept." without it). The rest comes with the message,
+  in both languages.
+- **Focus.** While it is open, the message has the focus and the keys: the page
+  leaves the focus alone as long as `net.open` is true. When it closes, it puts the
+  focus back where it was. Nothing there may be `inert` any more by then, so what
+  `net.open` makes `inert` stands before the message in the markup.
+- **`close()`** belongs to the end of the page: `Reconnect` keeps trying otherwise.
+
 For everything to recover without a reload:
 
 - Open the message (`show()`) on the window's `offline` event and once
@@ -292,13 +343,19 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
 ```svelte
 <script lang="ts">
   import {
+    api,
     appFetch,
     applyTheme,
     connectSettings,
     FieldMessage,
+    network,
+    NetworkError,
+    NoConnection,
+    Reconnect,
     settings,
     SetupShell,
     SetupSummary,
+    shake,
     SUMMARY_DESK,
     SUMMARY_MOB,
     TextField,
@@ -337,6 +394,7 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
     finish: 'Finish setup',
     wrong_code: 'This code is wrong or has expired.',
     no_answer: 'Something went wrong.',
+    offline: 'Check your internet connection. Setup continues as soon as you’re back online.',
   };
   const de: typeof en = {
     step: ({ n }) => `Schritt ${n} von 2`,
@@ -356,6 +414,7 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
     finish: 'Einrichtung abschließen',
     wrong_code: 'Dieser Code ist falsch oder abgelaufen.',
     no_answer: 'Etwas ist schiefgelaufen.',
+    offline: 'Prüfen Sie Ihre Internetverbindung. Die Einrichtung geht weiter, sobald die Verbindung wieder steht.',
   };
   const t = texts({ en, de });
   const heads = [en, de].flatMap((x) => [
@@ -373,6 +432,16 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
     document.documentElement.lang = lang ?? app.lang();
     applyTheme(document.documentElement, themeOf({ mode: mode ?? app.mode() }, ui.systemDark.current));
   });
+
+  /** Whether the hub answers: that nobody is signed in and a server error are answers too. */
+  const probe = (signal: AbortSignal) =>
+    api('GET', 'session', undefined, { signal }).then(
+      () => true,
+      (error) => !(error instanceof NetworkError),
+    );
+  let box = $state<HTMLDivElement>();
+  const net = new Reconnect({ probe, stayed: () => shake(box) });
+  $effect(() => () => net.close());
 
   let step = $state(1);
   let code = $state('');
@@ -395,23 +464,31 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
    * success the page stays busy until what follows is there: the next step, or the app in place of the setup.
    */
   async function send(path: string, body?: object) {
+    let done = false;
     busy = true;
     failed = undefined;
     try {
       const headers = { 'content-type': 'application/json' };
       const answer = await appFetch(path, { method: 'POST', headers, body: JSON.stringify(body ?? {}) });
-      if (!answer.ok) failed = answer.status === 422 ? 'wrong_code' : 'no_answer';
+      done = answer.ok;
+      if (!done) failed = answer.status === 422 ? 'wrong_code' : 'no_answer';
     } catch {
-      failed = 'no_answer';
+      // If the connection is lost, "No connection" says so, and the same can be sent again after it.
+      if (network.offline) net.show();
+      else failed = 'no_answer';
     }
-    busy = !failed;
-    return !failed;
+    busy = done;
+    return done;
   }
 
   async function pair() {
     // A code works once: back on this step, the same one is not sent again.
     if (code !== paired) {
-      if (!(await send('setup/pair', { code }))) return field?.focus();
+      if (!(await send('setup/pair', { code }))) {
+        // "No connection" keeps the focus, and gives it back.
+        if (!net.open) field?.focus();
+        return;
+      }
       paired = code;
     }
     go(2);
@@ -431,14 +508,19 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
     overview: { label: t.steps(), items: [t.pair(), t.review()], current: step },
     heads,
     contentKey: failed,
-    // After "Continue" and "Back" the focus goes to the new step's heading, which a screen reader then reads.
+    hidden: net.open,
+    // After "Continue" and "Back" the focus goes to the new step's heading, which a screen reader then reads: once, and
+    // if "No connection" lies over it, after that.
     reg: (key: 'heading' | 'card') => (el: HTMLElement) => {
-      if (key === 'heading' && moved) el.focus();
+      if (key !== 'heading' || !moved || net.open) return;
+      moved = false;
+      el.focus();
     },
   });
 </script>
 
 <svelte:head><title>{t.step({ n: step })} · Roedy Board</title></svelte:head>
+<svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 
 {#if step === 1}
   <SetupShell
@@ -496,6 +578,7 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
     {/snippet}
   </SetupShell>
 {/if}
+{#if net.open}<NoConnection {net} text={t.offline()} bind:box />{/if}
 ```
 
 What the frame does by itself, and what is up to the app:
@@ -530,6 +613,13 @@ What the frame does by itself, and what is up to the app:
 - **Focus.** `reg` gives an attachment for the heading and the card, which the frame
   runs once as each of them appears. The example moves the focus to the new step's
   heading with it.
+- **A lost connection.** The setup has no layout around it, so it shows "No
+  connection" itself (see [A lost connection](#a-lost-connection)); `hidden` keeps
+  the focus and screen readers out of the step behind it. If a request got no answer
+  because the connection is lost, the message comes in place of an error. The step
+  stays as it was, and "Continue" sends the same once more. The first request may
+  have arrived all the same, so the app's server accepts the code again that it has
+  just paired with.
 - **Busy.** `primary.busy` locks the button and "Back", `busy` of the summary its
   "Change". Leave both on after "Finish setup" until the app has loaded, as the
   example does: there is nothing left to send or to change.
