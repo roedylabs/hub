@@ -106,7 +106,7 @@ describe('banner', () => {
 
 describe('pause', () => {
   it('ends tomorrow at a given hour in the account’s time zone, across a change of daylight saving time', () => {
-    // 25 October 2026: Berlin goes from summer to winter time at night.
+    // October 25, 2026: Berlin goes from summer to winter time at night.
     const now = Date.parse('2026-10-24T20:00:00Z');
     expect(tomorrowAt(now, 8, 'Europe/Berlin')).toBe(Date.parse('2026-10-25T07:00:00Z'));
     expect(tomorrowAt(now, 8, 'UTC')).toBe(Date.parse('2026-10-25T08:00:00Z'));

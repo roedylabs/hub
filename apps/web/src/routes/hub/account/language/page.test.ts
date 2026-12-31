@@ -20,7 +20,7 @@ vi.mock('@roedy/ui', async (importOriginal) => {
 
 const german = { locale: 'de' } as const;
 const NBSP = '\u00a0';
-/** 1 November 2026, 10:00 UTC – 11:00 CET in Berlin. */
+/** November 1, 2026, 10:00 UTC – 11:00 CET in Berlin. */
 const NOW = Date.UTC(2026, 10, 1, 10, 0);
 
 const STORED: { version: number; settings: Partial<Settings> } = {
@@ -464,16 +464,22 @@ describe('Saving', () => {
   });
 
   it('keeps the last choice when it changes again while the first is being saved', async () => {
-    const put = waiting(saved(4, { date_format: 'us' }));
-    const view = await loaded({ 'PUT settings': [put.route, saved(5, { date_format: 'dmy' })] });
+    const first = waiting(saved(4, { date_format: 'us' }));
+    const second = waiting(saved(5, { date_format: 'dmy' }));
+    const view = await loaded({ 'PUT settings': [first.route, second.route] });
     await pick('Date format', '11/01/2026');
     await pick('Date format', '01/11/2026');
-    put.answer();
-    // The first answer does not bring the earlier choice back.
-    await prefs.settled();
+    first.answer();
+    // The first answer is taken over once the second change goes out: it does not bring the earlier choice back, not
+    // even until the second answer, and nothing is "Saved" yet.
+    await vi.waitFor(() => expect(puts(view)).toHaveLength(2));
+    await tick();
+    expect(button('Date format')).toHaveTextContent('01/11/2026');
+    expect(ui.toast).toBeNull();
+    second.answer();
+    await saysSaved();
     expect(button('Date format')).toHaveTextContent('01/11/2026');
     expect(puts(view)).toEqual([{ date_format: 'us' }, { date_format: 'dmy' }]);
-    await saysSaved();
   });
 
   it('takes a newer state over on a version conflict and sends the own choice on top of it', async () => {
