@@ -528,6 +528,12 @@ export interface AppPageContext {
   leave: () => void;
 }
 
+/**
+ * Whether it is still the app that was paired here: one added anew under the address has another id; one paired again
+ * keeps it, but another app may have taken its place.
+ */
+const samePairing = (a: AdminApp | null, b: AdminApp | null) => a?.id === b?.id && a?.paired_at === b?.paired_at;
+
 export class AppPage {
   app = $state<AdminApp | null>(null);
   status = $state<AppPageStatus>('loading');
@@ -541,8 +547,8 @@ export class AppPage {
   readonly updates = new Aside(() => api<UpdatesView>('GET', 'admin/updates'));
   /** The licenses of what the app ships: their dialog and the list (`showLicenses`). */
   readonly licenses: LicenseDialogState;
-  /** The version of the app that list is of. */
-  #listed: string | null = null;
+  /** The app that list is of, as it was then. */
+  #listed: AdminApp | null = null;
   /** The pairing code just made (shown once). */
   shown = $state<ShownCode | null>(null);
   /** "New pairing code" is on its way. */
@@ -606,6 +612,7 @@ export class AppPage {
     try {
       const app = await this.loading.run(request());
       if (!current()) return;
+      if (!samePairing(app, this.app)) this.licenses.close();
       this.app = app;
       this.status = 'ready';
     } catch (error) {
@@ -661,11 +668,14 @@ export class AppPage {
     this.shown = null;
   }
 
-  /** Opens the licenses; their list loads once, and again for another version of the app, which ships other packages. */
+  /**
+   * Opens the licenses; their list loads once, and again for another version of the app, which ships other packages, or
+   * once another app may answer under this address.
+   */
   showLicenses = (): void => {
-    const version = this.app?.version ?? null;
-    if (version !== this.#listed) this.licenses.store.reset();
-    this.#listed = version;
+    const { app } = this;
+    if (!samePairing(app, this.#listed) || app?.version !== this.#listed?.version) this.licenses.store.reset();
+    this.#listed = app;
     this.licenses.show();
   };
 

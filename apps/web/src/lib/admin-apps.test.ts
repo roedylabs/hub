@@ -1432,6 +1432,24 @@ describe('Administration › Apps › an app', () => {
       expect(asks(calls)).toBe(2);
     });
 
+    // In both the version stays the same.
+    it.each([
+      ['another app is under this address', { id: 'app-other' }],
+      ['the app was paired again, maybe with another one', { paired_at: '2026-10-26T11:59:30.000Z' }],
+    ])('close once %s, and load anew', async (_, other) => {
+      const { p, calls } = await app({
+        'GET admin/apps/mail': [MAIL, { body: { app: pairedApp(other) } }],
+        [`GET ${LIST}`]: [{ body: LICENSES }, { body: LICENSES }],
+      });
+      p.showLicenses();
+      await vi.waitFor(() => expect(p.licenses.store.status).toBe('ok'));
+      p.reload();
+      await vi.waitFor(() => expect(p.app).toMatchObject(other));
+      expect(p.licenses.open).toBe(false);
+      p.showLicenses();
+      expect(asks(calls)).toBe(2);
+    });
+
     it('reload the account when the role was lost, not for an app that does not answer', async () => {
       const refresh = vi.spyOn(session, 'refreshUser').mockResolvedValue();
       refresh.mockClear();
