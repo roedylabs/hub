@@ -406,6 +406,8 @@ layout, over all of its pages:
   focus back where it was. Nothing there may be `inert` any more by then, so what
   `net.open` makes `inert` stands before the message in the markup.
 - **`close()`** belongs to the end of the page: `Reconnect` keeps trying otherwise.
+  Where the code of a request calls `show()`, it must not do so once the page has
+  gone (`gone` in [the setup](#the-setup-of-an-app) below).
 
 For everything to recover without a reload:
 
@@ -530,7 +532,11 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
     );
   let box = $state<HTMLDivElement>();
   const net = new Reconnect({ probe, stayed: () => shake(box) });
-  $effect(() => () => net.close());
+  let gone = false;
+  $effect(() => () => {
+    gone = true;
+    net.close();
+  });
 
   let step = $state(1);
   let code = $state('');
@@ -562,6 +568,8 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
       done = answer.ok;
       if (!done) failed = answer.status === 422 ? 'wrong_code' : 'no_answer';
     } catch {
+      // The page has gone meanwhile: nobody would see "No connection", and nobody would close it again.
+      if (gone) return false;
       // If the connection is lost, "No connection" says so, and the same can be sent again after it.
       if (network.offline) net.show();
       else failed = 'no_answer';

@@ -1,5 +1,5 @@
 import type { Accent } from '@roedy/tokens';
-import { connectSettings, TIP_DELAY } from '@roedy/ui';
+import { connectSettings, network, Reconnect, TIP_DELAY } from '@roedy/ui';
 import { emailParts } from '@roedy/ui/email';
 import { sheetCloses } from '@roedy/ui/swipe';
 import { accentProblems } from '@roedy/ui/testing';
@@ -118,6 +118,7 @@ test('an app’s own setup leads from the pairing code to the summary, in both l
 describe('“No connection” over that setup', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    network.forget();
   });
 
   /** The setup on its first step with a code entered, and the network: `answer` stands for the app's server. */
@@ -130,11 +131,11 @@ describe('“No connection” over that setup', () => {
       net.sent.push(path);
       return net.answer();
     });
-    render(Setup);
+    const { unmount } = render(Setup);
     const field = screen.getByLabelText<HTMLInputElement>('Pairing code');
     field.focus();
     await fireEvent.input(field, { target: { value: '7K2M-Q9XA-4HT1-VB8N' } });
-    return { net, field };
+    return { net, field, unmount };
   }
   const enter = () => fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
   const heading = () => screen.getByRole('heading', { level: 1 });
@@ -217,6 +218,21 @@ describe('“No connection” over that setup', () => {
     await fireEvent.click(finish);
     expect(finish.getAttribute('aria-busy')).toBe('true');
     expect(net.sent).toEqual(['setup/pair', 'setup/finish']);
+  });
+
+  test('a request that fails only once the page has gone does not open it', async () => {
+    const { net, unmount } = await entered();
+    const answer = Promise.withResolvers<Response>();
+    net.answer = () => answer.promise;
+    await enter();
+    await waitFor(() => expect(net.sent).toEqual(['setup/pair']));
+    unmount();
+    net.lost = true;
+    answer.reject(new TypeError('Failed to fetch'));
+    await waitFor(() => expect(network.offline).toBe(true));
+    // Once the page's own code has heard of it, too.
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(Reconnect.anyOpen).toBe(false);
   });
 });
 
