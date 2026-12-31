@@ -42,7 +42,7 @@ test('the app’s own colour carries its texts in light and dark', () => {
 
 test('an app’s own setup leads from the pairing code to the summary, in both languages', async () => {
   connectSettings({ lang: () => 'de', mode: () => 'dark' });
-  const answers = [422, 200, 422];
+  const answers = [422, 200, 422, 500, 200];
   const sent: unknown[] = [];
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     sent.push([path, init.body]);
@@ -98,6 +98,20 @@ test('an app’s own setup leads from the pairing code to the summary, in both l
   await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   await waitFor(() => expect(heading().textContent?.trim()).toBe('All set?'));
   expect(sent).toHaveLength(3);
+
+  // Finished: a failure can be tried again; after that the step stays locked until the app is there in its place.
+  const replace = vi.fn();
+  vi.stubGlobal('location', { ...location, replace });
+  const finish = () => fireEvent.click(screen.getByRole('button', { name: 'Finish setup' }));
+  await finish();
+  expect((await screen.findByRole('alert')).textContent?.trim()).toBe('Something went wrong.');
+  await finish();
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('.'));
+  await finish();
+  await fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Change Roedy Hub' }));
+  expect(heading().textContent?.trim()).toBe('All set?');
+  expect(sent.slice(3)).toEqual(Array(2).fill(['setup/finish', '{}']));
   vi.unstubAllGlobals();
 });
 

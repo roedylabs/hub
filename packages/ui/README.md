@@ -384,12 +384,16 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
   let moved = false;
 
   function go(to: number) {
+    busy = false;
     failed = undefined;
     moved = true;
     step = to;
   }
 
-  /** To the app's own server, which pairs with the code (`POST /internal/v1/pair`) and stores what it gets. */
+  /**
+   * To the app's own server, which pairs with the code (`POST /internal/v1/pair`) and stores what it gets. After a
+   * success the page stays busy until what follows is there: the next step, or the app in place of the setup.
+   */
   async function send(path: string, body?: object) {
     busy = true;
     failed = undefined;
@@ -400,7 +404,7 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
     } catch {
       failed = 'no_answer';
     }
-    busy = false;
+    busy = !failed;
     return !failed;
   }
 
@@ -414,7 +418,8 @@ from the pairing code (`docs/app-contract.md` › Pairing) to the end:
   }
 
   async function finish() {
-    if (await send('setup/finish')) location.assign('.');
+    // In place of the setup, so that the browser's "Back" does not lead into it again.
+    if (await send('setup/finish')) location.replace('.');
   }
 
   const frame = $derived({
@@ -525,6 +530,9 @@ What the frame does by itself, and what is up to the app:
 - **Focus.** `reg` gives an attachment for the heading and the card, which the frame
   runs once as each of them appears. The example moves the focus to the new step's
   heading with it.
+- **Busy.** `primary.busy` locks the button and "Back", `busy` of the summary its
+  "Change". Leave both on after "Finish setup" until the app has loaded, as the
+  example does: there is nothing left to send or to change.
 - **The page around it.** The frame is a whole page with its own `<main>`, so it
   does not go into a layout that has one. Fields take their border and fill from
   `--field-bd` and `--field-bg`, if the app sets these, else from its accent. A page

@@ -92,12 +92,16 @@
   let moved = false;
 
   function go(to: number) {
+    busy = false;
     failed = undefined;
     moved = true;
     step = to;
   }
 
-  /** To the app's own server, which pairs with the code (`POST /internal/v1/pair`) and stores what it gets. */
+  /**
+   * To the app's own server, which pairs with the code (`POST /internal/v1/pair`) and stores what it gets. After a
+   * success the page stays busy until what follows is there: the next step, or the app in place of the setup.
+   */
   async function send(path: string, body?: object) {
     busy = true;
     failed = undefined;
@@ -108,7 +112,7 @@
     } catch {
       failed = 'no_answer';
     }
-    busy = false;
+    busy = !failed;
     return !failed;
   }
 
@@ -122,7 +126,8 @@
   }
 
   async function finish() {
-    if (await send('setup/finish')) location.assign('.');
+    // In place of the setup, so that the browser's "Back" does not lead into it again.
+    if (await send('setup/finish')) location.replace('.');
   }
 
   const frame = $derived({
