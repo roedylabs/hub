@@ -156,10 +156,10 @@
     aria-labelledby="net-t"
     aria-describedby="net-d"
   >
-    <div class="scroll" class:tight={low.tight} {@attach low.room}>
+    <div class={['scroll', { tight: low.tight }]} {@attach low.room}>
       <div class="all">
         <!-- This device (accent, tilted like the logo) – the broken line – the server (card-coloured, tilted the other way) -->
-        <div class="pic" class:busy aria-hidden="true">
+        <div class={['pic', { busy }]} aria-hidden="true">
           <span class="line"><span class="dash"></span><span class="dash far"></span></span>
           <span class="end here"><Icon name={device} /></span>
           <span class="gap">
@@ -173,7 +173,7 @@
         <div class="panel">
           <span class="panel-status"><Icon name={busy ? 'ti-refresh' : 'ti-clock'} /><span>{status}</span></span>
           <span class="track-bar" aria-hidden="true">
-            <span class="fill" class:sweep={busy} style:width={barW} style:transition={barTr}></span>
+            <span class={['fill', { sweep: busy }]} style:width={barW} style:transition={barTr}></span>
           </span>
         </div>
         <div class="foot">
@@ -185,7 +185,7 @@
             aria-busy={busy ? 'true' : 'false'}
             onclick={() => void net.attempt(true)}
           >
-            <span class="bi" class:spinning={busy}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span><span>
+            <span class={['bi', { spinning: busy }]}><Icon name={busy ? 'ti-loader-2' : 'ti-refresh'} /></span><span>
               {busy ? t.checking() : t.try_now()}
             </span>
           </button>
