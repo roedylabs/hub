@@ -13,7 +13,7 @@
   in the design of the hub's home page (canvas "Startseite").
 -->
 <script lang="ts">
-  import type { Attachment } from 'svelte/attachments';
+  import { hang } from '../actions/hang.ts';
   import { radiogroup } from '../actions/radiogroup.ts';
   import type { AccountMenuValues } from '../shell.ts';
   import { tooltip } from '../actions/tooltip.svelte.ts';
@@ -21,7 +21,7 @@
   import { emailParts } from '../email.ts';
   import { texts } from '../i18n.ts';
   import { plainClick } from '../links.ts';
-  import { rectOf } from '../zoom.ts';
+  import { sheetButtons } from '../toast-lift.svelte.ts';
 
   const t = texts({
     en: {
@@ -62,25 +62,6 @@
     logout,
     id,
   }: Props = $props();
-
-  /**
-   * How far down the popover hangs, for its largest height: not the same everywhere, notices may lie above the header.
-   * They can come and go while it is open; it is measured again once some of it is out of the window.
-   */
-  const hang: Attachment<HTMLElement> = (pop) => {
-    const measure = () => {
-      if (pop.offsetParent) pop.style.setProperty('--from', `${rectOf(pop.offsetParent).bottom}px`);
-    };
-    measure();
-    addEventListener('resize', measure, { passive: true });
-    const observer =
-      typeof IntersectionObserver === 'function' ? new IntersectionObserver(measure, { threshold: 1 }) : undefined;
-    observer?.observe(pop);
-    return () => {
-      removeEventListener('resize', measure);
-      observer?.disconnect();
-    };
-  };
 </script>
 
 <!-- An address goes on in the next line after "@", ".", "-" or "_"; without a name it is the name as well. -->
@@ -144,7 +125,8 @@
         {/each}
       </div>
     </div>
-    <button type="button" class="row logout" onclick={logout}>
+    <!-- The last row of the sheet, where a toast sits otherwise: that it failed is not to hide the button. -->
+    <button type="button" class="row logout" onclick={logout} {@attach isMobile && sheetButtons(true)}>
       <span class="icon"><Icon name="ti-logout" /></span>{t.logout()}
     </button>
   </div>

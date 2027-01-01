@@ -113,7 +113,7 @@ describe('Adding', () => {
     });
     fill(pk);
     await pk.add();
-    expect(focus).toHaveBeenCalledWith(ADD_ID);
+    expect(focus.mock.calls).toEqual([[ADD_ID, true]]);
     expect(sent(calls)).toEqual([
       { call: 'POST auth/passkeys/options', body: { password: 'Secret-123', code: '123456', code_app: 't1' } },
       { call: 'POST auth/passkeys', body: { credential: CREDENTIAL, name: 'Laptop' } },
@@ -152,7 +152,7 @@ describe('Adding', () => {
     fill(pk);
     await pk.add();
     expect([pk.open, pk.busy, pk.msg, pk.err]).toEqual([true, false, null, {}]);
-    expect(focus).toHaveBeenCalledWith(CREATE_ID);
+    expect(focus.mock.calls).toEqual([[CREATE_ID]]);
     // The code was used up by the check: the options are kept.
     await pk.add();
     expect(create).toHaveBeenCalledTimes(2);

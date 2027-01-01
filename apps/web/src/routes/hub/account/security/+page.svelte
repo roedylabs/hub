@@ -1,5 +1,5 @@
 <!--
-  Settings › Security (canvas "Settings › Account", artboard "Security"): the
+  Account › Security (canvas "Settings › Account", artboard "Security"): the
   banner top left (well protected, or the one step that fixes it), then a
   card per part, each value a tile inside it – the password (its form opens
   in the tile), multi-factor (one tile per authenticator app; removing asks
@@ -53,64 +53,74 @@
   import { loginHref } from '#lib/next.ts';
   import { dayNumber } from '#lib/audit-time.ts';
   import { cardDate } from '#lib/datetime-input.ts';
+  import { whenInFront } from '#lib/in-front.ts';
   import { logTime, shown } from '#lib/own-log.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { PW_RULES } from '#lib/password.ts';
   import { ADD_ID, CREATE_ID, NAME_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
-  import { MAX_APP_NAME, SecurityPage } from '#lib/security.svelte.ts';
+  import { APP_ADD_ID, MAX_APP_NAME, SecurityPage } from '#lib/security.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  const newPage = () =>
-    new SecurityPage({
-      // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
-      reauth: () => void goto(loginHref('/hub/account/security', true)),
-      focus: (id) => focusSoon(id),
-    });
-  let s = $state.raw(newPage());
-  /** Account whose data the page shows. */
-  let account: string | undefined;
-  // Another tab signed in a different account: late answers for the previous one change nothing, its lists, codes,
-  // forms and inputs go, the new account's data loads.
-  $effect(() => {
-    const id = session.user?.id;
-    untrack(() => {
-      if (!id || id === account) return;
-      const switched = account !== undefined;
-      account = id;
-      if (!switched) return;
-      s.dispose();
-      s = newPage();
-      void s.load();
-    });
+  const s = new SecurityPage({
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
+    reauth: () => void goto(loginHref('/hub/account/security', true)),
+    focus: focusSoon,
   });
-  onMount(() => {
-    void s.load().then(() => {
-      if (page.url.searchParams.get('change') === 'password') {
-        s.openPassword();
-        queueMicrotask(() => document.getElementById('st-f-pwnew')?.focus());
-      }
-    });
-  });
+  onMount(() => void s.load());
   onMount(() => network.onReturn(() => s.reload()));
+  /** Takes what the page was opened for out of the address: neither reloading nor "Back" does it again. */
+  const forgetWish = () => void goto(resolve('/hub/account/security'), { replace: true, reset: false });
+  // `?change=password`: the password's form open once the page is there, also after "Try again".
+  let wantPassword = page.url.searchParams.get('change') === 'password';
+  $effect(() => {
+    if (!wantPassword || s.status !== 'ready') return;
+    wantPassword = false;
+    s.openPassword();
+    focusSoon('st-f-pwnew');
+    forgetWish();
+  });
+
+  /** The page is gone: a move of the focus that still waits is called off, and no other begins. */
+  let gone = false;
+  let callOff = () => {};
   onDestroy(() => {
     s.dispose();
-    clearTimeout(focusTimer);
+    gone = true;
+    callOff();
   });
+  /**
+   * Whether the user moved on from a form that an answer closed: otherwise the focus it had is nowhere, or after "No
+   * connection" on the heading, where the layout puts it then.
+   */
+  const movedOn = () => {
+    const at = document.activeElement;
+    return !!at && at !== document.body && at.id !== 'st-h1' && at.isConnected;
+  };
+  /**
+   * The focus goes to `id` once that shows, and once nothing lies in front of the page anymore ("No connection"); with
+   * `closed`, after an answer closed the form that had it, unless the user moved on already.
+   */
+  function focusSoon(id: string, closed = false) {
+    void tick().then(() => {
+      callOff();
+      if (gone) return;
+      callOff = whenInFront(() => {
+        if (!closed || !movedOn()) document.getElementById(id)?.focus();
+      });
+    });
+  }
   // New codes replace the form that had the focus: the list takes it, unless the user moved on already.
   let hadCodes = false;
   $effect(() => {
     const has = !!s.codes;
     if (has && !hadCodes) {
       void tick().then(() => {
-        const at = document.activeElement;
-        if (!at || at === document.body) document.getElementById('st-codes')?.focus();
+        if (!movedOn()) document.getElementById('st-codes')?.focus();
       });
     }
     hadCodes = has;
   });
-  /** "Add authenticator app": the focus goes there when an app's tile closes with the app gone. */
-  const APP_ADD_ID = 'st-b-appadd';
   // An app's removal closed – by its answer (removed, or gone already) or by the page itself (required meanwhile,
   // `409 mfa_required`): the focus the closed form had goes to the app's Remove control, or with the app gone to the
   // open setup's name or "Add authenticator app", unless the user moved on already.
@@ -121,8 +131,7 @@
     removing = target;
     if (!closed || target) return;
     void tick().then(() => {
-      const at = document.activeElement;
-      if (at && at !== document.body && at.isConnected) return;
+      if (movedOn()) return;
       const back = s.totpMode === 'setup' ? 'st-f-addname' : APP_ADD_ID;
       (document.getElementById(`st-b-rm-${closed}`) ?? document.getElementById(back))?.focus();
     });
@@ -186,8 +195,7 @@
   function refocus(closed: boolean, back: () => string) {
     if (!closed) return;
     void tick().then(() => {
-      const at = document.activeElement;
-      if (at && at !== document.body && at.isConnected) return;
+      if (movedOn()) return;
       const target = document.getElementById(back());
       // A heading takes the focus from a script only (`tabindex="-1"`).
       if (target && !target.hasAttribute('tabindex') && target.tabIndex < 0) target.tabIndex = -1;
@@ -208,16 +216,6 @@
     mobile: 'ti-device-mobile',
     tablet: 'ti-device-tablet',
   };
-
-  let focusTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Once it shows, and once nothing in front of the page has the focus that came up meanwhile ("No connection"). */
-  function focusSoon(id: string) {
-    clearTimeout(focusTimer);
-    focusTimer = setTimeout(() => {
-      if (document.activeElement?.closest('[aria-modal="true"]')) focusSoon(id);
-      else document.getElementById(id)?.focus();
-    }, 40);
-  }
 
   // The confirmation of "Sign out all others", above the header (`ui.pageDialog`).
   $effect(() => {
@@ -275,12 +273,19 @@
       tone="var(--danger)"
       title={m.sec_load_failed()}
       titleId="st-err-title"
-      text={m.prof_load_failed_text()}
+      text={s.failure}
       alert
       {isMobile}
     >
       {#snippet actions()}
-        <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => s.retry()} />
+        <SettingsButton
+          label={m.prof_retry()}
+          icon="ti-refresh"
+          busy={s.retrying}
+          busyLabel={m.prof_retrying()}
+          {isMobile}
+          onclick={() => void s.retry()}
+        />
       {/snippet}
     </SettingsEmpty>
   </SettingsCard>
@@ -664,25 +669,28 @@
           </div>
           {#if s.tStale}<span class="msg" role="alert"><Icon name="ti-x" />{m.sec_add_restart()}</span>{/if}
           <div class="btns">
-            <SettingsButton label={m.sec_cancel()} tone="ghost" {isMobile} onclick={() => s.cancelTotp()} />
-            {#if s.tStale}
-              <SettingsButton
-                label={m.sec_start_over()}
-                tone="primary"
-                icon="ti-refresh"
-                {isMobile}
-                onclick={() => s.restartApp()}
-              />
-            {:else}
-              <SettingsButton
-                label={m.sec_add()}
-                tone="primary"
-                busy={s.tBusy}
-                busyLabel={m.sec_adding()}
-                {isMobile}
-                onclick={() => void s.confirmTotp()}
-              />
-            {/if}
+            <SettingsButton
+              label={m.sec_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                s.cancelTotp();
+                focusSoon(APP_ADD_ID);
+              }}
+            />
+            <!-- One button for both: it keeps the focus as it turns from one into the other. -->
+            <SettingsButton
+              label={s.tStale ? m.sec_start_over() : m.sec_add()}
+              tone="primary"
+              icon={s.tStale ? 'ti-refresh' : undefined}
+              busy={s.tBusy}
+              busyLabel={m.sec_adding()}
+              {isMobile}
+              onclick={() => {
+                if (s.tStale) s.restartApp();
+                else void s.confirmTotp();
+              }}
+            />
           </div>
         {/snippet}
       </SettingsRow>

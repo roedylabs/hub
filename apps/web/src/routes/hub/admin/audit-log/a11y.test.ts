@@ -3,15 +3,13 @@
  * with a further page and the credit for the places, several areas, nothing
  * found, loading more, exporting, a search that failed later, the retention
  * loading and failed, the first load failed), desktop and phone, light and
- * dark, English and German; and the contrast of its pale text. All other
- * colour contrast is left to the browser audit
+ * dark, English and German. Colour contrast is left to the browser audit
  * (`scripts/a11y/scenarios/audit.mjs`).
  */
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MODES } from '@roedy/tokens';
 import { ui } from '@roedy/ui';
-import { contrast, hex, violations } from '@roedy/ui/testing';
+import { violations } from '@roedy/ui/testing';
 import type { AuditEntry } from '#lib/audit.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -153,15 +151,4 @@ describe('Administration › Audit log has no axe violations', () => {
       }
     }
   }
-});
-
-// Time and place, the area, the count under a day and the credit: `--mfg` on the card of the desktop and on the phone's
-// box, the credit there on the page itself.
-describe('The audit log’s pale text', () => {
-  it.each(['light', 'dark'] as const)('stays legible (%s)', (mode) => {
-    const text = hex(MODES[mode]['--mfg']);
-    for (const ground of ['--surface2', '--surface', '--cnv'] as const) {
-      expect(contrast(text, hex(MODES[mode][ground])), ground).toBeGreaterThanOrEqual(4.5);
-    }
-  });
 });

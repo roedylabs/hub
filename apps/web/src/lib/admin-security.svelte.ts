@@ -8,10 +8,11 @@
  *
  * Who that concerns comes from the users' list (`GET users`: role, status and `mfa` of every account): accounts the
  * choice covers that have no authenticator app, invitations aside – they set one up when they are accepted. The
- * page shows once both answered; if one fails it says so and offers to try again.
+ * page shows once both answered; if one fails it says so and why, and offers to try again.
  */
 import { api, failText, ui } from '@roedy/ui';
 import { lostAccess } from '#lib/access.ts';
+import { Failure, Retry } from '#lib/load.svelte.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
@@ -51,6 +52,10 @@ const saves = serial();
 
 export class AdminSecurity {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
+  readonly #failure = new Failure();
+  /** Why it could not load. */
+  readonly failure = $derived(this.#failure.text);
+  readonly #retry = new Retry();
   /** Who must use multi-factor authentication; `null` until the server answered. */
   mfa = $state<MfaRequired | null>(null);
   /** The accounts and invitations of the users' list, by name. */
@@ -72,7 +77,6 @@ export class AdminSecurity {
    */
   async load(): Promise<void> {
     const seq = ++this.#seq;
-    this.status = 'loading';
     try {
       const [security, list] = await Promise.all([
         saves(() => api<{ mfa_required: MfaRequired }>('GET', 'admin/security')),
@@ -89,13 +93,22 @@ export class AdminSecurity {
       if (seq !== this.#seq || this.#disposed) return;
       // Without a session or role the layout shows the sign-in or "Access denied" once the account is reloaded.
       lostAccess(error);
+      this.#failure.error = error;
       this.status = 'failed';
     }
   }
 
-  /** "Try again" of the load error. */
-  retry(): void {
-    void this.load();
+  /** The failed card's "Try again" is waiting for the answer: the card stays until then. */
+  get retrying(): boolean {
+    return this.status === 'failed' && this.#retry.running;
+  }
+
+  /** "Try again" of the card. */
+  async retry(): Promise<void> {
+    await this.#retry.run(
+      () => this.load(),
+      () => this.status === 'failed',
+    );
   }
 
   /** A click on an option: "Everyone" asks first, the others apply at once. */

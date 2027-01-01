@@ -1,8 +1,8 @@
-// Page tests of Settings › Security; the flows' rules (requests, errors, races) are in `#lib/security.test.ts`.
-import { fireEvent, render, within } from '@testing-library/svelte';
+// Page tests of Account › Security; the flows' rules (requests, errors, races) are in `#lib/security.test.ts`.
+import { fireEvent, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { goto } from '$app/navigation';
-import { NoConnection, Reconnect, ui } from '@roedy/ui';
+import { ui } from '@roedy/ui';
 import type { ListedSession, MfaOverview } from '#lib/security.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -75,6 +75,15 @@ type View = ReturnType<typeof renderPage>;
 const input = (view: View, label: string, value: string) =>
   fireEvent.input(view.getByLabelText(label), { target: { value } });
 const loaded = (view: View) => view.findByText('Safari on iPhone');
+/** The user opens another form, as while one waits for its answer. */
+async function goOn(view: View) {
+  await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
+  const field = view.getByLabelText('New password');
+  await vi.waitFor(() => expect(field).toHaveFocus());
+  return field;
+}
+type Answer = { status?: number; body?: unknown };
+const FAILS: Answer = { status: 500, body: { error: 'internal' } };
 
 describe('Security page', () => {
   it('shows the verdict, the password, the apps, the codes and the devices', async () => {
@@ -123,46 +132,63 @@ describe('Security page', () => {
     expect(none.queryByRole('img', { name: /unused/ })).toBeNull();
   });
 
-  it('shows the failure card and loads again with "Try again"', async () => {
-    const view = renderPage({ 'GET auth/totp/devices': [{ status: 500, body: {} }, { body: MFA }] });
+  it('shows the failure card, which stays until "Try again" has the page', async () => {
+    let answer = () => {};
+    const second = () => new Promise<{ body: unknown }>((resolve) => (answer = () => resolve({ body: MFA })));
+    const view = renderPage({ 'GET auth/totp/devices': [{ status: 500, body: {} }, second] });
     const card = await view.findByRole('alert');
     expect(card).toHaveTextContent('Couldn’t load the security settings');
     // In a card of its own, named by its title.
     expect(view.getByRole('region', { name: 'Couldn’t load the security settings' })).toContainElement(card);
     await fireEvent.click(within(card).getByRole('button', { name: 'Try again' }));
+    expect(within(card).getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-busy', 'true');
+    answer();
     await loaded(view);
+    expect(view.queryByRole('alert')).toBeNull();
   });
 
-  it('leaves the focus with "No connection" when the connection is lost as a form opens, which has it after', async () => {
+  /** Something in front of the page that takes the focus, as "No connection" does, but does not hold it. */
+  function inFront() {
+    const box = document.body.appendChild(document.createElement('div'));
+    box.setAttribute('aria-modal', 'true');
+    const button = box.appendChild(document.createElement('button'));
+    button.focus();
+    onTestFinished(() => box.remove());
+    return { box, button };
+  }
+
+  it('puts the focus into a form as it opens', async () => {
     const view = renderPage();
     await loaded(view);
-    const change = view.getByRole('button', { name: 'Change password' });
-    change.focus();
-    await fireEvent.click(change);
-    const lost = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
-    const again = lost.getByRole('button', { name: 'Try now' });
-    await vi.waitFor(() => expect(again).toHaveFocus());
+    await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
+    expect(view.getByLabelText('New password')).toHaveFocus();
+  });
+
+  it('leaves the focus with what comes in front as a form opens, which has it after that', async () => {
+    const view = renderPage();
+    await loaded(view);
+    // In one go: it is there before the form is.
+    void fireEvent.click(view.getByRole('button', { name: 'Change password' }));
+    const { box, button } = inFront();
     // The form would have taken it by now.
     await new Promise((resolve) => setTimeout(resolve, 60));
     const field = view.getByLabelText('New password');
-    expect(again).toHaveFocus();
-    // The button that opened the form went with it: the message cannot give the focus back.
-    lost.unmount();
+    expect(button).toHaveFocus();
+    box.remove();
     await vi.waitFor(() => expect(field).toHaveFocus());
   });
 
   it('no longer waits for that once the page has gone', async () => {
     const view = renderPage();
     await loaded(view);
-    await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
-    const { id } = view.getByLabelText('New password');
-    const lost = render(NoConnection, { net: new Reconnect({ probe: () => Promise.resolve(false) }), text: '' });
-    await vi.waitFor(() => expect(lost.getByRole('button', { name: 'Try now' })).toHaveFocus());
+    void fireEvent.click(view.getByRole('button', { name: 'Change password' }));
+    const { box } = inFront();
+    const { id } = await view.findByLabelText('New password');
     view.unmount();
     // The page is there again, with the same form.
     const field = document.body.appendChild(Object.assign(document.createElement('input'), { id }));
     onTestFinished(() => field.remove());
-    lost.unmount();
+    box.remove();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(field).not.toHaveFocus();
   });
@@ -201,9 +227,28 @@ describe('Security page', () => {
     expect(view.queryByLabelText('New password')).toBeNull();
   });
 
-  it('opens the password form from `?change=password`', async () => {
-    const view = renderPage({}, MFA, '/hub/account/security?change=password');
-    expect(await view.findByLabelText('New password')).toBeInTheDocument();
+  describe('with `?change=password`', () => {
+    const PATH = '/hub/account/security?change=password';
+    /** The address without what the page was opened for, in place of the one with it. */
+    const TAKEN_OUT = ['/hub/account/security', { replace: true, reset: false }];
+
+    it('opens the password form with the focus in it, and takes that out of the address', async () => {
+      const view = renderPage({}, MFA, PATH);
+      const field = await view.findByLabelText('New password');
+      await vi.waitFor(() => expect(field).toHaveFocus());
+      expect(vi.mocked(goto).mock.calls).toEqual([TAKEN_OUT]);
+    });
+
+    it('opens it only once the page is there, also after "Try again", and only once', async () => {
+      const view = renderPage({ 'GET auth/totp/devices': [{ status: 500, body: {} }, { body: MFA }] }, MFA, PATH);
+      const again = await view.findByRole('button', { name: 'Try again' });
+      expect(goto).not.toHaveBeenCalled();
+      await fireEvent.click(again);
+      await vi.waitFor(() => expect(view.getByLabelText('New password')).toHaveFocus());
+      expect(vi.mocked(goto).mock.calls).toEqual([TAKEN_OUT]);
+      await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+      expect(view.queryByLabelText('New password')).toBeNull();
+    });
   });
 
   it('leads to a fresh sign-in when the server asks for one', async () => {
@@ -256,10 +301,84 @@ describe('Security page', () => {
     expect(view.getByRole('status')).toHaveTextContent('Well protected');
   });
 
+  /** The page with one app and the form for another open. */
+  async function addingApp(routes: ApiRoutes = {}) {
+    const view = renderPage({ 'POST auth/totp/devices/enroll': [{ body: ENROLL }, { body: ENROLL }], ...routes });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add authenticator app' }));
+    await vi.waitFor(() => expect(view.getByLabelText('Name')).toHaveFocus());
+    return view;
+  }
+
+  it('puts the focus back on "Add authenticator app" when adding one is cancelled', async () => {
+    const view = await addingApp();
+    const cancel = view.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    await fireEvent.click(cancel);
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add authenticator app' })).toHaveFocus());
+  });
+
+  it('gives it the focus once another app is added, which comes without codes', async () => {
+    const tablet = { id: 't2', name: 'Tablet', created_at: '2026-10-26T12:00:00Z', last_used_at: null };
+    const view = await addingApp({
+      'POST auth/totp/devices/confirm': [{ body: { ...MFA, devices: [...MFA.devices, tablet] } }],
+    });
+    await input(view, 'Name', 'Tablet');
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'Code from the new app', '123456');
+    const add = view.getByRole('button', { name: 'Add' });
+    add.focus();
+    await fireEvent.click(add);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('“Tablet” added'));
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add authenticator app' })).toHaveFocus());
+  });
+
+  it('leaves the focus where the user went while another app was added', async () => {
+    const answer = Promise.withResolvers<Answer>();
+    const view = await addingApp({ 'POST auth/totp/devices/confirm': [() => answer.promise] });
+    await input(view, 'Name', 'Tablet');
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'Code from the new app', '123456');
+    await fireEvent.click(view.getByRole('button', { name: 'Add' }));
+    const field = await goOn(view);
+    answer.resolve({ body: MFA });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('“Tablet” added'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(field).toHaveFocus();
+  });
+
+  it('leaves it there as well when the setup could not begin', async () => {
+    const answer = Promise.withResolvers<Answer>();
+    const view = renderPage({ 'POST auth/totp/devices/enroll': [() => answer.promise] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add authenticator app' }));
+    const field = await goOn(view);
+    answer.resolve(FAILS);
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ error: true }));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(field).toHaveFocus();
+  });
+
+  it('gives "Add authenticator app" the focus after what came in front as the setup could not begin', async () => {
+    const answer = Promise.withResolvers<Answer>();
+    const view = renderPage({ 'POST auth/totp/devices/enroll': [() => answer.promise] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add authenticator app' }));
+    const { box, button } = inFront();
+    answer.resolve(FAILS);
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ error: true }));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(button).toHaveFocus();
+    box.remove();
+    // The layout gives it to the heading at once, as nothing has it.
+    view.getByRole('heading', { level: 1 }).focus();
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add authenticator app' })).toHaveFocus());
+  });
+
   it('offers "Start over" when the setup was replaced in another window', async () => {
     const view = renderPage(
       {
-        'POST auth/totp/devices/enroll': [{ body: ENROLL }],
+        'POST auth/totp/devices/enroll': [{ body: ENROLL }, { body: { ...ENROLL, id: 't3' } }],
         'POST auth/totp/devices/confirm': [{ status: 404, body: { error: 'not_found' } }],
       },
       NO_MFA,
@@ -270,11 +389,17 @@ describe('Security page', () => {
     await input(view, 'Name', 'Phone');
     await input(view, 'Current password', 'Secret-123');
     await input(view, 'Code from the new app', '123456');
-    await fireEvent.click(view.getByRole('button', { name: 'Add' }));
+    const add = view.getByRole('button', { name: 'Add' });
+    add.focus();
+    await fireEvent.click(add);
     expect(await view.findByRole('alert')).toHaveTextContent(
       'Setup was restarted in another window. Start it again here.',
     );
-    expect(view.getByRole('button', { name: 'Start over' })).toBeInTheDocument();
+    // It is the same button, which keeps the focus.
+    expect(view.getByRole('button', { name: 'Start over' })).toHaveFocus();
+    await fireEvent.click(add);
+    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Add' })).toHaveFocus());
+    expect(view.queryByRole('alert')).toBeNull();
     await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
     expect(view.queryByRole('img', { name: 'QR code for the authenticator app' })).toBeNull();
   });
@@ -538,6 +663,27 @@ describe('Passkeys', () => {
     expect(create).toHaveBeenCalledOnce();
     expect(view.getByText('Only on one device · Added just now')).toBeInTheDocument();
     expect(view.queryByLabelText('Name')).toBeNull();
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add passkey' })).toHaveFocus());
+  });
+
+  it('leaves the focus where the user went while a passkey was stored', async () => {
+    stubWebAuthn();
+    const answer = Promise.withResolvers<Answer>();
+    const view = withKeys(
+      [PIXEL],
+      { 'POST auth/passkeys/options': [{ body: OPTIONS }], 'POST auth/passkeys': [() => answer.promise] },
+      NO_MFA,
+    );
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add passkey' }));
+    await input(view, 'Name', 'Laptop');
+    await input(view, 'Current password', 'Secret-123');
+    await fireEvent.click(view.getByRole('button', { name: 'Create passkey' }));
+    const field = await goOn(view);
+    answer.resolve({ body: { passkeys: [PIXEL, LAPTOP], id: LAPTOP.id } });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Passkey “Laptop” added'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(field).toHaveFocus();
   });
 
   it('puts the focus back on "Add passkey" when the form is cancelled', async () => {

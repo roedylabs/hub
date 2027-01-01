@@ -24,22 +24,12 @@
  * the notice per language and the expected end.
  */
 import { SvelteSet } from 'svelte/reactivity';
-import {
-  api,
-  API_BASE,
-  ApiError,
-  byteText,
-  failText,
-  fieldsOf,
-  isApiError,
-  loadFailText,
-  Loading,
-  ui,
-} from '@roedy/ui';
+import { api, API_BASE, ApiError, byteText, failText, fieldsOf, isApiError, Loading, ui } from '@roedy/ui';
 import { refreshNotices } from '#lib/notices.ts';
 import { lostAccess } from '#lib/access.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { fromLocalInput, INVALID, timeError, toLocalInput, type TimeError } from '#lib/datetime-input.ts';
+import { Failure } from '#lib/load.svelte.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
@@ -188,7 +178,8 @@ const queue = serial();
 
 export class MaintenancePage {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
-  failure = $state('');
+  readonly #failure = new Failure();
+  readonly failure = $derived(this.#failure.text);
   readonly loading = new Loading();
   /** "Try again" after a failed load is under way; its card stays, with the button busy. */
   retrying = $state(false);
@@ -268,7 +259,7 @@ export class MaintenancePage {
     } catch (error) {
       if (seq !== this.#seq || this.#disposed) return;
       lostAccess(error);
-      this.failure = loadFailText(error);
+      this.#failure.error = error;
       this.status = 'failed';
     }
   }

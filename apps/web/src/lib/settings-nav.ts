@@ -44,8 +44,8 @@ export interface PanelPage {
 }
 
 export interface PanelGroup {
-  /** Heading of the group; `null` without one. */
-  label: string | null;
+  /** Heading of the group. */
+  label: string;
   /** The heading close under the top, left out in the rail (the administration's "Directory", canvas "Administration"). */
   tight?: boolean;
   pages: PanelPage[];

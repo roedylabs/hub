@@ -716,7 +716,7 @@ describe('someone else who has signed in in another tab', () => {
         profile.editName();
         profile.setName('Alex Rivera');
         await profile.saveName();
-        // What is typed stays in its field until the page shows the other account.
+        // What is typed stays in its field until the page opens anew for the other account.
         expect([profile.nameDraft, profile.nameErr, profile.saving]).toEqual(['Alex Rivera', null, false]);
       },
       'A PATCH auth/me',
@@ -734,10 +734,6 @@ describe('someone else who has signed in in another tab', () => {
     expect(mock.robin.user).toEqual(user);
     isRobins(a, mock);
     expect(mock.asked).toEqual([sent, ...follows('A')]);
-    // As the page does when its session is another one.
-    a.run(() => a.profile.follow(a.session.user?.id));
-    await rest();
-    expect([a.profile.me?.display_name, a.profile.nameDraft]).toEqual(['Robin Example', null]);
   });
 
   it.each<[string, (tab: Tab) => Promise<unknown> | void, string, string]>([
@@ -833,22 +829,19 @@ describe('someone else who has signed in in another tab', () => {
     expect([mock.done, mock.named, a.session.user?.id]).toEqual([[ROBIN], [null], ALEX]);
   });
 
-  it('is found also when the page is behind this tab, which knows only of someone in between', async () => {
+  it('is found also when the page opens anew for someone in between, of whom alone this tab knows', async () => {
     const mock = hub(robins);
     const a = await openTab('A');
-    await a.run(() => a.profile.load());
     mock.signIn(mock.casey);
     tell(CASEY);
     await rest();
-    // It is the component that has the page follow, so here it is still the one before.
-    expect([a.session.user?.id, a.profile.me?.id]).toEqual([CASEY, ALEX]);
+    expect(a.session.user?.id).toBe(CASEY);
     mock.signIn(mock.robin);
-    await a.run(() => a.profile.setColor('sky'));
+    // As the page does that the layout opens for Casey: what it reads in their name is refused.
+    await a.run(() => a.profile.load());
     await rest();
-    // The page has followed this tab, and the read for Casey was refused in turn.
     isRobins(a, mock);
     expect(a.profile.me).toBeNull();
-    expect([mock.alex, mock.casey, mock.robin].map(({ user }) => user.avatar.color)).toEqual([null, null, null]);
   });
 });
 

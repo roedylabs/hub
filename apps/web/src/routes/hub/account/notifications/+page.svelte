@@ -1,5 +1,5 @@
 <!--
-  Settings › Notifications, in the layout of profile and security: the banner
+  Account › Notifications, in the layout of profile and security: the banner
   top left says what reaches you (or, while paused, with the bell off or only
   security left, the one step that changes it), then a card per part. Channels: the
   bell, the address the emails go to (test email, change address, how emails
@@ -63,27 +63,11 @@
   import { prefs, QUIET_FROM, QUIET_TO, type Settings } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
-  /** What the page loaded for the account it shows. */
-  let p = $state.raw(new NotificationsPage());
-  const topics = $derived(p.topics);
+  const p = new NotificationsPage();
+  const { topics, test } = p;
   const recent = $derived(p.recent.last);
-  const test = $derived(p.test);
-  let account: string | undefined;
-  $effect(() => {
-    const id = session.user?.id;
-    if (!id || id === account) return;
-    untrack(() => {
-      // Another tab signed in a different account: nothing of the previous one stays.
-      if (account) {
-        p.dispose();
-        p = new NotificationsPage();
-        pauseOpen = false;
-      }
-      account = id;
-      p.start();
-    });
-  });
   onMount(() => {
+    p.start();
     const stopReturn = network.onReturn(() => p.reload());
     // A new count from the hub's live stream (shared with the bell; also on the phone, where no bell is mounted):
     // the newest notices again.
@@ -192,15 +176,20 @@
     bell.className = 'bell-only';
     bell.setAttribute('theme', ui.dark ? 'dark' : 'light');
     bell.setAttribute('lang', prefs.lang);
-    bell.addEventListener('toggle', () => {
-      if (bell.open) return;
+    const drop = () => {
       bell.remove();
       if (pageBell === bell) pageBell = null;
+    };
+    bell.addEventListener('toggle', () => {
+      if (bell.open) return;
+      drop();
       passFocus('st-b-bell');
     });
     pageBell = bell;
     document.body.append(bell);
     bell.show(opener);
+    // Under "No connection" it does not open.
+    if (!bell.open) drop();
   }
 
   // ---- The focus ----
@@ -360,6 +349,13 @@
   const failedTitle = $derived(ui.isTight ? m.nt_load_failed() : m.nt_load_failed().replaceAll('\u00AD', ''));
 </script>
 
+<!-- Another tab may have changed a topic's channels meanwhile. The account's settings follow it by themselves. -->
+<svelte:document
+  onvisibilitychange={() => {
+    if (document.visibilityState === 'visible') topics.follow();
+  }}
+/>
+
 {#snippet failed()}
   <!-- In a card without a head, named by its title. -->
   <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
@@ -368,7 +364,7 @@
       tone="var(--danger)"
       title={failedTitle}
       titleId="st-err-title"
-      text={topics.failure || m.prof_load_failed_text()}
+      text={topics.failure}
       alert
       {isMobile}
     >

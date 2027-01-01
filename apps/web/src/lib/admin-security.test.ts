@@ -233,16 +233,26 @@ describe('AdminSecurity', () => {
     });
     const p = new AdminSecurity();
     await p.load();
-    expect(p.status).toBe('failed');
+    expect([p.status, p.failure, p.retrying]).toEqual(['failed', 'That didn’t work. Please try again.', false]);
     // Nothing to save without a loaded choice.
     p.pick('none');
     expect(p.mfa).toBeNull();
 
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('offline'))),
+    );
+    // The card stays, with the reason there is by now, and its button busy until the answer.
+    let trying = p.retry();
+    expect([p.status, p.retrying]).toEqual(['failed', true]);
+    await trying;
+    expect([p.status, p.failure, p.retrying]).toEqual(['failed', 'No connection. Please try again.', false]);
+
     mockApi({ 'GET admin/security': [{ body: { mfa_required: 'all' } }], 'GET users': [{ body: { users: ALL_SET } }] });
-    p.retry();
-    expect(p.status).toBe('loading');
-    await vi.waitFor(() => expect(p.status).toBe('ready'));
-    expect(p.mfa).toBe('all');
+    trying = p.retry();
+    expect([p.status, p.retrying]).toEqual(['failed', true]);
+    await trying;
+    expect([p.status, p.retrying, p.mfa]).toEqual(['ready', false, 'all']);
     expect(p.left).toEqual([]);
   });
 

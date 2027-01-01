@@ -5,7 +5,7 @@ import { mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { settingsFrame } from '#lib/settings-frame.svelte.ts';
 import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
-import { SecurityPage, type ListedSession, type MfaOverview } from '#lib/security.svelte.ts';
+import { APP_ADD_ID, SecurityPage, type ListedSession, type MfaOverview } from '#lib/security.svelte.ts';
 
 const NOW = Date.parse('2026-10-26T12:00:00Z');
 const minutesAgo = (n: number) => new Date(NOW - n * 60_000).toISOString();
@@ -133,12 +133,13 @@ describe('Loading', () => {
     expect(p.codeAppId).toBe('t1');
   });
 
-  it('shows the failure if the first load fails, and loads again', async () => {
+  it('shows the failure if the first load fails, and keeps it busy until "Try again" has its answer', async () => {
     const { p } = await loaded({ 'GET auth/totp/devices': [{ status: 500, body: {} }, { body: MFA }] });
-    expect([p.status, p.failure]).toEqual(['failed', 'That didn’t work. Please try again.']);
-    p.retry();
-    expect(p.status).toBe('loading');
-    await vi.waitFor(() => expect(p.status).toBe('ready'));
+    expect([p.status, p.failure, p.retrying]).toEqual(['failed', 'That didn’t work. Please try again.', false]);
+    const again = p.retry();
+    expect([p.status, p.retrying]).toEqual(['failed', true]);
+    await again;
+    expect([p.status, p.retrying]).toEqual(['ready', false]);
   });
 
   it('loads what failed once the connection is back, the activity alone if it was only that', async () => {
@@ -529,11 +530,14 @@ describe('Authenticator apps', () => {
     await vi.waitFor(() => expect(p.enrollment?.id).toBe('t4'));
   });
 
-  it('a failed enrolment closes the setup with the error toast', async () => {
-    const { p } = await loaded({ 'POST auth/totp/devices/enroll': [{ status: 500, body: {} }] });
+  it('a failed enrolment closes the setup with the error toast, the focus back at the button', async () => {
+    const focus = vi.fn();
+    const enroll = { 'POST auth/totp/devices/enroll': [{ status: 500, body: {} }] };
+    const { p } = await loaded(enroll, MFA, SESSIONS, { focus });
     await p.addApp();
     expect(p.totpMode).toBeNull();
     expect(ui.toast).toMatchObject({ error: true });
+    expect(focus.mock.calls).toEqual([[APP_ADD_ID, true]]);
   });
 
   it('removes an app with password and the code of the expected app', async () => {

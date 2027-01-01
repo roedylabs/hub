@@ -72,7 +72,6 @@ import {
   type IconName,
   isApiError,
   type KeyInput,
-  loadFailText,
   Loading,
   pageAccount,
   retryAfter,
@@ -93,7 +92,7 @@ import { copyPending, copyText } from '#lib/clipboard.svelte.ts';
 import { cardDate } from '#lib/datetime-input.ts';
 import { Countdown } from '#lib/countdown.svelte.ts';
 import { isEmail } from '#lib/email.ts';
-import { Aside, Retry } from '#lib/load.svelte.ts';
+import { Aside, Failure, Retry } from '#lib/load.svelte.ts';
 import { intlLocale } from '#lib/locale.ts';
 import { nameError, nameErrorText, normalizeName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -316,8 +315,9 @@ export type { KeyInput };
 export class UsersPage {
   rows = $state<ListedUser[]>([]);
   status = $state<ListStatus>('loading');
+  readonly #failure = new Failure();
   /** Reason the first load failed (text of the card). */
-  failure = $state('');
+  readonly failure = $derived(this.#failure.text);
   /** Skeleton only after the skeleton delay. */
   readonly loading = new Loading();
   /** System mail set up (`GET admin/system-mail`, `system_mail` of `POST invites`); until known: yes. */
@@ -521,7 +521,7 @@ export class UsersPage {
       // Without a session or role: reload the account, the layout then shows the sign-in or "Access denied".
       lostAccess(error);
       if (this.status !== 'ready') {
-        this.failure = loadFailText(error);
+        this.#failure.error = error;
         this.status = 'failed';
       } else {
         ui.toasts.error(failText(error, m.users_list_failed()));

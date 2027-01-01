@@ -5,6 +5,7 @@ import AccountMenu from './AccountMenu.svelte';
 import { hideTooltip } from '../actions/tooltip.svelte.ts';
 import { ui } from '../state/ui.svelte.ts';
 import type { AccountMenuValues } from '../shell.ts';
+import { toastLift } from '../toast-lift.svelte.ts';
 
 afterEach(() => {
   hideTooltip();
@@ -122,6 +123,17 @@ describe('account menu', () => {
     expect(links).toEqual(['Manage account', 'Administration']);
     await fireEvent.click(getByRole('link', { name: 'Administration' }));
     expect(openAdmin).toHaveBeenCalled();
+  });
+
+  it('keeps "Sign out" free of a toast on the phone, where it is the last row of the sheet', async () => {
+    const leave = vi.fn();
+    const add = vi.spyOn(toastLift, 'addSheet').mockReturnValue(leave);
+    const { getByRole, rerender } = render(AccountMenu, values({ isMobile: true }));
+    expect(add).toHaveBeenCalledExactlyOnceWith(getByRole('button', { name: 'Sign out' }), true);
+    // The popover hangs from the header, far from where toasts are.
+    await rerender(values());
+    expect(leave).toHaveBeenCalledOnce();
+    expect(add).toHaveBeenCalledOnce();
   });
 
   it('measures how far down it hangs: again in another window, and once notices push it out of the window', () => {

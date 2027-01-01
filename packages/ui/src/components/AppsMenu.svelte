@@ -6,6 +6,7 @@
   with its logo (`AppIcon`) and its short name, a line, then the apps the user
   can open – of an app with entries its entries in its place – each with its
   icon on a neutral plate and its name; an offline app is pale. Three columns.
+  It scrolls where the window is too low for them.
   Entries or apps alone come without the line. The entry that is open
   (`current`) is marked (`aria-current="page"`), it alone is tilted
   (2026-12-10), and only closes the menu, the focus back on its button
@@ -26,6 +27,7 @@
 -->
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
+  import { hang } from '../actions/hang.ts';
   import AppIcon from './AppIcon.svelte';
   import { texts } from '../i18n.ts';
   import type { AppsMenuEntry, AppsMenuItem } from '../shell.ts';
@@ -95,7 +97,12 @@
   const menu: Attachment<HTMLElement> = (node) => {
     const items = () => [...node.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const sizes = () => [...node.querySelectorAll<HTMLElement>('.grid')].map((g) => g.childElementCount);
-    items()[0]?.focus();
+    /** The item with the focus is the one in the tab order (roving `tabindex`): the popover may scroll. */
+    const go = (to: HTMLElement | undefined) => {
+      for (const item of items()) item.tabIndex = item === to ? 0 : -1;
+      to?.focus();
+    };
+    go(items()[0]);
     function onkeydown(event: KeyboardEvent) {
       if (event.key === 'Tab') {
         props.close();
@@ -120,7 +127,7 @@
                     : null;
       if (to === null) return;
       event.preventDefault();
-      all[to]?.focus();
+      go(all[to]);
     }
     node.addEventListener('keydown', onkeydown);
     return () => node.removeEventListener('keydown', onkeydown);
@@ -170,7 +177,12 @@
   {/if}
 {/snippet}
 
-<div class={phone ? 'phone' : 'pop'} data-pop={phone ? undefined : '1'} id={props.id}>
+<div
+  class={phone ? 'phone' : 'pop no-scrollbar'}
+  data-pop={phone ? undefined : '1'}
+  id={props.id}
+  {@attach !phone && hang}
+>
   <div class="title" id="{uid}-title">{t.title()}</div>
   {#if phone}
     {@render grids()}
@@ -190,6 +202,10 @@
     z-index: 60;
     width: 300px;
     max-width: calc(var(--window-w) - 24px);
+    /* Up to 12 px above the window's lower edge. */
+    max-height: calc(var(--window-h) - var(--from, 0px) - 26px);
+    overflow: auto;
+    overscroll-behavior: contain;
     border-radius: 28px;
     background: var(--pop);
     box-shadow:

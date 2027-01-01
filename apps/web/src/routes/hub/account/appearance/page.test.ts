@@ -17,6 +17,13 @@ const saved = (version: number, settings: Record<string, unknown>) => ({
 });
 const NOT_SAVED = { status: 500, body: { error: 'internal' } };
 
+/** An answer that waits until `answer()`. */
+function waiting<T>(value: T) {
+  let resolve = (): void => {};
+  const route = () => new Promise<T>((done) => (resolve = () => done(value)));
+  return { route, answer: () => resolve() };
+}
+
 function group(name: string) {
   return within(screen.getByRole('radiogroup', { name }));
 }
@@ -409,47 +416,38 @@ describe('Appearance page', () => {
   });
 
   it('says "Saved" only once the server answered', async () => {
-    let answer = (): void => {};
-    await loaded({
-      'PUT settings': [
-        () =>
-          new Promise<ReturnType<typeof saved>>((resolve) => {
-            answer = () => resolve(saved(4, { density: 'comfortable' }));
-          }),
-      ],
-    });
+    const put = waiting(saved(4, { density: 'comfortable' }));
+    await loaded({ 'PUT settings': [put.route] });
     await fireEvent.click(group('Density').getByRole('radio', { name: 'Comfortable' }));
     expect(checked('Density')).toHaveTextContent('Comfortable');
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(ui.toast).toBeNull();
-    answer();
+    put.answer();
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
   });
 
   it('keeps the last choice when it changes again while the first is being saved', async () => {
-    let answer = (): void => {};
-    const view = await loaded({
-      'PUT settings': [
-        () =>
-          new Promise<ReturnType<typeof saved>>((resolve) => {
-            answer = () => resolve(saved(4, { density: 'compact' }));
-          }),
-        saved(5, { density: 'comfortable' }),
-      ],
-    });
+    const first = waiting(saved(4, { density: 'compact' }));
+    const second = waiting(saved(5, { density: 'comfortable' }));
+    const view = await loaded({ 'PUT settings': [first.route, second.route] });
     await fireEvent.click(group('Density').getByRole('radio', { name: 'Compact' }));
     await fireEvent.click(group('Density').getByRole('radio', { name: 'Comfortable' }));
     expect(checked('Density')).toHaveTextContent('Comfortable');
-    answer();
-    // The first answer does not bring the earlier choice back.
-    await prefs.settled();
+    first.answer();
+    // The first answer is taken over once the second change goes out: it does not bring the earlier choice back, not
+    // even until the second answer, and nothing is "Saved" yet.
+    await vi.waitFor(() => expect(puts(view)).toHaveLength(2));
+    await tick();
+    expect(checked('Density')).toHaveTextContent('Comfortable');
+    expect(ui.toast).toBeNull();
+    second.answer();
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
     expect(checked('Density')).toHaveTextContent('Comfortable');
     expect(prefs.values.density).toBe('comfortable');
     expect(puts(view)).toEqual([
       { version: 3, settings: { density: 'compact' } },
       { version: 4, settings: { density: 'comfortable' } },
     ]);
-    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
   });
 
   it('takes a newer state over on a version conflict and sends the own choice on top of it', async () => {

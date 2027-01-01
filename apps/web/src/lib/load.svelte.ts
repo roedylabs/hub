@@ -1,12 +1,13 @@
 /**
- * Two parts of how a page loads: the load it has nothing to show without – the first one, and "Try again" on the card
- * of one that failed (`Retry`) –, and what it shows beside its main contents, loaded on its own (`Aside`).
+ * Three parts of how a page loads: the load it has nothing to show without – the first one, and "Try again" on the card
+ * of one that failed (`Retry`) –, why it failed (`Failure`), and what it shows beside its main contents, loaded on its
+ * own (`Aside`).
  *
  * If the connection returns while one of them is on its way with nothing to show yet, it is not dropped for a new one:
  * it goes on and is sent once more only if it fails. A page that has nothing to load again but what failed listens with
  * `retryOnReturn`.
  */
-import { network } from '@roedy/ui';
+import { loadFailText, network } from '@roedy/ui';
 
 /** The first load and "Try again": the card of a failed one stays, its button busy (`running`), until the answer. */
 export class Retry {
@@ -32,6 +33,17 @@ export class Retry {
   again(): void {
     this.#again = true;
   }
+}
+
+/**
+ * Why a load failed, for its card. The error is kept rather than its text: the language may come only after it, with the
+ * account's settings, and the card says "No connection" only while there is none.
+ */
+export class Failure {
+  /** What the load failed with; `null` while nothing has. */
+  error = $state.raw<unknown>(null);
+  /** Empty while nothing has failed. */
+  readonly text = $derived(this.error === null ? '' : loadFailText(this.error));
 }
 
 /**
@@ -75,7 +87,7 @@ export class Aside<T> {
 
   /**
    * Loads it (again), `busy` until the answer; never rejects. Who waits for it goes on after `ASIDE_WAIT_MS` without
-   * one. Only the wait ends, not the request: a late answer still counts.
+   * one (`settled`).
    *
    * `keep`: a request on its way with nothing to show yet – the first one, "Try again" – goes on instead of a new one
    * and is sent once more if it fails, however late that is.
@@ -83,12 +95,20 @@ export class Aside<T> {
   async load(keep = false): Promise<void> {
     if (keep && this.busy && this.value === null) this.#again = true;
     else this.#newest = this.#load();
-    let limit: ReturnType<typeof setTimeout> | undefined;
+    await this.settled();
+  }
+
+  /**
+   * Waits for the newest load, at most `limit` ms from now. Only the wait ends, not the request: a late answer still
+   * counts.
+   */
+  async settled(limit = ASIDE_WAIT_MS): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const tooLate = new Promise<void>((resolve) => {
-      limit = setTimeout(resolve, ASIDE_WAIT_MS);
+      timer = setTimeout(resolve, limit);
     });
     await Promise.race([this.#newest, tooLate]);
-    clearTimeout(limit);
+    clearTimeout(timer);
   }
 
   /**
@@ -105,6 +125,11 @@ export class Aside<T> {
   drop(): void {
     this.#seq++;
     this.busy = false;
+  }
+
+  /** What it showed no longer holds, `last` as well: unknown until an answer comes, also the one on its way. */
+  forget(): void {
+    this.value = this.last = null;
   }
 
   async #load(): Promise<void> {

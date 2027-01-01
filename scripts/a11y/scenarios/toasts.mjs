@@ -1,7 +1,7 @@
 // A toast over an open dialog: "Add app" that fails over its form, "App added" over the pairing code (on the phone a
 // sheet with one button), and "Backup deleted" with "Undo" over the question before a restore, each on the desktop, the
 // narrow desktop and two phones; "Invite people" that fails on a laptop, whose window is so low that the toast goes above
-// the buttons. The browser says what lies on top at its place, since a covered text is on the page as well. The dialog's
+// the buttons; "Sign out" that fails, the last row of the account sheet on every phone. The browser says what lies on top at its place, since a covered text is on the page as well. The dialog's
 // main button stays free, on the desktop Cancel too, and neither a press on the toast nor its "Undo" closes the dialog or
 // takes the focus out of it; on the desktop Tab leads from the dialog to "Undo", and Enter presses it: held, it does not
 // go on to answer the question, whose word is typed. In a window too low for that question the word's field scrolls, down
@@ -180,8 +180,23 @@ export default ({ mock, button, USER }) => {
     },
   };
 
+  const signingOut = {
+    id: 'toast over the account sheet',
+    path: '/hub/start',
+    accent: 'honey',
+    views: ['mobile', 'small', 'tiny'],
+    opts: mock({ signedIn: true, routes: { 'POST auth/logout': { status: 500, body: { error: 'internal' } } } }),
+    prepare: async (page) => {
+      await page.getByRole('button', { name: USER.name }).click();
+      const sheet = page.getByRole('dialog', { name: USER.name });
+      await sheet.getByRole('button', { name: 'Sign out' }).click();
+      await over(page, sheet, 'Sign out', 'Couldn’t sign out.');
+    },
+  };
+
   return [
     inviting,
+    signingOut,
     adding('a form', { status: 500, body: { error: 'internal' } }, (page) =>
       over(page, page.getByRole('dialog', { name: 'Add app' }), 'Add', 'That didn’t work. Please try again.'),
     ),

@@ -2,6 +2,7 @@
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { focustrap } from '../actions/focustrap.ts';
 import { Reconnect } from '../no-connection.svelte.ts';
 import { connectSettings } from '../settings.svelte.ts';
 import { violations } from '../testing/axe.ts';
@@ -54,6 +55,14 @@ async function press(target: Element) {
   }
   await fireEvent.mouseUp(target);
   await fireEvent.click(target);
+}
+
+/** The focus moves while another window has it, so nothing says what it leaves. */
+function unsaid(move: () => void) {
+  const silent = (event: Event) => event.stopImmediatePropagation();
+  addEventListener('focusout', silent, { capture: true });
+  move();
+  removeEventListener('focusout', silent, { capture: true });
 }
 
 /** A button with the focus inside a custom element, which is all the document says of it. */
@@ -132,6 +141,72 @@ describe('NoConnection', () => {
     expect(await fireEvent.keyDown(button, { key: 'Tab', shiftKey: true })).toBe(false);
     expect(focused).toHaveBeenCalledTimes(1);
     expect(button).toHaveFocus();
+  });
+
+  it('has the focus back when a change of page ends behind it, which leaves it on the document', async () => {
+    const link = document.body.appendChild(document.createElement('button'));
+    link.focus();
+    const { view, button } = await covered();
+    // As SvelteKit does it: first off whatever has it, then onto the document.
+    button.blur();
+    await vi.waitFor(() => expect(button).toHaveFocus());
+    button.blur();
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute('tabindex');
+    await vi.waitFor(() => expect(button).toHaveFocus());
+    view.unmount();
+    expect(link).toHaveFocus();
+  });
+
+  it('takes the focus back from a menu that opens in the same moment, and gives it to that in the end', async () => {
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const { view, button } = await covered();
+    const { host, button: entry } = inside();
+    await vi.waitFor(() => expect(button).toHaveFocus());
+    view.unmount();
+    expect(document.activeElement).toBe(host);
+    expect(host.shadowRoot!.activeElement).toBe(entry);
+  });
+
+  it('stays usable when a dialog opens only after it, which has the focus in the end', async () => {
+    const { view, button, ground } = await covered();
+    const page = document.body.appendChild(document.createElement('main'));
+    const dialog = document.body.appendChild(document.createElement('div'));
+    const field = dialog.appendChild(document.createElement('input'));
+    onTestFinished(focustrap(dialog) as () => void);
+    field.focus();
+    expect([page, ground].map((el) => !!el.inert)).toEqual([true, false]);
+    await vi.waitFor(() => expect(button).toHaveFocus());
+    view.unmount();
+    expect(field).toHaveFocus();
+  });
+
+  it('has the focus when the window gets it back, in which something had dropped it meanwhile', async () => {
+    const { button } = await covered();
+    unsaid(() => button.blur());
+    await Promise.resolve();
+    expect(document.body).toHaveFocus();
+    dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it('takes the focus back from what Tab reaches first in the page from the address bar', async () => {
+    const first = document.body.appendChild(document.createElement('button'));
+    const { button } = await covered();
+    unsaid(() => first.focus());
+    await vi.waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it('leaves the focus to a second message in front of it', async () => {
+    await covered();
+    const net = new Reconnect({ probe: () => Promise.resolve(false) });
+    const front = render(NoConnection, { net, text: 'Check your connection.' });
+    const other = front.getAllByRole('button', { name: 'Try now' }).at(-1);
+    await vi.waitFor(() => expect(other).toHaveFocus());
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(other).toHaveFocus();
   });
 
   it('gives the focus back to what had it inside a custom element', async () => {

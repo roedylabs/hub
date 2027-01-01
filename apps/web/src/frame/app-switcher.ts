@@ -29,10 +29,11 @@
  * Space or the arrow keys and focuses its first (↑: last) item; in the menu
  * the arrow keys move (↑/↓ by row, ←/→ one item), Home/End go to the ends,
  * a letter to the next item starting with it, Escape closes it and returns
- * focus to the button, Tab or a click outside closes it. Narrower than
- * 640 px it is a bottom sheet over a scrim, as the hub's own: a modal dialog
- * with the same entries as plain links, larger for the finger and none
- * tilted, which an app may open from a button of its own (`show(opener)`).
+ * focus to the button, Tab or a click outside closes it. The item with the
+ * focus is the one in the tab order, as in a low window the menu scrolls.
+ * Narrower than 640 px it is a bottom sheet over a scrim, as the hub's own: a
+ * modal dialog with the same entries as plain links, larger for the finger and
+ * none tilted, which an app may open from a button of its own (`show(opener)`).
  * How it opens, closes and lies at the button is that of every panel of the
  * frame (`layer.ts`).
  *
@@ -300,6 +301,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     this.#pop.addEventListener('keydown', (event) => {
       if (!this.#layer.sheet) this.#onMenuKey(event);
     });
+    this.#pop.addEventListener('focusin', ({ target }) => this.#rove(target));
   }
 
   /** Whether the menu is open. */
@@ -490,6 +492,7 @@ export class RoedyAppSwitcher extends HTMLElement {
       parts.push(menu);
     }
     this.#body.replaceChildren(...parts);
+    this.#rove(this.#items()[0]);
 
     if (focus === 'keep' && activeKey !== undefined) {
       const same = this.#items().find((item) => item.dataset.key === activeKey);
@@ -631,9 +634,16 @@ export class RoedyAppSwitcher extends HTMLElement {
   #asItem(item: HTMLElement, key: string, label: string) {
     item.dataset.key = key;
     item.dataset.label = label;
-    if (this.#layer.sheet) return;
-    item.setAttribute('role', 'menuitem');
-    item.tabIndex = -1;
+    if (!this.#layer.sheet) item.setAttribute('role', 'menuitem');
+  }
+
+  /**
+   * Of the menu one item is in the tab order (roving `tabindex`), since the menu may scroll: the first, then the one
+   * with the focus. In the sheet every link is.
+   */
+  #rove(to: EventTarget | null | undefined) {
+    const items = this.#layer.sheet ? [] : this.#items();
+    if (items.some((item) => item === to)) for (const item of items) item.tabIndex = item === to ? 0 : -1;
   }
 
   /** The focus goes to an item of the menu, in the sheet to the sheet itself. */

@@ -14,7 +14,8 @@
  * The sheet is a modal dialog: Tab goes round in it, and for screen readers there is nothing but it (`aria-modal`), so
  * that a panel whose button has the focus takes it when the window becomes narrow.
  * The page behind it stays untouched, as it is an app's. Under a modal dialog that comes over it in the top layer
- * ("No connection") the panel stays open as it is, and the keyboard is the dialog's.
+ * ("No connection") the panel stays open as it is, and the keyboard is the dialog's. With such a dialog there already
+ * it does not open, as it would lie above it, unless the opener is in that popover.
  */
 import { MOBILE_BP } from '@roedy/tokens';
 import { closeSheet, dragSheet, stopClosing } from '@roedy/ui/swipe';
@@ -29,14 +30,22 @@ const EDGE = 12;
  */
 const MODAL_ON_TOP = 'dialog:modal, [aria-modal="true"]:popover-open, :popover-open [aria-modal="true"]';
 /**
- * The same without popovers, where the panel lies in the page and every modal dialog covers it. A browser that does
- * not know `:modal` either ignores only that part in `:is()`, and not the whole list.
+ * The browser's own alone, outside which nothing can be used. A browser that does not know `:modal` ignores it in
+ * `:is()`, and not the whole list that it stands in.
  */
-const MODAL_IN_PAGE = ':is(dialog:modal), [aria-modal="true"]';
+const MODAL_ALONE = ':is(dialog:modal)';
+/** All of them without popovers, where the panel lies in the page and every modal dialog covers it. */
+const MODAL_IN_PAGE = `${MODAL_ALONE}, [aria-modal="true"]`;
 
 /** Whether an element shows; a dialog does not while it waits closed in the page (as in `beside` of `@roedy/ui`). */
 const shows = (el: Element) =>
   typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true });
+
+/** Whether `el` lies in `dialog`, also in a web component there, into which `contains` does not look. */
+const holds = (dialog: Element, el: Element | null): boolean => {
+  const root = el?.getRootNode();
+  return dialog.contains(el) || (root instanceof ShadowRoot && holds(dialog, root.host));
+};
 
 /** The one that is open in this page, if any. */
 const shown = new Set<Layer>();
@@ -147,7 +156,7 @@ export class Layer {
   /**
    * Opens the panel, and `enter` moves the focus to where it belongs. With `opener`, Escape returns the focus to it
    * instead of to the button. Open already, it stays as it is: the newest opener gets the focus back. Returns whether
-   * it was closed before.
+   * it opened with this.
    */
   show(opener: HTMLElement | undefined, enter: () => void): boolean {
     const { host, button, panel, body, build } = this.#o;
@@ -158,6 +167,7 @@ export class Layer {
       enter();
       return false;
     }
+    if (this.under(host.ownerDocument.body, opener)) return false;
     for (const other of shown) other.close();
     shown.add(this);
     this.#measure();
@@ -242,13 +252,16 @@ export class Layer {
   /**
    * The modal dialog over the panel that `target` lies in, or on the ground around: the focus or a press there does not
    * close the panel (as `beside` of `@roedy/ui`, which the frame does not load). The panel is in the top layer; it
-   * would cover a dialog that is not, so it closes for that.
+   * would cover a dialog that is not, so it closes for that. One with `opener` in it does not count, if the panel can be
+   * used from there.
    */
-  under(target: EventTarget | null): Element | null {
+  under(target: EventTarget | null, opener: Element | null = null): Element | null {
     if (!(target instanceof Element)) return null;
     const modal = this.#popover ? MODAL_ON_TOP : MODAL_IN_PAGE;
     const dialogs = [target.closest(modal), ...target.querySelectorAll(modal)];
-    return dialogs.find((dialog) => dialog && !dialog.contains(this.#o.host) && shows(dialog)) ?? null;
+    const around = (dialog: Element) =>
+      holds(dialog, this.#o.host) || (holds(dialog, opener) && !dialog.matches(MODAL_ALONE));
+    return dialogs.find((dialog) => dialog && !around(dialog) && shows(dialog)) ?? null;
   }
 
   /** Places the open panel at the button (below it, or above when there is more room), or as a sheet. */

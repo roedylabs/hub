@@ -17,7 +17,7 @@
 import { api, failText, isApiError, loadFailText, Loading, network, type SettingsNavBadge, ui } from '@roedy/ui';
 import { lostAccess } from '#lib/access.ts';
 import { listText, textIn, type Texts } from '#lib/apps.ts';
-import { Retry } from '#lib/load.svelte.ts';
+import { Failure, Retry } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
 
@@ -232,7 +232,8 @@ export function howTo(items: readonly UpdateItem[]): HowTo {
 
 export class UpdatesPage {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
-  failure = $state('');
+  readonly #failure = new Failure();
+  readonly failure = $derived(this.#failure.text);
   readonly loading = new Loading();
   view = $state.raw<UpdatesView | null>(null);
   checking = $state(false);
@@ -252,7 +253,7 @@ export class UpdatesPage {
       if (seq !== this.#seq || this.#disposed) return;
       lostAccess(error);
       if (this.status !== 'ready') {
-        this.failure = loadFailText(error);
+        this.#failure.error = error;
         this.status = 'failed';
       } else if (!quiet) ui.toasts.error(failText(error, m.up_load_failed()));
     }

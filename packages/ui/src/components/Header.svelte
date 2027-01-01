@@ -19,7 +19,9 @@
   the toggle before the layout closes it; the focus going on from it closes it.
   On the smallest desktop the search has too little room beside the brand's
   name: there it is the plate alone, the name its tooltip and for screen
-  readers.
+  readers. On the desktop it makes way for a field of the page that is typed
+  into where the window is too low for both, as on a phone held sideways with
+  its keyboard (`makeWay`).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/Header.svelte`),
   its sidebar toggle included (`data-sb-toggle`: the sidebar finds it by
@@ -29,6 +31,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { makeWay } from '../actions/make-way.ts';
   import { tooltip } from '../actions/tooltip.svelte.ts';
   import { beside } from '../beside.ts';
   import AppIcon from './AppIcon.svelte';
@@ -136,7 +139,7 @@
 {/snippet}
 
 {#if !props.isMobile}
-  <header class={['desk', { tablet: props.isTablet }]}>
+  <header class={['desk', { tablet: props.isTablet }]} {@attach makeWay}>
     <div class="start">
       {#if props.toggleSidebar}
         {const sidebarName = $derived(props.sidebarExpanded ? t.collapse() : t.expand())}
@@ -269,6 +272,12 @@
     height: 76px;
     gap: 16px;
     padding: 0 20px 0 16px;
+  }
+
+  /* Made way: no height of its own, and still within reach of the keyboard, which brings it back */
+  header.desk:global([data-away]) {
+    height: 0;
+    overflow: hidden;
   }
 
   header.mobile {
