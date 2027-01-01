@@ -537,7 +537,7 @@ describe('Authenticator apps', () => {
     await p.addApp();
     expect(p.totpMode).toBeNull();
     expect(ui.toast).toMatchObject({ error: true });
-    expect(focus.mock.calls).toEqual([[APP_ADD_ID]]);
+    expect(focus.mock.calls).toEqual([[APP_ADD_ID, true]]);
   });
 
   it('removes an app with password and the code of the expected app', async () => {

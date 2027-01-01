@@ -65,7 +65,7 @@
   const s = new SecurityPage({
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- `/login` with the fixed `next` of this page
     reauth: () => void goto(loginHref('/hub/account/security', true)),
-    focus: (id) => focusSoon(id),
+    focus: focusSoon,
   });
   onMount(() => void s.load());
   onMount(() => network.onReturn(() => s.reload()));
@@ -89,11 +89,25 @@
     gone = true;
     callOff();
   });
-  /** The focus goes to `id` once that shows, and once nothing lies in front of the page anymore ("No connection"). */
-  function focusSoon(id: string) {
+  /**
+   * Whether the user moved on from a form that an answer closed: otherwise the focus it had is nowhere, or after "No
+   * connection" on the heading, where the layout puts it then.
+   */
+  const movedOn = () => {
+    const at = document.activeElement;
+    return !!at && at !== document.body && at.id !== 'st-h1' && at.isConnected;
+  };
+  /**
+   * The focus goes to `id` once that shows, and once nothing lies in front of the page anymore ("No connection"); with
+   * `closed`, after an answer closed the form that had it, unless the user moved on already.
+   */
+  function focusSoon(id: string, closed = false) {
     void tick().then(() => {
       callOff();
-      if (!gone) callOff = whenInFront(() => document.getElementById(id)?.focus());
+      if (gone) return;
+      callOff = whenInFront(() => {
+        if (!closed || !movedOn()) document.getElementById(id)?.focus();
+      });
     });
   }
   // New codes replace the form that had the focus: the list takes it, unless the user moved on already.
@@ -102,8 +116,7 @@
     const has = !!s.codes;
     if (has && !hadCodes) {
       void tick().then(() => {
-        const at = document.activeElement;
-        if (!at || at === document.body) document.getElementById('st-codes')?.focus();
+        if (!movedOn()) document.getElementById('st-codes')?.focus();
       });
     }
     hadCodes = has;
@@ -118,8 +131,7 @@
     removing = target;
     if (!closed || target) return;
     void tick().then(() => {
-      const at = document.activeElement;
-      if (at && at !== document.body && at.isConnected) return;
+      if (movedOn()) return;
       const back = s.totpMode === 'setup' ? 'st-f-addname' : APP_ADD_ID;
       (document.getElementById(`st-b-rm-${closed}`) ?? document.getElementById(back))?.focus();
     });
@@ -183,8 +195,7 @@
   function refocus(closed: boolean, back: () => string) {
     if (!closed) return;
     void tick().then(() => {
-      const at = document.activeElement;
-      if (at && at !== document.body && at.isConnected) return;
+      if (movedOn()) return;
       const target = document.getElementById(back());
       // A heading takes the focus from a script only (`tabindex="-1"`).
       if (target && !target.hasAttribute('tabindex') && target.tabIndex < 0) target.tabIndex = -1;

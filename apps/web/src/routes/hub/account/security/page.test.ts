@@ -75,6 +75,15 @@ type View = ReturnType<typeof renderPage>;
 const input = (view: View, label: string, value: string) =>
   fireEvent.input(view.getByLabelText(label), { target: { value } });
 const loaded = (view: View) => view.findByText('Safari on iPhone');
+/** The user opens another form, as while one waits for its answer. */
+async function goOn(view: View) {
+  await fireEvent.click(view.getByRole('button', { name: 'Change password' }));
+  const field = view.getByLabelText('New password');
+  await vi.waitFor(() => expect(field).toHaveFocus());
+  return field;
+}
+type Answer = { status?: number; body?: unknown };
+const FAILS: Answer = { status: 500, body: { error: 'internal' } };
 
 describe('Security page', () => {
   it('shows the verdict, the password, the apps, the codes and the devices', async () => {
@@ -321,6 +330,48 @@ describe('Security page', () => {
     add.focus();
     await fireEvent.click(add);
     await vi.waitFor(() => expect(ui.toast?.text).toBe('“Tablet” added'));
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add authenticator app' })).toHaveFocus());
+  });
+
+  it('leaves the focus where the user went while another app was added', async () => {
+    const answer = Promise.withResolvers<Answer>();
+    const view = await addingApp({ 'POST auth/totp/devices/confirm': [() => answer.promise] });
+    await input(view, 'Name', 'Tablet');
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'Code from the new app', '123456');
+    await fireEvent.click(view.getByRole('button', { name: 'Add' }));
+    const field = await goOn(view);
+    answer.resolve({ body: MFA });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('“Tablet” added'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(field).toHaveFocus();
+  });
+
+  it('leaves it there as well when the setup could not begin', async () => {
+    const answer = Promise.withResolvers<Answer>();
+    const view = renderPage({ 'POST auth/totp/devices/enroll': [() => answer.promise] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add authenticator app' }));
+    const field = await goOn(view);
+    answer.resolve(FAILS);
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ error: true }));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(field).toHaveFocus();
+  });
+
+  it('gives "Add authenticator app" the focus after what came in front as the setup could not begin', async () => {
+    const answer = Promise.withResolvers<Answer>();
+    const view = renderPage({ 'POST auth/totp/devices/enroll': [() => answer.promise] });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add authenticator app' }));
+    const { box, button } = inFront();
+    answer.resolve(FAILS);
+    await vi.waitFor(() => expect(ui.toast).toMatchObject({ error: true }));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(button).toHaveFocus();
+    box.remove();
+    // The layout gives it to the heading at once, as nothing has it.
+    view.getByRole('heading', { level: 1 }).focus();
     await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add authenticator app' })).toHaveFocus());
   });
 
@@ -612,6 +663,27 @@ describe('Passkeys', () => {
     expect(create).toHaveBeenCalledOnce();
     expect(view.getByText('Only on one device · Added just now')).toBeInTheDocument();
     expect(view.queryByLabelText('Name')).toBeNull();
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add passkey' })).toHaveFocus());
+  });
+
+  it('leaves the focus where the user went while a passkey was stored', async () => {
+    stubWebAuthn();
+    const answer = Promise.withResolvers<Answer>();
+    const view = withKeys(
+      [PIXEL],
+      { 'POST auth/passkeys/options': [{ body: OPTIONS }], 'POST auth/passkeys': [() => answer.promise] },
+      NO_MFA,
+    );
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add passkey' }));
+    await input(view, 'Name', 'Laptop');
+    await input(view, 'Current password', 'Secret-123');
+    await fireEvent.click(view.getByRole('button', { name: 'Create passkey' }));
+    const field = await goOn(view);
+    answer.resolve({ body: { passkeys: [PIXEL, LAPTOP], id: LAPTOP.id } });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Passkey “Laptop” added'));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(field).toHaveFocus();
   });
 
   it('puts the focus back on "Add passkey" when the form is cancelled', async () => {
