@@ -208,14 +208,16 @@ async function pressed(page, name, role, then) {
   await page.mouse.move(1, 1);
   await page.mouse.up();
 }
-/** Pressed, a button gives way, although it lifts under the mouse. */
-const givesWay = (page, name) =>
-  pressed(page, name, 'button', async (el) => {
+/** Pressed, a button, or a link that looks like one (`role`), gives way, although it lifts under the mouse. */
+const givesWay = (page, name, role = 'button') =>
+  pressed(page, name, role, async (el) => {
     await page.waitForFunction(
       (node) => Math.abs(new DOMMatrix(getComputedStyle(node).transform).a - 0.98) < 0.001,
       await el.elementHandle(),
       { timeout: 2000 },
     );
+    const { textDecorationLine } = await el.evaluate(look);
+    if (textDecorationLine !== 'none') throw new Error(`“${name}” is underlined under the mouse`);
   });
 /** Locked, a button rests: it neither moves nor changes its colour. */
 const rests = (page, name) =>
@@ -694,7 +696,15 @@ function errorPages() {
       id: 'not found, pressed',
       path: '/does-not-exist/',
       opts: mock(),
-      prepare: (page) => givesWay(page, 'Go to overview'),
+      prepare: (page) => givesWay(page, 'Go to overview', 'link'),
+    },
+    {
+      ...gateway('app_unreachable'),
+      id: 'gateway app_unreachable, pressed',
+      prepare: async (page) => {
+        await givesWay(page, 'Try again');
+        await tints(page, 'Go to overview');
+      },
     },
     {
       id: 'not found, 560 px wide',
