@@ -35,7 +35,7 @@ import { api, failText, fieldsOf, isApiError, Loading, retryAfter, ui, waitText 
 import { AccessTokens, type TokenList } from '#lib/access-tokens.svelte.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { downloadCodes } from '#lib/download.ts';
-import { Aside, Failure } from '#lib/load.svelte.ts';
+import { Aside, Failure, Retry } from '#lib/load.svelte.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { badDeviceName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -118,6 +118,8 @@ export interface FieldErrors {
 
 /** Maximum length of an app's name as in the backend (`MAX_NAME` in `api::mfa`). */
 export const MAX_APP_NAME = 64;
+/** "Add authenticator app": the focus goes there when an app's tile closes with the app gone, or the setup of one. */
+export const APP_ADD_ID = 'st-b-appadd';
 
 export interface SecurityHooks {
   /**
@@ -125,7 +127,7 @@ export interface SecurityHooks {
    * `/login?reauth=1&next=/hub/account/security`.
    */
   reauth?: () => void;
-  /** Moves the focus to the element with this ID once it shows (the passkeys' "Create passkey"). */
+  /** Moves the focus to the element with this ID once it shows ("Add authenticator app", the passkeys' "Create passkey"). */
   focus?: (id: string) => void;
 }
 
@@ -134,6 +136,7 @@ export class SecurityPage {
   readonly #failure = new Failure();
   /** Reason the first load failed (text of the card). */
   readonly failure = $derived(this.#failure.text);
+  readonly #retry = new Retry();
   /** Skeleton only after 150 ms. */
   loading = new Loading();
   devices = $state<TotpDevice[]>([]);
@@ -309,15 +312,22 @@ export class SecurityPage {
     }
   }
 
+  /** The failed card's "Try again" is waiting for the answer: the card stays until then. */
+  get retrying(): boolean {
+    return this.status === 'failed' && this.#retry.running;
+  }
+
   /** "Try again" of the card. */
-  retry(): void {
-    this.status = 'loading';
-    void this.load();
+  async retry(): Promise<void> {
+    await this.#retry.run(
+      () => this.load(),
+      () => this.status === 'failed',
+    );
   }
 
   /** The connection is back (`network.onReturn`): what failed to load does so by itself, the page or beside it. */
   reload(): void {
-    if (this.status === 'failed') this.retry();
+    if (this.status === 'failed') void this.retry();
     else this.#activity.again();
   }
 
@@ -449,6 +459,7 @@ export class SecurityPage {
     } catch (error) {
       if (seq !== this.#enrollSeq) return;
       this.cancelTotp();
+      this.#hooks.focus?.(APP_ADD_ID);
       this.#unexpected(error);
     }
   }
@@ -534,9 +545,12 @@ export class SecurityPage {
       this.#applyMfa(res);
       const added = res.devices.find((d) => d.id === enrollment.id)?.name ?? name;
       this.fresh.add(enrollment.id);
-      if (seq === this.#enrollSeq) this.cancelTotp();
-      // The codes exist only now, with the first device – even if the prompt is closed in the meantime.
+      const open = seq === this.#enrollSeq;
+      if (open) this.cancelTotp();
+      // The codes exist only now, with the first device – even if the prompt is closed in the meantime. Their list takes
+      // the focus.
       if (res.recovery_codes?.length) this.#showCodes(res.recovery_codes);
+      else if (open) this.#hooks.focus?.(APP_ADD_ID);
       ui.toasts.show(m.sec_add_done({ name: added }), 'ti-shield-check');
       void this.#activity.load();
     } catch (error) {

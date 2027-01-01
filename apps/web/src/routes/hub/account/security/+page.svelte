@@ -58,7 +58,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { PW_RULES } from '#lib/password.ts';
   import { ADD_ID, CREATE_ID, NAME_ID, passkeyWhere, type Passkey } from '#lib/passkeys.svelte.ts';
-  import { MAX_APP_NAME, SecurityPage } from '#lib/security.svelte.ts';
+  import { APP_ADD_ID, MAX_APP_NAME, SecurityPage } from '#lib/security.svelte.ts';
   import { prefs } from '#lib/state/prefs.svelte.ts';
   import { session } from '#lib/state/session.svelte.ts';
 
@@ -67,15 +67,19 @@
     reauth: () => void goto(loginHref('/hub/account/security', true)),
     focus: (id) => focusSoon(id),
   });
-  onMount(() => {
-    void s.load().then(() => {
-      if (page.url.searchParams.get('change') === 'password') {
-        s.openPassword();
-        focusSoon('st-f-pwnew');
-      }
-    });
-  });
+  onMount(() => void s.load());
   onMount(() => network.onReturn(() => s.reload()));
+  /** Takes what the page was opened for out of the address: neither reloading nor "Back" does it again. */
+  const forgetWish = () => void goto(resolve('/hub/account/security'), { replace: true, reset: false });
+  // `?change=password`: the password's form open once the page is there, also after "Try again".
+  let wantPassword = page.url.searchParams.get('change') === 'password';
+  $effect(() => {
+    if (!wantPassword || s.status !== 'ready') return;
+    wantPassword = false;
+    s.openPassword();
+    focusSoon('st-f-pwnew');
+    forgetWish();
+  });
 
   /** The page is gone: a move of the focus that still waits is called off, and no other begins. */
   let gone = false;
@@ -104,8 +108,6 @@
     }
     hadCodes = has;
   });
-  /** "Add authenticator app": the focus goes there when an app's tile closes with the app gone. */
-  const APP_ADD_ID = 'st-b-appadd';
   // An app's removal closed – by its answer (removed, or gone already) or by the page itself (required meanwhile,
   // `409 mfa_required`): the focus the closed form had goes to the app's Remove control, or with the app gone to the
   // open setup's name or "Add authenticator app", unless the user moved on already.
@@ -265,7 +267,14 @@
       {isMobile}
     >
       {#snippet actions()}
-        <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => s.retry()} />
+        <SettingsButton
+          label={m.prof_retry()}
+          icon="ti-refresh"
+          busy={s.retrying}
+          busyLabel={m.prof_retrying()}
+          {isMobile}
+          onclick={() => void s.retry()}
+        />
       {/snippet}
     </SettingsEmpty>
   </SettingsCard>
@@ -649,25 +658,28 @@
           </div>
           {#if s.tStale}<span class="msg" role="alert"><Icon name="ti-x" />{m.sec_add_restart()}</span>{/if}
           <div class="btns">
-            <SettingsButton label={m.sec_cancel()} tone="ghost" {isMobile} onclick={() => s.cancelTotp()} />
-            {#if s.tStale}
-              <SettingsButton
-                label={m.sec_start_over()}
-                tone="primary"
-                icon="ti-refresh"
-                {isMobile}
-                onclick={() => s.restartApp()}
-              />
-            {:else}
-              <SettingsButton
-                label={m.sec_add()}
-                tone="primary"
-                busy={s.tBusy}
-                busyLabel={m.sec_adding()}
-                {isMobile}
-                onclick={() => void s.confirmTotp()}
-              />
-            {/if}
+            <SettingsButton
+              label={m.sec_cancel()}
+              tone="ghost"
+              {isMobile}
+              onclick={() => {
+                s.cancelTotp();
+                focusSoon(APP_ADD_ID);
+              }}
+            />
+            <!-- One button for both: it keeps the focus as it turns from one into the other. -->
+            <SettingsButton
+              label={s.tStale ? m.sec_start_over() : m.sec_add()}
+              tone="primary"
+              icon={s.tStale ? 'ti-refresh' : undefined}
+              busy={s.tBusy}
+              busyLabel={m.sec_adding()}
+              {isMobile}
+              onclick={() => {
+                if (s.tStale) s.restartApp();
+                else void s.confirmTotp();
+              }}
+            />
           </div>
         {/snippet}
       </SettingsRow>

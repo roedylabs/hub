@@ -3,6 +3,7 @@ import { network } from '@roedy/ui';
 import { AppPage, AppsPage } from '#lib/admin-apps.svelte.ts';
 import { BannerPage } from '#lib/admin-banner.svelte.ts';
 import { MaintenancePage } from '#lib/admin-maintenance.svelte.ts';
+import { AdminSecurity } from '#lib/admin-security.svelte.ts';
 import { UpdatesPage } from '#lib/admin-updates.svelte.ts';
 import { AuditPage } from '#lib/audit.svelte.ts';
 import { HomePage } from '#lib/home.svelte.ts';
@@ -95,6 +96,7 @@ describe('why a load failed', () => {
     ['an app', () => new AppPage('mail', { leave: () => {} })],
     ['the banner', () => new BannerPage({ scrollTo: () => {} })],
     ['maintenance', () => new MaintenancePage()],
+    ['who must use multi-factor', () => new AdminSecurity()],
     ['updates', () => new UpdatesPage()],
     ['the audit log', () => new AuditPage()],
     ['start', () => new HomePage()],

@@ -158,16 +158,22 @@ describe('Administration › Security', () => {
     expect(within(box).getByRole('status')).toHaveTextContent('At the next sign-in');
   });
 
-  it('says so when loading fails and tries again', async () => {
+  it('says so and why when loading fails, until "Try again" has the page', async () => {
+    let answer = () => {};
+    const second = () =>
+      new Promise<{ body: unknown }>((resolve) => (answer = () => resolve({ body: { mfa_required: 'none' } })));
     const view = renderPage('admins', ACCOUNTS, {
-      'GET admin/security': [{ status: 500, body: { error: 'internal' } }, { body: { mfa_required: 'none' } }],
+      'GET admin/security': [() => Promise.reject(new TypeError('Failed to fetch')), second],
       'GET users': [{ body: { users: ACCOUNTS } }, { body: { users: ACCOUNTS } }],
     });
     // In a card of its own, named by its title.
     const failed = await view.findByRole('region', { name: 'Couldn’t load the security settings' });
-    expect(within(failed).getByRole('alert')).toHaveTextContent('That didn’t work. Please try again.');
+    expect(within(failed).getByRole('alert')).toHaveTextContent('No connection. Please try again.');
     expect(view.queryByRole('radiogroup')).toBeNull();
     await fireEvent.click(within(failed).getByRole('button', { name: 'Try again' }));
+    expect(within(failed).getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-busy', 'true');
+    answer();
     expect(checked(await group(view))).toEqual(['mfa-r-none']);
+    expect(failed).not.toBeInTheDocument();
   });
 });

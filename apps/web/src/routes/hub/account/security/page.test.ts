@@ -123,14 +123,19 @@ describe('Security page', () => {
     expect(none.queryByRole('img', { name: /unused/ })).toBeNull();
   });
 
-  it('shows the failure card and loads again with "Try again"', async () => {
-    const view = renderPage({ 'GET auth/totp/devices': [{ status: 500, body: {} }, { body: MFA }] });
+  it('shows the failure card, which stays until "Try again" has the page', async () => {
+    let answer = () => {};
+    const second = () => new Promise<{ body: unknown }>((resolve) => (answer = () => resolve({ body: MFA })));
+    const view = renderPage({ 'GET auth/totp/devices': [{ status: 500, body: {} }, second] });
     const card = await view.findByRole('alert');
     expect(card).toHaveTextContent('Couldn’t load the security settings');
     // In a card of its own, named by its title.
     expect(view.getByRole('region', { name: 'Couldn’t load the security settings' })).toContainElement(card);
     await fireEvent.click(within(card).getByRole('button', { name: 'Try again' }));
+    expect(within(card).getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-busy', 'true');
+    answer();
     await loaded(view);
+    expect(view.queryByRole('alert')).toBeNull();
   });
 
   /** Something in front of the page that takes the focus, as "No connection" does, but does not hold it. */
@@ -213,10 +218,28 @@ describe('Security page', () => {
     expect(view.queryByLabelText('New password')).toBeNull();
   });
 
-  it('opens the password form from `?change=password`, with the focus in it', async () => {
-    const view = renderPage({}, MFA, '/hub/account/security?change=password');
-    const field = await view.findByLabelText('New password');
-    await vi.waitFor(() => expect(field).toHaveFocus());
+  describe('with `?change=password`', () => {
+    const PATH = '/hub/account/security?change=password';
+    /** The address without what the page was opened for, in place of the one with it. */
+    const TAKEN_OUT = ['/hub/account/security', { replace: true, reset: false }];
+
+    it('opens the password form with the focus in it, and takes that out of the address', async () => {
+      const view = renderPage({}, MFA, PATH);
+      const field = await view.findByLabelText('New password');
+      await vi.waitFor(() => expect(field).toHaveFocus());
+      expect(vi.mocked(goto).mock.calls).toEqual([TAKEN_OUT]);
+    });
+
+    it('opens it only once the page is there, also after "Try again", and only once', async () => {
+      const view = renderPage({ 'GET auth/totp/devices': [{ status: 500, body: {} }, { body: MFA }] }, MFA, PATH);
+      const again = await view.findByRole('button', { name: 'Try again' });
+      expect(goto).not.toHaveBeenCalled();
+      await fireEvent.click(again);
+      await vi.waitFor(() => expect(view.getByLabelText('New password')).toHaveFocus());
+      expect(vi.mocked(goto).mock.calls).toEqual([TAKEN_OUT]);
+      await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+      expect(view.queryByLabelText('New password')).toBeNull();
+    });
   });
 
   it('leads to a fresh sign-in when the server asks for one', async () => {
@@ -269,10 +292,42 @@ describe('Security page', () => {
     expect(view.getByRole('status')).toHaveTextContent('Well protected');
   });
 
+  /** The page with one app and the form for another open. */
+  async function addingApp(routes: ApiRoutes = {}) {
+    const view = renderPage({ 'POST auth/totp/devices/enroll': [{ body: ENROLL }, { body: ENROLL }], ...routes });
+    await loaded(view);
+    await fireEvent.click(view.getByRole('link', { name: 'Add authenticator app' }));
+    await vi.waitFor(() => expect(view.getByLabelText('Name')).toHaveFocus());
+    return view;
+  }
+
+  it('puts the focus back on "Add authenticator app" when adding one is cancelled', async () => {
+    const view = await addingApp();
+    const cancel = view.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    await fireEvent.click(cancel);
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add authenticator app' })).toHaveFocus());
+  });
+
+  it('gives it the focus once another app is added, which comes without codes', async () => {
+    const tablet = { id: 't2', name: 'Tablet', created_at: '2026-10-26T12:00:00Z', last_used_at: null };
+    const view = await addingApp({
+      'POST auth/totp/devices/confirm': [{ body: { ...MFA, devices: [...MFA.devices, tablet] } }],
+    });
+    await input(view, 'Name', 'Tablet');
+    await input(view, 'Current password', 'Secret-123');
+    await input(view, 'Code from the new app', '123456');
+    const add = view.getByRole('button', { name: 'Add' });
+    add.focus();
+    await fireEvent.click(add);
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('“Tablet” added'));
+    await vi.waitFor(() => expect(view.getByRole('link', { name: 'Add authenticator app' })).toHaveFocus());
+  });
+
   it('offers "Start over" when the setup was replaced in another window', async () => {
     const view = renderPage(
       {
-        'POST auth/totp/devices/enroll': [{ body: ENROLL }],
+        'POST auth/totp/devices/enroll': [{ body: ENROLL }, { body: { ...ENROLL, id: 't3' } }],
         'POST auth/totp/devices/confirm': [{ status: 404, body: { error: 'not_found' } }],
       },
       NO_MFA,
@@ -283,11 +338,17 @@ describe('Security page', () => {
     await input(view, 'Name', 'Phone');
     await input(view, 'Current password', 'Secret-123');
     await input(view, 'Code from the new app', '123456');
-    await fireEvent.click(view.getByRole('button', { name: 'Add' }));
+    const add = view.getByRole('button', { name: 'Add' });
+    add.focus();
+    await fireEvent.click(add);
     expect(await view.findByRole('alert')).toHaveTextContent(
       'Setup was restarted in another window. Start it again here.',
     );
-    expect(view.getByRole('button', { name: 'Start over' })).toBeInTheDocument();
+    // It is the same button, which keeps the focus.
+    expect(view.getByRole('button', { name: 'Start over' })).toHaveFocus();
+    await fireEvent.click(add);
+    await vi.waitFor(() => expect(view.getByRole('button', { name: 'Add' })).toHaveFocus());
+    expect(view.queryByRole('alert')).toBeNull();
     await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
     expect(view.queryByRole('img', { name: 'QR code for the authenticator app' })).toBeNull();
   });
