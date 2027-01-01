@@ -89,6 +89,11 @@ const loaded = (view: View) => view.findByText('Sign-in blocked');
 /** Where screen readers hear that the page loads. */
 const said = (view: View) => view.container.querySelector<HTMLElement>('.page > [aria-live="polite"]')!;
 const chip = (view: View, name: string) => view.getByRole('checkbox', { name });
+/** The categories as screen readers name them, "All" first. */
+const chips = (view: View) =>
+  within(view.getByRole('group', { name: 'Category' }))
+    .getAllByRole('checkbox')
+    .map((box) => box.getAttribute('aria-label'));
 const helpCard = (view: View) => view.getByRole('region', { name: 'Something unfamiliar?' });
 /** Opens the confirmation of "Sign out other devices" once the devices are known. */
 async function askToSignOut(view: View): Promise<HTMLElement> {
@@ -194,14 +199,17 @@ describe('Account › Log', () => {
     expect(chip(view, 'Sign-ins, 2 entries')).not.toBeChecked();
   });
 
-  it('resets every filter', async () => {
+  it('resets every filter, with the focus on “All”', async () => {
     const view = renderPage();
     await loaded(view);
     await fireEvent.click(chip(view, 'Security, 2 entries'));
-    await fireEvent.click(view.getByRole('button', { name: 'Reset filters' }));
+    const reset = view.getByRole('button', { name: 'Reset filters' });
+    reset.focus();
+    await fireEvent.click(reset);
     expect(titles(view)).toEqual(ALL);
     expect(chip(view, 'All, 6 entries')).toBeChecked();
     expect(view.queryByRole('button', { name: 'Reset filters' })).toBeNull();
+    expect(chip(view, 'All, 6 entries')).toHaveFocus();
   });
 
   it('searches the entries, and the chips count what the search leaves', async () => {
@@ -225,6 +233,7 @@ describe('Account › Log', () => {
     expect(view.getByText('0 of 6 entries')).toBeInTheDocument();
     await fireEvent.click(within(none).getByRole('button', { name: 'Reset filters' }));
     expect(titles(view)).toEqual(ALL);
+    expect(chip(view, 'All, 6 entries')).toHaveFocus();
   });
 
   it('narrows the period, the device and to what looks unusual', async () => {
@@ -253,6 +262,36 @@ describe('Account › Log', () => {
     const last = view.getByRole('region', { name: 'August 2026' });
     expect(within(last).getByText('Showing the newest 1000 entries of the last 90 days.')).toBeInTheDocument();
     expect(within(view.getByRole('region', { name: 'Last 7 days' })).queryByText(/newest 1000/)).toBeNull();
+  });
+
+  it('counts nothing until the entries are there', async () => {
+    const { answer, reply } = later();
+    const view = renderPage({ 'GET auth/log': [reply] });
+    const filters = view.getByRole('region', { name: 'Filters' });
+    expect(chips(view)).toEqual(['All', 'Sign-ins', 'Security', 'Profile', 'Settings']);
+    expect(within(filters).queryByText(/\d+ entries/)).toBeNull();
+    answer({ body: { days: 90, more: false, entries: [] } });
+    expect(await within(filters).findByText('0 of 0 entries')).toBeInTheDocument();
+    expect(chips(view)[0]).toBe('All, 0 entries');
+  });
+
+  it('writes thousands with their separator', async () => {
+    // Only the last of them shows, the others count at the chips.
+    const entries = [...Array.from({ length: 999 }, (_, i) => ({ ...ENTRIES[0]!, id: 1000 - i })), ENTRIES[3]!];
+    const view = renderPage(
+      { 'GET auth/log': [{ body: { days: 90, more: false, entries } }] },
+      '/hub/account/log?cat=prof',
+    );
+    expect(await view.findByText('1 of 1,000 entries')).toBeInTheDocument();
+    expect(chips(view)).toEqual([
+      'All, 1,000 entries',
+      'Sign-ins, 999 entries',
+      'Security, 0 entries',
+      'Profile, 1 entry',
+      'Settings, 0 entries',
+    ]);
+    // Before the address loses its filter: all of them would show.
+    view.unmount();
   });
 
   it('waits for the entries without calling the log empty, and says so once that takes a moment', async () => {

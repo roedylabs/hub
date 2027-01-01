@@ -1,4 +1,4 @@
-// Page tests of Settings › Notifications, state by state; the helpers and the queue of changes are in
+// Page tests of Account › Notifications, state by state; the helpers and the queue of changes are in
 // `#lib/notifications-page.test.ts`.
 import { fireEvent, waitFor, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -135,7 +135,7 @@ const THIS_BROWSER: PushSubscriptionEntry = {
   current: true,
 };
 
-describe('Settings › Notifications', () => {
+describe('Account › Notifications', () => {
   it('shows the banner, the channels, do not disturb and a table per source', async () => {
     const view = await open();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('Notifications');
@@ -240,6 +240,42 @@ describe('loading', () => {
     await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
+  it('follows on the return to the tab what another one has changed; what is being saved here stays', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const change = (state: 'visible' | 'hidden') => {
+      seen.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const put = later();
+    const view = await open({
+      api: {
+        'GET notifications/settings': [{ body: { sources: sourcesOf() } }, FAILS, { body: { sources: quiet() } }],
+        'PUT notifications/settings': [put.reply],
+      },
+    });
+    const reads = () => view.calls.filter((c) => c.method === 'GET' && c.path === 'notifications/settings').length;
+    change('hidden');
+    expect(reads()).toBe(1);
+    // Not read: the page keeps what it shows, without a word.
+    change('visible');
+    await arrived();
+    expect([reads(), verdict(view), ui.toast]).toEqual([2, 'You’re in the loop', null]);
+    change('visible');
+    await vi.waitFor(() => expect(verdict(view)).toBe('Only security notices'));
+    // The answer to the change on its way has everything.
+    await fireEvent.click(box(view, 'Bell: Invitations'));
+    change('visible');
+    await arrived();
+    expect(reads()).toBe(3);
+    expect(box(view, 'Bell: Invitations')).toHaveAttribute('aria-checked', 'true');
+    put.answer({ body: { sources: sourcesOf() } });
+    await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
+    expect(verdict(view)).toBe('You’re in the loop');
+    view.unmount();
+    change('visible');
+    expect(reads()).toBe(3);
+  });
+
   it('leaves the focus where the user has moved it', async () => {
     const again = later();
     const view = show({ api: { 'GET notifications/settings': [FAILS, again.reply] } });
@@ -266,30 +302,6 @@ describe('loading', () => {
     await vi.waitFor(() => expect(ui.toast?.text).toBe('Saved'));
     expect(puts(view, 'settings')).toEqual([{ version: 3, settings: { quiet_hours: true } }]);
     expect(toggle(view, 'Quiet hours')).toHaveAttribute('aria-checked', 'true');
-  });
-
-  it('starts anew for another account that a different tab has signed in', async () => {
-    const late = later();
-    const none = { body: { notifications: [], unread: 0 } };
-    const view = await open({
-      api: {
-        'GET notifications/settings': [{ body: { sources: sourcesOf() } }, { body: { sources: quiet() } }],
-        'GET notifications': [none, none],
-        'GET push/subscriptions': [{ body: { subscriptions: [] } }, { body: { subscriptions: [] } }],
-        'PUT notifications/settings': [late.reply],
-      },
-    });
-    await fireEvent.click(box(view, 'Bell: Invitations'));
-    await fireEvent.click(button(view, 'Pause'));
-    session.current = { ...session.current!, id: '01OTHER' };
-    session.user = { ...session.user!, id: '01JSAM', email: 'sam@example.com' };
-    await vi.waitFor(() => expect(verdict(view)).toBe('Only security notices'));
-    expect(view.queryByRole('radiogroup', { name: 'For how long?' })).toBeNull();
-    // What the account before it had changed is answered only now.
-    late.answer({ body: { sources: sourcesOf() } });
-    await arrived();
-    expect(verdict(view)).toBe('Only security notices');
-    expect(ui.toast).toBeNull();
   });
 });
 
@@ -748,11 +760,15 @@ describe('recently at the bell', () => {
 
   it('opens a bell of its own on the phone; its button has the focus back once nothing lies in front', async () => {
     class Bell extends HTMLElement {
+      open = false;
       show() {
+        this.open = !document.querySelector('[aria-modal="true"]');
+        if (!this.open) return;
         this.tabIndex = -1;
         this.focus();
       }
       close() {
+        this.open = false;
         this.dispatchEvent(new Event('toggle'));
       }
     }
@@ -771,6 +787,9 @@ describe('recently at the bell', () => {
     bell()!.close();
     await arrived();
     expect(inside).toHaveFocus();
+    // Under it the bell does not open, and nothing of it stays behind.
+    await fireEvent.click(button(view, 'Open the bell'));
+    expect(bell()).toBeNull();
     close();
     await vi.waitFor(() => expect(button(view, 'Open the bell')).toHaveFocus());
     // It goes with the page.

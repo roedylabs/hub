@@ -29,7 +29,10 @@ const props = (extra = {}) => ({
   ...extra,
 });
 
-afterEach(() => ui.reset());
+afterEach(() => {
+  ui.reset();
+  vi.restoreAllMocks();
+});
 
 describe('apps menu in a sheet', () => {
   it('lists the app’s entries, a line and the apps as plain links, the open entry marked', async () => {
@@ -84,17 +87,37 @@ describe('apps menu in a sheet', () => {
     ['the entries alone', { apps: [] }, ['Start', 'Account']],
     ['the apps alone', { entries: [] }, ['Mail', 'Notes']],
     ['the apps alone where the app has no entries', { entries: undefined }, ['Mail', 'Notes']],
-  ])('lists %s in one grid, without the line', (_what, extra, names) => {
+  ])('lists %s in one grid, without the line', async (_what, extra, names) => {
     for (const isMobile of [true, false]) {
       const view = render(AppsMenu, props({ ...extra, isMobile }));
       const items = view.getAllByRole(isMobile ? 'link' : 'menuitem');
       expect(items.map((item) => item.querySelector('.name')?.textContent)).toEqual(names);
       expect(view.container.querySelectorAll('.grid')).toHaveLength(1);
       expect(view.queryByRole('separator')).toBeNull();
-      // The popover's focus starts on the first item, whichever it is.
-      if (!isMobile) expect(items[0]).toHaveFocus();
+      if (!isMobile) {
+        // The popover's focus starts on the first item, whichever it is; the one that has it is in the tab order.
+        expect(items[0]).toHaveFocus();
+        expect(items.map((item) => item.tabIndex)).toEqual([0, -1]);
+        await fireEvent.keyDown(items[0]!, { key: 'ArrowRight' });
+        expect(items[1]).toHaveFocus();
+        expect(items.map((item) => item.tabIndex)).toEqual([-1, 0]);
+      }
       view.unmount();
     }
+  });
+
+  it('knows as the popover how far down it hangs, for its largest height; the sheet has its own', () => {
+    // What the button and the menu lie in, which ends where the menu begins: jsdom has no layout.
+    const anchor = document.createElement('div');
+    vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 46, 58));
+    vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockReturnValue(anchor);
+    const from = (isMobile: boolean) => {
+      const { container, unmount } = render(AppsMenu, props({ isMobile }));
+      const value = (container.firstElementChild as HTMLElement).style.getPropertyValue('--from');
+      unmount();
+      return value;
+    };
+    expect([from(false), from(true)]).toEqual(['58px', '']);
   });
 
   it('lets the sheet around it glide down with the open entry', async () => {

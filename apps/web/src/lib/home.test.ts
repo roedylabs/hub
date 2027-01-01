@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { network } from '@roedy/ui';
 import type { AdminApp, HomeApp } from '#lib/apps.ts';
-import { HomePage, homeValues, REASON_WAIT_MS } from '#lib/home.svelte.ts';
+import { HomePage, homeValues, TILES_WAIT_MS } from '#lib/home.svelte.ts';
+import { ASIDE_WAIT_MS } from '#lib/load.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { ASKED, mockApi } from '#lib/state/fetch-mock.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
@@ -86,12 +88,13 @@ describe('home page', () => {
     session.user = { ...me, name: '' };
     expect(homeValues(new HomePage(), ctx).greeting).toBe('Hello');
     prefs.set({ lang: 'de' });
-    const de = homeValues(new HomePage(), ctx);
-    expect([de.greeting, de.lead]).toEqual(['Hallo', 'Ihre Apps bei Roedy Hub']);
+    const german = homeValues(new HomePage(), ctx);
+    const de = { locale: 'de' } as const;
+    expect([german.greeting, german.lead]).toEqual([m.home_hello_anon({}, de), m.home_lead({ app: 'Roedy Hub' }, de)]);
     // The entries' names stay, what they are is translated.
-    expect(de.tiles.map((t) => [t.name, t.desc])).toEqual([
-      ['Account', 'Profil, Sicherheit und Einstellungen'],
-      ['Admin', 'Benutzer, Apps und System'],
+    expect(german.tiles.map((t) => [t.name, t.desc])).toEqual([
+      ['Account', m.search_account_desc({}, de)],
+      ['Admin', m.search_admin_desc({}, de)],
     ]);
   });
 
@@ -177,7 +180,7 @@ describe('home page', () => {
     mockApi({ 'GET apps': [{ body: { apps: [] } }], 'GET admin/apps': [() => reply.promise] });
     const p = new HomePage();
     void p.load();
-    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS - 1);
     expect(p.status).toBe('loading');
     await vi.advanceTimersByTimeAsync(1);
     expect(p.status).toBe('ready');
@@ -203,9 +206,9 @@ describe('home page', () => {
     const p = new HomePage();
     void p.load();
     // The apps first, the administration just in time after them.
-    await vi.advanceTimersByTimeAsync(2 * REASON_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(2 * ASIDE_WAIT_MS);
     mine.resolve({ body: { apps: [] } });
-    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS - 1);
     expect(p.status).toBe('loading');
     all.resolve({ body: { apps: [admin('wiki', 'pending')] } });
     await vi.advanceTimersByTimeAsync(0);
@@ -213,13 +216,49 @@ describe('home page', () => {
     expect(homeValues(p, ctx)).toMatchObject({ empty: true, emptyTitle: 'Add your first app' });
     // The administration first, the apps after it.
     p.refresh();
-    await vi.advanceTimersByTimeAsync(2 * REASON_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(2 * ASIDE_WAIT_MS);
     allAgain.resolve({ body: { apps: [admin('mail', 'paired', 'Mail'), admin('chat', 'pending')] } });
     await vi.advanceTimersByTimeAsync(0);
     mineAgain.resolve({ body: { apps: [MAIL] } });
-    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
     expect(p.apps).toEqual([MAIL]);
     expect(homeValues(p, ctx).pendingHint?.text).toBe('chat is waiting for pairing.');
+  });
+
+  it('asks for both at once and shows the tiles with the hint above them: they wait a moment for it', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    signIn('admin');
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    const { calls } = mockApi({ 'GET apps': [{ body: { apps: [MAIL] } }], 'GET admin/apps': [() => reply.promise] });
+    const p = new HomePage();
+    void p.load();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.map((c) => c.path).sort()).toEqual(['admin/apps', 'apps']);
+    await vi.advanceTimersByTimeAsync(TILES_WAIT_MS - 1);
+    expect(p.status).toBe('loading');
+    reply.resolve({ body: { apps: [admin('wiki', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect([p.status, p.apps]).toEqual(['ready', [MAIL]]);
+    expect(homeValues(p, ctx).pendingHint?.text).toBe('wiki is waiting for pairing.');
+  });
+
+  it('keeps the tiles waiting no longer than that, a late answer adds the hint', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    signIn('admin');
+    const reply = Promise.withResolvers<{ body: unknown }>();
+    mockApi({ 'GET apps': [{ body: { apps: [MAIL] } }], 'GET admin/apps': [() => reply.promise] });
+    const p = new HomePage();
+    void p.load();
+    await vi.advanceTimersByTimeAsync(TILES_WAIT_MS);
+    expect([p.status, p.apps]).toEqual(['ready', [MAIL]]);
+    expect(homeValues(p, ctx).pendingHint).toBeNull();
+    // However late: what the page no longer waits for still counts.
+    await vi.advanceTimersByTimeAsync(2 * ASIDE_WAIT_MS);
+    reply.resolve({ body: { apps: [admin('wiki', 'pending')] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(homeValues(p, ctx).pendingHint?.text).toBe('wiki is waiting for pairing.');
   });
 
   it('shows an administrator the empty state without a reason when the administration cannot be asked', async () => {
@@ -234,11 +273,15 @@ describe('home page', () => {
 
   it('points an administrator to apps waiting for pairing', async () => {
     signIn('admin');
+    const paired = admin('mail', 'paired', 'Mail');
     const { p, v } = await started({
-      'GET apps': [{ body: { apps: [MAIL] } }],
-      'GET admin/apps': [{ body: { apps: [admin('mail', 'paired', 'Mail'), admin('wiki', 'pending')] } }],
+      'GET apps': [{ body: { apps: [MAIL] } }, { body: { apps: [MAIL] } }],
+      'GET admin/apps': [
+        { body: { apps: [paired, admin('wiki', 'pending')] } },
+        { body: { apps: [paired, admin('wiki', 'pending'), admin('chat', 'pending')] } },
+      ],
     });
-    await vi.waitFor(() => expect(p.pending).toEqual(['wiki']));
+    expect([p.pending, p.paired]).toEqual([['wiki'], 1]);
     expect(v().pendingHint).toMatchObject({
       text: 'wiki is waiting for pairing.',
       label: 'Open',
@@ -246,7 +289,7 @@ describe('home page', () => {
     });
     v().pendingHint?.onClick();
     expect(ctx.openApps).toHaveBeenCalled();
-    p.pending = ['wiki', 'chat'];
+    await p.load();
     expect(v().pendingHint?.text).toBe('2 apps are waiting for pairing.');
   });
 
@@ -286,7 +329,7 @@ describe('home page', () => {
       'GET admin/apps': [{ body: { apps: [admin('notes', 'pending')] } }, () => reply.promise],
     });
     p.refresh();
-    await vi.advanceTimersByTimeAsync(REASON_WAIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS - 1);
     expect(apps().map((t) => t.name)).toEqual(['Notes']);
     expect(v().pendingHint?.text).toBe('notes is waiting for pairing.');
     await vi.advanceTimersByTimeAsync(1);

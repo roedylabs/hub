@@ -71,8 +71,11 @@ export interface PasskeyHost {
   reload(): void;
   /** Error toast, a lost session or a fresh sign-in. */
   unexpected(error: unknown): void;
-  /** Moves the focus to the element with this ID once it shows. */
-  focus(id: string): void;
+  /**
+   * Moves the focus to the element with this ID once it shows; with `closed`, after an answer closed the form that had
+   * it, unless the user moved on already.
+   */
+  focus(id: string, closed?: boolean): void;
 }
 
 /** "Create passkey": the focus goes back there when the browser's dialog is closed. */
@@ -222,7 +225,7 @@ export class Passkeys {
       if (res.id) this.fresh.add(res.id);
       if (form === this.#form) {
         this.cancelAdd();
-        this.#host.focus(ADD_ID);
+        this.#host.focus(ADD_ID, true);
       }
       const added = res.passkeys.find((p) => p.id === res.id)?.name ?? name;
       ui.toasts.show(m.pk_done({ name: added }), 'ti-lock-check');

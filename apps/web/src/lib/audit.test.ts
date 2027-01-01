@@ -108,14 +108,14 @@ describe('untilNextDay', () => {
   });
 
   it('allows for a change to or from summer time before midnight', () => {
-    // 29 March 2026: 02:00 becomes 03:00 in Berlin, the day has 23 hours.
+    // March 29, 2026: 02:00 becomes 03:00 in Berlin, the day has 23 hours.
     expect(untilNextDay(at('2026-03-28T23:30:00Z'), 'Europe/Berlin')).toBe(22.5 * 3_600_000);
-    // 25 October 2026: 03:00 becomes 02:00, the day has 25 hours.
+    // October 25, 2026: 03:00 becomes 02:00, the day has 25 hours.
     expect(untilNextDay(at('2026-10-24T22:30:00Z'), 'Europe/Berlin')).toBe(24.5 * 3_600_000);
   });
 
   it('wakes when the date changes even if midnight is skipped', () => {
-    // 6 September 2026 in Santiago: 23:59:59 on the 5th is followed by 01:00 on the 6th (04:00 UTC).
+    // September 6, 2026, in Santiago: 23:59:59 on the 5th is followed by 01:00 on the 6th (04:00 UTC).
     expect(untilNextDay(at('2026-09-06T02:00:00Z'), 'America/Santiago')).toBe(2 * 3_600_000);
     expect(untilNextDay(at('2026-09-05T04:00:00Z'), 'America/Santiago')).toBe(24 * 3_600_000);
   });

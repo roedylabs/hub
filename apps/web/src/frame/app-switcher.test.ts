@@ -114,6 +114,8 @@ const items = (element: RoedyAppSwitcher) => [...shadow(element).querySelectorAl
 const focused = (element: RoedyAppSwitcher) => shadow(element).activeElement as HTMLElement | null;
 const label = (item: HTMLElement | null | undefined) => item?.dataset.label;
 const menuOf = (element: RoedyAppSwitcher) => shadow(element).querySelector<HTMLElement>('[role="menu"]')!;
+/** What of the menu is in the tab order. */
+const tabStops = (element: RoedyAppSwitcher) => items(element).filter((item) => item.tabIndex >= 0);
 const key = (element: RoedyAppSwitcher, name: string, init: KeyboardEventInit = {}) =>
   (focused(element) ?? toggle(element)).dispatchEvent(
     new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true, cancelable: true, ...init }),
@@ -465,9 +467,9 @@ describe('<roedy-app-switcher>', () => {
     expect(home).toHaveAttribute('href', '/hub/start');
     expect(account).toHaveAttribute('href', '/hub/account');
     expect(admin).toHaveAttribute('href', '/hub/admin');
-    // Focus on the first item; the items are reached with the arrow keys, not Tab.
+    // Focus on the first item, which alone is in the tab order; the others are reached with the arrow keys.
     expect(focused(element)).toBe(home);
-    expect(items(element).every((item) => item.tabIndex === -1)).toBe(true);
+    expect(tabStops(element)).toEqual([home]);
   });
 
   it('marks the hub’s entry of the page, whoever is signed in', async () => {
@@ -576,6 +578,12 @@ describe('<roedy-app-switcher>', () => {
     expect(label(focused(element))).toBe('Account');
     key(element, 'a');
     expect(label(focused(element))).toBe('Admin');
+    // In the tab order is the one with the focus, as a menu that scrolls needs; one is also without the focus.
+    expect(tabStops(element)).toEqual([focused(element)]);
+    focused(element)!.blur();
+    await element.refresh();
+    expect(tabStops(element)).toHaveLength(1);
+    items(element)[2]!.focus();
 
     // Space activates the item like Enter.
     const clicked = vi.fn((event: Event) => event.preventDefault());

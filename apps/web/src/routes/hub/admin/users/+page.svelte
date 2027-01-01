@@ -263,7 +263,11 @@
         aria-disabled={r.isMe ? 'true' : undefined}
         aria-label={r.ckLabel}
         {@attach tooltip(() => (r.isMe && !isMobile ? r.ckLabel : undefined))}
-        onclick={r.togSel}
+        onclick={(event) => {
+          // Safari gives a button no focus for a click, and the selection's bar keeps clear of what has it.
+          event.currentTarget.focus();
+          r.togSel();
+        }}
       >
         {#if folded}
           <span
@@ -958,6 +962,11 @@
     z-index: 2;
     display: grid;
     place-items: center;
+  }
+
+  /* Scrolled into view, its whole row shows: a selection's bar may lie right below it. */
+  .ck > button {
+    scroll-margin-block: 18px;
   }
 
   .chk {

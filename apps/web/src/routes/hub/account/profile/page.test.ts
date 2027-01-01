@@ -1,4 +1,4 @@
-// Page tests of Settings › Profile; the flows' rules (requests, errors, races) are in `#lib/profile.test.ts` and, for
+// Page tests of Account › Profile; the flows' rules (requests, errors, races) are in `#lib/profile.test.ts` and, for
 // the copy of the data, in `#lib/data-export.test.ts`.
 import { fireEvent, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -13,7 +13,6 @@ import { session } from '#lib/state/session.svelte.ts';
 import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { page } from '#lib/test/page.svelte.ts';
 import { renderSignedIn, resetSignedIn, type ApiRoutes } from '#lib/test/signed-in.ts';
-import { sessionOf } from '#lib/test/session.ts';
 import Page from './+page.svelte';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn<(...to: unknown[]) => Promise<void>>(() => Promise.resolve()) }));
@@ -77,8 +76,7 @@ function show(me: ProfileAnswer | null = ME, api: ApiRoutes = {}, path = '/hub/a
       'GET auth/me': [me ? { body: me } : { status: 500, body: {} }, ...reads],
       'GET auth/totp/devices': [{ body: { devices: me?.mfa_enabled ? APPS : [], recovery: { unused: 9 } } }],
       'GET auth/sessions': [{ body: { sessions: [{}, {}] } }],
-      // Twice, as another account's is read anew.
-      'GET auth/me/export': [copyIs(null), copyIs(null)],
+      'GET auth/me/export': [copyIs(null)],
       ...rest,
     },
   });
@@ -354,10 +352,16 @@ describe('Profile page', () => {
   describe('with `?change=email`', () => {
     const PATH = '/hub/account/profile?change=email';
 
+    /** The address without what the page was opened for, in place of the one with it. */
+    const TAKEN_OUT = ['/hub/account/profile', { replace: true, reset: false }];
+
     it('opens the email form with the focus in it, also after "Try again", and only once', async () => {
       const view = show(null, { 'GET auth/me': [{ body: ME }, { body: ME }] }, PATH);
-      await fireEvent.click(await view.findByRole('button', { name: 'Try again' }));
+      const again = await view.findByRole('button', { name: 'Try again' });
+      expect(nav.goto).not.toHaveBeenCalled();
+      await fireEvent.click(again);
       await vi.waitFor(() => expect(view.getByLabelText('New email address')).toHaveFocus());
+      expect(nav.goto.mock.calls).toEqual([TAKEN_OUT]);
       await fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
       await loaded(view);
       expect(view.queryByLabelText('New email address')).toBeNull();
@@ -366,6 +370,7 @@ describe('Profile page', () => {
     it('opens no form while a change is pending', async () => {
       const view = show({ ...ME, email_change: OPEN }, {}, PATH);
       await loaded(view);
+      await vi.waitFor(() => expect(nav.goto.mock.calls).toEqual([TAKEN_OUT]));
       expect(view.queryByLabelText('New email address')).toBeNull();
     });
 
@@ -728,6 +733,37 @@ describe('Profile page', () => {
     expect(document.body).toHaveFocus();
   });
 
+  it('loads what is missing on the return to the tab as well, and asks for nothing once all is there', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const change = (state: 'visible' | 'hidden') => {
+      seen.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    const failed = { status: 500, body: {} };
+    const sessions = { body: { sessions: [{}] } };
+    const apps = { body: { devices: APPS, recovery: { unused: 9 } } };
+    const view = show(null, {
+      'GET auth/me': [{ body: ME }, { body: ME }],
+      'GET auth/totp/devices': [apps, apps, apps],
+      'GET auth/sessions': [sessions, failed, sessions],
+    });
+    const reads = () => view.calls.filter((c) => c.path === 'auth/me').length;
+    await view.findByRole('button', { name: 'Try again' });
+    change('hidden');
+    expect(reads()).toBe(1);
+    change('visible');
+    await loaded(view);
+    expect(stat(view, 'Devices')).toBe('Devices: Not available – open in Security');
+    change('visible');
+    await vi.waitFor(() => expect(stat(view, 'Devices')).toBe('Devices: 1 signed in – open in Security'));
+    change('visible');
+    await wait(0);
+    expect(reads()).toBe(3);
+    view.unmount();
+    change('visible');
+    expect(reads()).toBe(3);
+  });
+
   it('asks for what is not available once the connection is back, and leaves what is typed and the focus', async () => {
     const view = show(ME, {
       // A new address was asked for in another tab meanwhile.
@@ -788,15 +824,6 @@ describe('Profile page', () => {
     await wait(0);
     expect(view.calls.filter((c) => c.path === 'auth/me')).toHaveLength(3);
     expect(ui.toast).toBeNull();
-  });
-
-  it('shows the profile of another account signed in by another tab', async () => {
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
-    const view = show(ME, { 'GET auth/me': [{ body: other }] });
-    await loaded(view);
-    session.user = sessionOf({ id: other.id, email: other.email, name: other.display_name }).user;
-    expect(await view.findByText('01JOTHER')).toBeInTheDocument();
-    expect(view.queryByText('01JUSER')).toBeNull();
   });
 });
 
@@ -1075,27 +1102,5 @@ describe('"Your data" on the profile page', () => {
     name.blur();
     await change(['Delete copy', 'Download']);
     expect(document.body).toHaveFocus();
-  });
-
-  it('shows and requests the copy of the account signed in by another tab', async () => {
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
-    const { reply, answer } = held();
-    const view = await showCopy(READY, {
-      'GET auth/me': [{ body: other }],
-      'GET auth/me/export': [copyIs(null)],
-      'DELETE auth/me/export': [reply],
-      'POST auth/me/export': [copyIs(PREPARING, 202)],
-    });
-    await press(view, 'Delete copy');
-    session.user = sessionOf({ id: other.id, email: other.email, name: other.display_name }).user;
-    await view.findByText('01JOTHER');
-    await vi.waitFor(() => expect(buttons(view)).toEqual(['Request a copy']));
-    // What was sent for the account before says nothing here.
-    answer(null);
-    await settle();
-    expect(ui.toast).toBeNull();
-    await press(view, 'Request a copy');
-    await vi.waitFor(() => expect(text()).toHaveTextContent('we’ll email you at jordan@example.com.'));
-    expect(view.calls.find((c) => c.method === 'POST')).toMatchObject({ account: other.id, body: undefined });
   });
 });

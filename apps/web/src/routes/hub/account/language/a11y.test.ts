@@ -2,17 +2,15 @@
  * axe-core over Account › Language & region in every state – each language,
  * a country with own formats and a chosen time zone, the zone locked while it
  * is automatic, every menu open –, on the desktop and the phone, in the light
- * and the dark theme; and the contrast of its pale text. All other colour
- * contrast and the toast "Saved" (the layout's) are left to the browser audit
- * (`scripts/a11y/scenarios/language.mjs`).
+ * and the dark theme. Colour contrast and the toast "Saved" (the layout's) are
+ * left to the browser audit (`scripts/a11y/scenarios/language.mjs`).
  */
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MODES } from '@roedy/tokens';
 import { COLORS } from '#lib/brand.ts';
 import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
 import { applyAccent } from '@roedy/ui';
-import { contrast, hex, violations } from '@roedy/ui/testing';
+import { violations } from '@roedy/ui/testing';
 import { renderSignedIn, resetSignedIn, setPhone } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
@@ -68,16 +66,4 @@ describe('Language & region page accessibility', () => {
       }
     }
   }
-});
-
-// The descriptions, the second line of a language, the names of the tiles, the foot note and the value of the locked
-// time zone (flat, so on the card itself): `--mfg` on the card of the desktop, the phone's box, the page itself and
-// the sunken tile of a language not chosen. The audit leaves out what is disabled.
-describe('The language page’s pale text', () => {
-  it.each(['light', 'dark'] as const)('stays legible (%s)', (mode) => {
-    const text = hex(MODES[mode]['--mfg']);
-    for (const ground of ['--surface2', '--surface', '--cnv', '--sunken'] as const) {
-      expect(contrast(text, hex(MODES[mode][ground])), ground).toBeGreaterThanOrEqual(4.5);
-    }
-  });
 });

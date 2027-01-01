@@ -96,6 +96,23 @@ describe('admin banner', () => {
     expect(page.lang).toBe('de');
   });
 
+  it('stays in the language typed in, when the interface then changes its own', () => {
+    const page = new BannerPage({ scrollTo: () => {} });
+    // Nothing of these is in a language.
+    page.set('link', 'https://example.com');
+    page.set('closable', false);
+    prefs.set({ lang: 'de' });
+    expect(page.lang).toBe('de');
+    page.set('title_de', 'Neues');
+    prefs.set({ lang: 'en' });
+    expect(page.lang).toBe('de');
+    page.set('text_de', 'Seit heute');
+    expect(page.lang).toBe('de');
+    page.lang = 'en';
+    page.set('title_en', 'News');
+    expect(page.lang).toBe('en');
+  });
+
   it('needs a title in one language while the banner is on, at the one being edited', () => {
     const page = new BannerPage({ scrollTo: () => {} });
     page.saved = { ...BANNER0, on: true, title: { en: 'News', de: '' } };

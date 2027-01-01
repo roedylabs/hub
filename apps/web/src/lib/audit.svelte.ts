@@ -40,7 +40,7 @@ import {
 } from '@roedy/ui';
 import { downloadBlob } from '#lib/download.ts';
 import { dayLabel, dayNumber, exportName, isoDate, type AuditTime } from '#lib/audit-time.ts';
-import { Aside, Retry } from '#lib/load.svelte.ts';
+import { Aside, Failure, Retry } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { placeSources, type PlaceSource } from '#lib/place-source.ts';
 
@@ -155,8 +155,9 @@ export class AuditPage {
   loadingMore = $state(false);
   /** Whether a load takes longer than the skeleton's delay. */
   readonly pace = new Loading();
+  readonly #failure = new Failure();
   /** Reason of the last failure, until a list comes; `null` = no error. */
-  error = $state<string | null>(null);
+  readonly error = $derived(this.#failure.text || null);
   exporting = $state(false);
   /** The retention period. */
   readonly keep = new Aside(() =>
@@ -246,12 +247,12 @@ export class AuditPage {
         this.next = data.next;
         this.placeSources = placeSources(data.place_sources);
         this.#further = false;
-        this.error = null;
+        this.#failure.error = null;
         this.ready = true;
       } catch (error) {
         if (seq !== this.#seq || this.#disposed) return;
         lostAccess(error);
-        this.error = loadFailText(error);
+        this.#failure.error = error;
         // The previous list no longer applies.
         this.entries = [];
         this.counts = null;

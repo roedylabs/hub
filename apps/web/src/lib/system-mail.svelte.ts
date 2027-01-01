@@ -51,12 +51,12 @@ import {
   fieldsOf as apiFieldsOf,
   type IconName,
   isApiError,
-  loadFailText,
   retryAfter,
   ui,
   waitText,
 } from '@roedy/ui';
 import { isEmail } from '#lib/email.ts';
+import { Failure } from '#lib/load.svelte.ts';
 import { hostOf, serverOrigin } from '#lib/server-url.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { session } from '#lib/state/session.svelte.ts';
@@ -368,8 +368,9 @@ const isConnectionError = (error: unknown): error is ApiError =>
 
 export class SystemMailPage {
   status = $state<'loading' | 'ready' | 'failed'>('loading');
+  readonly #failure = new Failure();
   /** Reason the first load failed (text of the card). */
-  failure = $state('');
+  readonly failure = $derived(this.#failure.text);
   /** The card's "Try again" is waiting for the response. */
   retrying = $state(false);
   /** Stored state (after `PUT` the response). */
@@ -452,7 +453,7 @@ export class SystemMailPage {
       if (seq !== this.#seq || this.#disposed) return;
       // Without a session or role: reload the account, the layout then shows the sign-in or "Access denied".
       lostAccess(error);
-      this.failure = loadFailText(error);
+      this.#failure.error = error;
       this.status = 'failed';
     }
   }

@@ -6,8 +6,9 @@
  *   to screen readers (siblings of the dialog and of all ancestors up to
  *   `body`). What appears next to it later (toast, tooltip, a confirmation
  *   above the dialog) stays operable, as do live regions next to it (an
- *   already visible toast with "Undo", the SvelteKit announcer) and
- *   a backdrop with `data-scrim` that closes on click.
+ *   already visible toast with "Undo", the SvelteKit announcer),
+ *   a backdrop with `data-scrim` that closes on click and "No connection"
+ *   (`data-over`), which lies over the dialog also when it was there first.
  * - Tab and Shift+Tab run from the last to the first element and back, by way
  *   of the buttons in those live regions: "Undo" works with the keyboard too.
  *   Escape there counts as pressed in the dialog.
@@ -56,10 +57,11 @@ const SKIP = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE', 'NOSCRIPT']
 const LIVE = '[aria-live], [role="status"], [role="alert"]';
 /**
  * Never inert: live regions – a toast lies above the sheet and must stay
- * operable, announcements should arrive – and a backdrop next to
- * the dialog (`data-scrim`, with the sheet) that closes on click.
+ * operable, announcements should arrive –, a backdrop next to
+ * the dialog (`data-scrim`, with the sheet) that closes on click, and what
+ * lies over every dialog (`data-over`, "No connection").
  */
-const KEEP = `${LIVE}, [data-scrim]`;
+const KEEP = `${LIVE}, [data-scrim], [data-over]`;
 
 const stack: Trap[] = [];
 /** What the focus trap made inert – never elements that already were (such as `behind` of the sheet). */

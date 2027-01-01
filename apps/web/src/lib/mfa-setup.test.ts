@@ -317,6 +317,19 @@ describe('MfaSetupFlow', () => {
     expect(h.signOut).toHaveBeenCalledExactlyOnceWith(USER.id);
   });
 
+  it('opens no "No connection" when the sign-in was left while the confirmation ran without an answer', async () => {
+    const h = hooks();
+    const reply = Promise.withResolvers<{ status: number }>();
+    const { flow } = await atCodes(h, [() => reply.promise]);
+    flow.toggleSaved();
+    const finishing = flow.finish();
+    flow.dispose();
+    reply.reject(new TypeError('Failed to fetch'));
+    await finishing;
+    expect(h.offline).not.toHaveBeenCalled();
+    expect(h.signOut).toHaveBeenCalledExactlyOnceWith(USER.id);
+  });
+
   it('stays on the codes with the error toast when the confirmation fails', async () => {
     const h = hooks();
     const { flow } = await atCodes(h, [{ status: 500, body: { error: 'internal' } }]);

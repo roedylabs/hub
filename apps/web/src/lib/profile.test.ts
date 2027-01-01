@@ -298,21 +298,6 @@ describe('loading', () => {
     });
   });
 
-  it('follows another account signed in by another tab and closes what was open', async () => {
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
-    const { p } = await loaded({ 'GET auth/me': [{ body: other }] });
-    p.follow(ME.id);
-    expect(p.me).toEqual(ME);
-    p.askDelete();
-    p.editName();
-    p.openEmail();
-    p.follow(other.id);
-    expect([p.me, p.deleteOpen, p.nameDraft, p.em]).toEqual([null, false, null, null]);
-    // Nothing of the previous account's security either.
-    expect([p.apps, p.codesLeft, p.devices, p.codeApp]).toEqual([null, null, null, null]);
-    await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
-  });
-
   it('expects the code from the app used last, unless another one is chosen', async () => {
     const { p } = await loaded({}, MFA_ME, APPS);
     expect(p.codeAppId).toBe('t1');
@@ -380,25 +365,10 @@ describe('display name', () => {
     expect(nav.goto).toHaveBeenCalledWith('/login?reauth=1&next=%2Fhub%2Faccount%2Fprofile');
   });
 
-  it('an answer for the previous account changes nothing on the new one', async () => {
-    const late = held();
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example' };
-    const { p } = await loaded({ 'PATCH auth/me': [late.reply], 'GET auth/me': [{ body: other }] });
-    p.editName();
-    p.setName('Alex Rivera');
-    const saving = p.saveName();
-    p.follow(other.id);
-    await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
-    p.editName();
-    late.release({ status: 422, body: { error: 'invalid', fields: { display_name: { code: 'too_long' } } } });
-    await saving;
-    expect([p.me?.display_name, p.nameDraft, p.nameErr]).toEqual(['Jordan Example', 'Jordan Example', null]);
-  });
-
   it.each<[string, Reply]>([
     ['saved', { body: { status: 'ok', user: { ...USER, display_name: 'Alex Rivera' } } }],
     ['not saved', { status: 500, body: { error: 'internal' } }],
-  ])('says nothing to the next account before the page shows that one either: %s', async (_, reply) => {
+  ])('says nothing to someone else who has signed in, for whom the page opens anew: %s', async (_, reply) => {
     const late = held();
     const { p } = await loaded({ 'PATCH auth/me': [late.reply] });
     p.editName();
@@ -417,21 +387,6 @@ describe('display name', () => {
     await p.saveName();
     expect([p.nameDraft, p.nameErr, p.saving, ui.toast]).toEqual(['Alex Rivera', null, false, null]);
     expect(calls.filter((c) => c.path === 'session')).toHaveLength(1);
-  });
-
-  it('leads to their profile when the session is theirs already and only the page is not', async () => {
-    // It read the profile while they signed in.
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example' };
-    const { p, calls } = await loaded({ 'PATCH auth/me': [MISMATCH], 'GET auth/me': [{ body: other }] });
-    session.user = { ...session.user!, id: other.id };
-    p.editName();
-    p.setName('Alex Rivera');
-    await p.saveName();
-    await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
-    expect([p.nameDraft, ui.toast]).toEqual([null, null]);
-    // It may be yet another one by now: then the hub refuses this read, too, and the tab catches up after all.
-    expect(calls.filter((c) => c.path === 'auth/me').map((c) => c.account)).toEqual([ME.id, ME.id, other.id]);
-    expect(calls.filter((c) => c.path === 'session')).toEqual([]);
   });
 });
 
@@ -1133,53 +1088,71 @@ describe('avatar', () => {
     expect(changes(calls, 'PUT')).toEqual([[ME.id, { color: 'sky' }]]);
   });
 
-  it('drops a waiting colour of an account that is no longer signed in', async () => {
-    const late = held();
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
-    const ok = (color: string) => ({ body: { avatar: { photo: null, color } } });
-    const { p, calls } = await loaded({
-      'PUT auth/me/avatar/color': [late.reply, ok('rose')],
-      'GET auth/me': [{ body: other }],
+  describe('with more colours chosen before the first has its answer', () => {
+    const is = (color: string) => ({ body: { avatar: { photo: null, color } } });
+
+    /** Three choices, the page left after them unless `stays`, and the answer to the first after `meanwhile`. */
+    async function choose(then: Routes[string], { stays = true, meanwhile = () => {} } = {}) {
+      const first = held();
+      const { p, calls } = await loaded({ 'PUT auth/me/avatar/color': [first.reply, ...then] });
+      const sending = p.setColor('sky');
+      void p.setColor('sage');
+      void p.setColor('lavender');
+      expect(session.avatar.color).toBe('lavender');
+      if (!stays) p.dispose();
+      meanwhile();
+      first.release(is('sky'));
+      await sending;
+      expect(p.occupied).toBe(false);
+      return { p, colors: changes(calls, 'PUT').map(([, body]) => (body as { color: string }).color) };
+    }
+
+    it('sends the last one alone after it, and shows no other meanwhile', async () => {
+      const meanwhile: unknown[] = [];
+      const answer = () => {
+        meanwhile.push(session.avatar.color, ui.toast);
+        return Promise.resolve(is('lavender'));
+      };
+      const { p, colors } = await choose([answer]);
+      expect([colors, meanwhile]).toEqual([
+        ['sky', 'lavender'],
+        ['lavender', null],
+      ]);
+      expect([p.me?.avatar.color, session.avatar.color, ui.toast?.text]).toEqual(['lavender', 'lavender', 'Saved']);
     });
-    const first = p.setColor('sky');
-    void p.setColor('lavender');
-    // Another tab signs in someone else: the server would refuse the waiting colour now.
-    session.user = { ...session.user!, id: other.id };
-    p.follow(other.id);
-    await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
-    void p.setColor('rose');
-    late.release(ok('sky'));
-    await first;
-    expect(changes(calls, 'PUT')).toEqual([
-      [ME.id, { color: 'sky' }],
-      [other.id, { color: 'rose' }],
-    ]);
-    expect(p.me?.avatar.color).toBe('rose');
+
+    it('goes back to the first when the last one is refused', async () => {
+      const { p } = await choose([{ status: 500, body: {} }]);
+      expect([p.me?.avatar.color, session.avatar.color, ui.toast?.error]).toEqual(['sky', 'sky', true]);
+    });
+
+    it('sends the last one also once the page was left, for the header, without a word', async () => {
+      const { colors } = await choose([is('lavender')], { stays: false });
+      expect(colors).toEqual(['sky', 'lavender']);
+      expect([session.avatar.color, ui.toast]).toEqual(['lavender', null]);
+    });
+
+    it('sends nothing more once someone else is signed in', async () => {
+      const { colors } = await choose([], {
+        stays: false,
+        meanwhile: () => (session.user = { ...session.user!, id: '01JOTHER' }),
+      });
+      expect([colors, ui.toast]).toEqual([['sky'], null]);
+    });
   });
 
-  it('forgets the confirmed colour of an account whose waiting colour was dropped', async () => {
+  it.each<[string, Reply]>([
+    ['saved', { body: { avatar: { photo: null, color: 'sky' } } }],
+    ['not saved', { status: 500, body: { error: 'internal' } }],
+  ])('leaves the colour of someone else who has signed in meanwhile alone: %s', async (_, reply) => {
     const late = held();
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
-    const { p } = await loaded({
-      'PUT auth/me/avatar/color': [late.reply, { status: 500, body: {} }],
-      'GET auth/me': [{ body: other }, { body: ME }, { body: { ...other, avatar: { photo: null, color: 'rose' } } }],
-    });
-    const switchTo = async (id: string) => {
-      session.user = { ...session.user!, id };
-      p.follow(id);
-      await vi.waitFor(() => expect(p.me?.id).toBe(id));
-    };
-    const first = p.setColor('sky');
-    await switchTo(other.id);
-    void p.setColor('lavender');
-    // Back to the first account: the other one's waiting colour goes, and with it what it had confirmed.
-    await switchTo(ME.id);
-    late.release({ body: { avatar: { photo: null, color: 'sky' } } });
-    await first;
-    // The other account's colour was changed elsewhere meanwhile; a refused choice goes back to that one.
-    await switchTo(other.id);
-    await p.setColor('honey');
-    expect(p.me?.avatar.color).toBe('rose');
+    const { p } = await loaded({ 'PUT auth/me/avatar/color': [late.reply] });
+    const setting = p.setColor('sky');
+    const avatar = { photo: null, color: 'rose' };
+    session.user = { ...session.user!, id: '01JOTHER', avatar };
+    late.release(reply);
+    await setting;
+    expect([session.avatar, ui.toast]).toEqual([avatar, null]);
   });
 
   it('takes a refused colour back to the account’s colour of now, not an earlier confirmed one', async () => {
@@ -1220,28 +1193,6 @@ describe('avatar', () => {
       expect(calls.filter((c) => c.path === 'session')).toHaveLength(1);
     },
   );
-
-  it('keeps another account’s colour queue apart from the previous one’s', async () => {
-    const late = held();
-    const other = { ...ME, id: '01JOTHER', display_name: 'Jordan Example', email: 'jordan@example.com' };
-    const { p, calls } = await loaded({
-      'PUT auth/me/avatar/color': [late.reply, { body: { avatar: { photo: null, color: 'rose' } } }],
-      'GET auth/me': [{ body: other }],
-    });
-    const first = p.setColor('sky');
-    // Another tab signs in someone else while the first colour is on its way.
-    session.user = { ...session.user!, id: other.id };
-    p.follow(other.id);
-    await vi.waitFor(() => expect(p.me?.id).toBe(other.id));
-    const second = p.setColor('rose');
-    late.release({ body: { avatar: { photo: null, color: 'sky' } } });
-    await Promise.all([first, second]);
-    expect(changes(calls, 'PUT')).toEqual([
-      [ME.id, { color: 'sky' }],
-      [other.id, { color: 'rose' }],
-    ]);
-    expect(p.me?.avatar.color).toBe('rose');
-  });
 });
 
 describe('other tabs of the browser', () => {

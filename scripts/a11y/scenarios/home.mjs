@@ -23,6 +23,7 @@ export default ({ mock, SESSION }) => {
   const german = { 'GET settings': { body: { version: 1, settings: { lang: 'de', mode: null } } } };
   const failed = { status: 500, body: { error: 'internal' } };
   const never = () => new Promise(() => {});
+  const later = (answer) => new Promise((resolve) => setTimeout(resolve, 500, answer));
 
   const state = (id, routes, prepare, extra = {}) => ({
     id: `home${id && ` ${id}`}`,
@@ -34,7 +35,7 @@ export default ({ mock, SESSION }) => {
     ...extra,
   });
   const inGerman = (id, routes, prepare) =>
-    state(`${id} (German)`.trim(), { ...routes, ...german }, async (page) => {
+    state(`${id} (German)`.trim(), { ...german, ...routes }, async (page) => {
       await page.locator('html[lang="de"]').waitFor({ state: 'attached' });
       await prepare(page);
     });
@@ -112,11 +113,16 @@ export default ({ mock, SESSION }) => {
       both(card(en.home_empty_admin_title, en.home_empty_admin_text), hint(en, 'calendar')),
     ),
     state('empty without access', apps([], PAIRED), card(en.home_empty_title, en.home_empty_access_text)),
-    state('load failed', { ...apps([]), 'GET apps': failed }, (page) =>
-      page.getByRole('alert').getByText(en.home_load_failed, { exact: true }).waitFor(),
+    state(
+      'load failed',
+      { ...apps([]), 'GET apps': failed },
+      card(en.home_load_failed, 'That didn’t work. Please try again.'),
     ),
-    inGerman('load failed', { ...apps([]), 'GET apps': failed }, (page) =>
-      page.getByRole('alert').getByText(de.home_load_failed, { exact: true }).waitFor(),
+    // The language comes with the settings, often after the failure: why it failed follows it as well.
+    inGerman(
+      'load failed',
+      { ...apps([]), 'GET apps': failed, 'GET settings': () => later(german['GET settings']) },
+      card(de.home_load_failed, de.prof_load_failed_text),
     ),
     state(
       'too many requests',

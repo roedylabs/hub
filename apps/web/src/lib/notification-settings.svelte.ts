@@ -1,5 +1,5 @@
 /**
- * Settings › Notifications against `GET`/`PUT notifications/settings`: per
+ * Account › Notifications against `GET`/`PUT notifications/settings`: per
  * source (the hub, then the user's apps with topics) the topics with the
  * user's channels – the bell (`app`), email and push, each switched on its
  * own. Locked channels (the hub's security topic: bell and email) cannot be
@@ -10,10 +10,13 @@
  * Every answer has the whole settings. Changes go out one after the other, so
  * the newest answer to one counts, over any read that began before it, which
  * may be older. A change that failed may have arrived all the same (its answer
- * got lost): once none is on its way, the settings are read again. A read that
- * fails, that one or the first, is due when the connection is back (`reload`).
+ * got lost): once none is on its way, the settings are read again, and so they
+ * are when the tab shows again (`follow`), as another one may have changed
+ * them. A read that fails, one of these or the first, is due when the
+ * connection is back (`reload`).
  */
-import { api, failText, isApiError, loadFailText, ui } from '@roedy/ui';
+import { api, failText, isApiError, ui } from '@roedy/ui';
+import { Failure } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { session } from '#lib/state/session.svelte.ts';
 
@@ -62,8 +65,9 @@ const recommended = ({ defaults, locked }: NotificationTopic): Channel[] =>
 export class NotificationSettings {
   sources = $state<NotificationSource[]>([]);
   status = $state<SettingsStatus>('loading');
+  readonly #failure = new Failure();
   /** Text of the failed first load. */
-  failure = $state('');
+  readonly failure = $derived(this.#failure.text);
   /** The failed first load runs again: its card stays until the answer, the button busy. */
   retrying = $state(false);
   /** "Recommended settings" is on its way. */
@@ -80,7 +84,7 @@ export class NotificationSettings {
    * meanwhile.
    */
   #read: { again: boolean } | null = null;
-  /** A change failed and nothing has been read since: what shows may not be what the server has. */
+  /** What shows may not be what the server has: a change failed, or the tab showed again, and nothing was read since. */
   #due = false;
   #disposed = false;
 
@@ -104,7 +108,7 @@ export class NotificationSettings {
       if (isApiError(error, 401)) void session.refreshUser().catch(() => {});
       // Read again in the background: the page keeps what it shows.
       if (this.status === 'ready') return;
-      this.failure = loadFailText(error);
+      this.#failure.error = error;
       this.status = 'failed';
     }
   }
@@ -125,6 +129,12 @@ export class NotificationSettings {
     if (this.#read) this.#read.again = true;
     else if (this.status === 'failed') void this.retry();
     else if (this.#due) void this.load();
+  }
+
+  /** The tab shows again: read again, unless the answer to a read or a change on its way has the settings anyway. */
+  follow(): void {
+    if (!this.#open.length) this.#due = true;
+    this.reload();
   }
 
   /**
@@ -209,7 +219,7 @@ export class NotificationSettings {
     this.sources = sources;
   }
 
-  /** The page is gone, or shows another account: late answers change nothing on it anymore. */
+  /** The page is gone: late answers change nothing on it anymore. */
   dispose(): void {
     this.#disposed = true;
   }

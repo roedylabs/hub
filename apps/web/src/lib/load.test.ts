@@ -1,12 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { network } from '@roedy/ui';
-import { Aside, ASIDE_WAIT_MS, Retry, retryOnReturn } from '#lib/load.svelte.ts';
+import { AppPage, AppsPage } from '#lib/admin-apps.svelte.ts';
+import { BannerPage } from '#lib/admin-banner.svelte.ts';
+import { MaintenancePage } from '#lib/admin-maintenance.svelte.ts';
+import { AdminSecurity } from '#lib/admin-security.svelte.ts';
+import { UpdatesPage } from '#lib/admin-updates.svelte.ts';
+import { AuditPage } from '#lib/audit.svelte.ts';
+import { HomePage } from '#lib/home.svelte.ts';
+import { Aside, ASIDE_WAIT_MS, Failure, Retry, retryOnReturn } from '#lib/load.svelte.ts';
+import { NotificationSettings } from '#lib/notification-settings.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { ProfilePage } from '#lib/profile.svelte.ts';
+import { SecurityPage } from '#lib/security.svelte.ts';
+import { mockApi } from '#lib/state/fetch-mock.ts';
+import { prefs } from '#lib/state/prefs.svelte.ts';
+import { SystemMailPage } from '#lib/system-mail.svelte.ts';
+import { resetSignedIn, signIn } from '#lib/test/signed-in.ts';
+import { UsersPage } from '#lib/users.svelte.ts';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
   vi.useRealTimers();
   network.forget();
+  resetSignedIn();
 });
 
 /** Promises to settle by hand, one per call. */
@@ -61,6 +78,43 @@ describe('"Try again"', () => {
       ),
     ).rejects.toThrow('bug');
     expect(retry.running).toBe(false);
+  });
+});
+
+describe('why a load failed', () => {
+  it('is nothing until it has', () => {
+    const failure = new Failure();
+    expect(failure.text).toBe('');
+    failure.error = new Error('down');
+    expect(failure.text).toBe('That didn’t work. Please try again.');
+    failure.error = null;
+    expect(failure.text).toBe('');
+  });
+
+  it.each<[string, () => { load(): unknown; dispose(): void; failure?: string; loadError?: string; error?: unknown }]>([
+    ['the list of the apps', () => new AppsPage()],
+    ['an app', () => new AppPage('mail', { leave: () => {} })],
+    ['the banner', () => new BannerPage({ scrollTo: () => {} })],
+    ['maintenance', () => new MaintenancePage()],
+    ['who must use multi-factor', () => new AdminSecurity()],
+    ['updates', () => new UpdatesPage()],
+    ['the audit log', () => new AuditPage()],
+    ['start', () => new HomePage()],
+    ['notifications', () => new NotificationSettings()],
+    ['the profile', () => new ProfilePage()],
+    ['security', () => new SecurityPage()],
+    ['email', () => new SystemMailPage()],
+    ['the users', () => new UsersPage()],
+  ])('is said in the language there is by now, which may come only after it: %s', async (_page, open) => {
+    signIn('admin');
+    mockApi({});
+    const page = open();
+    const text = () => page.failure ?? page.loadError ?? page.error;
+    page.load();
+    await vi.waitFor(() => expect(text()).toBe(m.prof_load_failed_text({}, { locale: 'en' })));
+    prefs.set({ lang: 'de' });
+    expect(text()).toBe(m.prof_load_failed_text({}, { locale: 'de' }));
+    page.dispose();
   });
 });
 
@@ -165,6 +219,45 @@ describe('what loads beside the main contents', () => {
     at(1).resolve('in time');
     await again;
     expect([aside.value, vi.getTimerCount()]).toEqual(['in time', 0]);
+  });
+
+  it('is waited for as long as each likes, from then on', async () => {
+    vi.useFakeTimers();
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    void aside.load();
+    await vi.advanceTimersByTimeAsync(ASIDE_WAIT_MS);
+    const [short, long] = [vi.fn(), vi.fn()];
+    void aside.settled(300).then(short);
+    void aside.settled().then(long);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(short).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(short).toHaveBeenCalled();
+    expect(long).not.toHaveBeenCalled();
+    at(0).resolve('there');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(long).toHaveBeenCalled();
+    // What has settled keeps no one waiting.
+    const later = vi.fn();
+    void aside.settled().then(later);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(later).toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('is forgotten altogether where even what came last no longer holds, until an answer comes', async () => {
+    const { request, at } = calls<string>();
+    const aside = new Aside(request);
+    const first = aside.load();
+    at(0).resolve('one');
+    await first;
+    const second = aside.load();
+    aside.forget();
+    expect([aside.value, aside.last, aside.busy]).toEqual([null, null, true]);
+    at(1).resolve('two');
+    await second;
+    expect([aside.value, aside.last]).toEqual(['two', 'two']);
   });
 
   it('is sent once more if it fails after the connection returned; who waits for it waits for that, too', async () => {

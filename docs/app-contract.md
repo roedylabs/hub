@@ -620,7 +620,11 @@ For the frame as a whole:
   panel, and Escape returns it to `opener` instead of the element's button. An
   app that then does not need that button hides it with
   `::part(button) { display: none }`, not the element, whose panel would be
-  hidden with it.
+  hidden with it. While the page shows a modal dialog in the top layer –
+  opened with `showModal()`, or in an open popover (`aria-modal="true"`, like
+  "No connection") – none of them opens, as it would lie above that; only from
+  an `opener` in that popover. Outside a dialog opened with `showModal()` the
+  browser lets nothing be used: an element that is to open there goes into it.
 - **Updates:** the address stays; the hub revalidates the script on every
   load (`Cache-Control: no-cache` with an `ETag`), so that every app shows
   the hub's current frame without a release of its own.
@@ -661,7 +665,8 @@ be reached, a retry; both with Start, the link to the home page.
   arrow keys move (↑/↓ by row, across the line too; ←/→ one by one), Home
   and End go to the ends, a letter to the
   next item starting with it, Escape closes it and puts focus back on the
-  button, Tab or a click outside closes it. The sheet is a modal dialog with the
+  button, Tab or a click outside closes it; in a window too low for it the menu
+  scrolls. The sheet is a modal dialog with the
   entries as links: it takes the focus, Tab goes round from link to link, and a
   link that is followed closes it.
 

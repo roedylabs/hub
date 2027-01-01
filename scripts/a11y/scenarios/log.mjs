@@ -131,7 +131,17 @@ export default ({ mock, button, pending }) => {
         await page.getByRole('alertdialog').first().waitFor();
       },
     },
-    { id: 'log loading', ...at(pending), prepare: (page) => page.getByRole('heading', { name: 'Filters' }).waitFor() },
+    {
+      id: 'log loading',
+      ...at(pending),
+      prepare: async (page) => {
+        const filters = page.getByRole('region', { name: 'Filters' });
+        await filters.waitFor();
+        // Nothing is counted before the entries are there, neither in the card's head nor at the categories.
+        const counts = await filters.locator('.htext, [role="group"]').allTextContents();
+        if (/\d/.test(counts.join(''))) throw new Error(`log.mjs: counted while it loads: ${counts.join(' | ')}`);
+      },
+    },
     {
       id: 'log load error',
       ...at(FAILED),

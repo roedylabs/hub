@@ -46,23 +46,12 @@
  * still show their toast. 401/403 reload the account (`lostAccess`).
  */
 import { lostAccess } from '#lib/access.ts';
-import {
-  api,
-  failText,
-  fieldsOf,
-  isApiError,
-  isOffline,
-  LicenseDialogState,
-  loadFailText,
-  Loading,
-  network,
-  ui,
-} from '@roedy/ui';
+import { api, failText, fieldsOf, isApiError, isOffline, LicenseDialogState, Loading, network, ui } from '@roedy/ui';
 import { refreshUpdatesBadge, type UpdatesView } from '#lib/admin-updates.svelte.ts';
 import { appName, nameWithEntries, type AccessDefault, type AdminApp, type Pairing } from '#lib/apps.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { licensesOf } from '#lib/licenses.ts';
-import { Aside, Retry } from '#lib/load.svelte.ts';
+import { Aside, Failure, Retry } from '#lib/load.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { serial } from '#lib/serial.ts';
 import { trimWs } from '#lib/trim.ts';
@@ -228,9 +217,9 @@ const LIT_MS = 1400;
 export class AppsPage {
   rows = $state<AdminApp[]>([]);
   status = $state<LoadStatus>('loading');
-  #error = $state.raw<unknown>(null);
-  /** Why it is `failed`: in the current language, and "No connection" only while there is none. */
-  readonly failure = $derived(this.status === 'failed' ? loadFailText(this.#error) : '');
+  readonly #failure = new Failure();
+  /** Why it is `failed`. */
+  readonly failure = $derived(this.#failure.text);
   readonly loading = new Loading();
   add = $state<AddForm | null>(null);
   /** Pairing code of the app just added. */
@@ -280,7 +269,7 @@ export class AppsPage {
       if (seq !== this.#seq || this.#disposed) return;
       lostAccess(error);
       if (this.status !== 'ready') {
-        this.#error = error;
+        this.#failure.error = error;
         this.status = 'failed';
       } else ui.toasts.error(failText(error, m.apps_list_failed()));
     } finally {
@@ -537,9 +526,9 @@ const samePairing = (a: AdminApp | null, b: AdminApp | null) => a?.id === b?.id 
 export class AppPage {
   app = $state<AdminApp | null>(null);
   status = $state<AppPageStatus>('loading');
-  #error = $state.raw<unknown>(null);
-  /** Why it is `failed`, see `AppsPage`. */
-  readonly failure = $derived(this.status === 'failed' ? loadFailText(this.#error) : '');
+  readonly #failure = new Failure();
+  /** Why it is `failed`. */
+  readonly failure = $derived(this.#failure.text);
   readonly loading = new Loading();
   /** Accounts and open invitations, each with their role in the app; only a paired app has them. */
   readonly people: Aside<AppUser[]>;
@@ -623,7 +612,7 @@ export class AppPage {
       }
       lostAccess(error);
       if (this.status !== 'ready') {
-        this.#error = error;
+        this.#failure.error = error;
         this.status = 'failed';
         return;
       }

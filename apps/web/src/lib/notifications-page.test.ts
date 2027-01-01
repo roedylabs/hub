@@ -1,4 +1,4 @@
-// Settings › Notifications without the page: the banner's counts and tone, the pause, the test email, what the page
+// Account › Notifications without the page: the banner's counts and tone, the pause, the test email, what the page
 // loads (`NotificationsPage`), and the topics' channels (`NotificationSettings`).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatTime, ui } from '@roedy/ui';
@@ -106,7 +106,7 @@ describe('banner', () => {
 
 describe('pause', () => {
   it('ends tomorrow at a given hour in the account’s time zone, across a change of daylight saving time', () => {
-    // 25 October 2026: Berlin goes from summer to winter time at night.
+    // October 25, 2026: Berlin goes from summer to winter time at night.
     const now = Date.parse('2026-10-24T20:00:00Z');
     expect(tomorrowAt(now, 8, 'Europe/Berlin')).toBe(Date.parse('2026-10-25T07:00:00Z'));
     expect(tomorrowAt(now, 8, 'UTC')).toBe(Date.parse('2026-10-25T08:00:00Z'));
@@ -408,6 +408,36 @@ describe('topics', () => {
     await vi.waitFor(() => expect(channels(p, INVITATIONS)).toEqual([]));
     p.reload();
     expect(sent('GET')).toBe(3);
+  });
+
+  it('reads again when the tab shows again: once, unless an answer on its way tells, and after an outage', async () => {
+    const [first, put] = [later(), later()];
+    const { calls } = mockApi({
+      'GET notifications/settings': [first.reply, lost, { body: { sources: quiet() } }],
+      'PUT notifications/settings': [put.reply],
+      [ASKED]: [lost],
+    });
+    const s = new NotificationSettings();
+    const loading = s.load();
+    // The first load is still on its way.
+    s.follow();
+    expect(calls).toHaveLength(1);
+    first.answer({ body: { sources: sourcesOf() } });
+    await loading;
+    const saved = s.toggle('calendar', s.sources[1]!.topics[0]!, 'app');
+    s.follow();
+    await arrived();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT']);
+    put.answer({ body: { sources: sourcesOf(false) } });
+    await saved;
+    s.follow();
+    await arrived();
+    expect([s.status, s.sources, calls.length]).toEqual(['ready', sourcesOf(false), 3]);
+    // No answer to that: due once the connection is back.
+    s.reload();
+    await vi.waitFor(() => expect(s.sources).toEqual(quiet()));
+    s.reload();
+    expect(calls).toHaveLength(4);
   });
 
   it('goes on with the next change while a failed one is still being read back, and keeps its answer', async () => {

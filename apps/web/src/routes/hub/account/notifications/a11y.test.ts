@@ -1,17 +1,16 @@
 /**
- * axe-core over Settings › Notifications in every state – an administrator's
+ * axe-core over Account › Notifications in every state – an administrator's
  * and a user's page, paused and choosing for how long, quiet hours, the bell
  * off, push on and blocked, only security left or nothing else there, no
  * system mail, notices there and not loaded, loading failed –, on the desktop
- * and the phone, in the light and the dark theme; and the contrast of its pale
- * text. All other colour contrast and the toasts (the layout's) are left to
- * the browser audit (`scripts/a11y/scenarios/notifications.mjs`).
+ * and the phone, in the light and the dark theme. Colour contrast and the
+ * toasts (the layout's) are left to the browser audit
+ * (`scripts/a11y/scenarios/notifications.mjs`).
  */
 import { fireEvent } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MODES } from '@roedy/tokens';
 import { applyAccent } from '@roedy/ui';
-import { contrast, hex, violations } from '@roedy/ui/testing';
+import { violations } from '@roedy/ui/testing';
 import { COLORS } from '#lib/brand.ts';
 import type { NotificationSource } from '#lib/notification-settings.svelte.ts';
 import { push } from '#lib/push.svelte.ts';
@@ -140,16 +139,4 @@ describe('Notifications page accessibility', () => {
       }
     }
   }
-});
-
-// The descriptions and the names of the channels over the check boxes (the bell's too while it is off): `--mfg` on the
-// card of the desktop, the phone's box and the page itself, "Off" and "Administrators" on a sunken pill. "Paused" and
-// "New" stand on the accent (`accentPairs` of `@roedy/ui`).
-describe('The notifications page’s pale text', () => {
-  it.each(['light', 'dark'] as const)('stays legible (%s)', (mode) => {
-    const text = hex(MODES[mode]['--mfg']);
-    for (const ground of ['--surface2', '--surface', '--cnv', '--sunken'] as const) {
-      expect(contrast(text, hex(MODES[mode][ground])), ground).toBeGreaterThanOrEqual(4.5);
-    }
-  });
 });

@@ -6,7 +6,8 @@
   many accounts would set up an authenticator app at their next sign-in.
   While somebody must use it, a banner opens the card: the accounts the
   choice covers that have no app yet, by name, or "Everyone's set". If the
-  choice or the accounts cannot be loaded the page says so and tries again.
+  choice or the accounts cannot be loaded the page says so and why, and tries
+  again.
   State in `#lib/admin-security.svelte.ts`.
 -->
 <script lang="ts">
@@ -72,18 +73,29 @@
 </script>
 
 {#snippet failed()}
-  <SettingsEmpty
-    icon="ti-cloud-off"
-    tone="var(--danger)"
-    title={m.sec_load_failed()}
-    text={m.prof_load_failed_text()}
-    alert
-    {isMobile}
-  >
-    {#snippet actions()}
-      <SettingsButton label={m.prof_retry()} icon="ti-refresh" {isMobile} onclick={() => s.retry()} />
-    {/snippet}
-  </SettingsEmpty>
+  <!-- In a card without a head, named by its title. -->
+  <SettingsCard id="err" labelledby="st-err-title" {isMobile}>
+    <SettingsEmpty
+      icon="ti-cloud-off"
+      tone="var(--danger)"
+      title={m.sec_load_failed()}
+      titleId="st-err-title"
+      text={s.failure}
+      alert
+      {isMobile}
+    >
+      {#snippet actions()}
+        <SettingsButton
+          label={m.prof_retry()}
+          icon="ti-refresh"
+          busy={s.retrying}
+          busyLabel={m.prof_retrying()}
+          {isMobile}
+          onclick={() => void s.retry()}
+        />
+      {/snippet}
+    </SettingsEmpty>
+  </SettingsCard>
 {/snippet}
 
 {#snippet required()}

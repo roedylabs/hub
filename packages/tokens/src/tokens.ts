@@ -176,19 +176,6 @@ export const DEFAULT_ACCENT: PaletteName = 'apricot';
 /** Mode without a stored setting. */
 export const DEFAULT_MODE: ModeName = 'dark';
 
-/** Colours for accounts and tags: name, fill, text. */
-export const MA_COLORS = [
-  ['apricot', '#f5a06e', '#3a1b06'],
-  ['sage', '#94c48d', '#13300f'],
-  ['lilac', '#b0a2f2', '#21134d'],
-  ['sky', '#82bbec', '#0b2a47'],
-  ['rose', '#f097ad', '#4a0f20'],
-  ['honey', '#f2c46b', '#3d2a00'],
-] as const;
-
-/** Chip colours. */
-export const CHIPS = ['var(--acc)', '#94c48d', '#b0a2f2', '#f2c46b', '#82bbec'] as const;
-
 /**
  * Mode previews on the appearance page: the icon, and the colours of the
  * small picture of the hub in the card – the canvas (`bg`), a card on it
