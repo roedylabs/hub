@@ -4,8 +4,8 @@
   was typed and running locks. The route comes in as `route`, screen changes
   report it back via `navigate`. Every screen is on the shared guest-page
   shell, one component per screen in `signin/`. "No connection" covers the
-  page when a request gets no answer or the window goes offline; everything
-  typed stays.
+  page when a request gets no answer, the window goes offline or the page
+  opens without a connection; everything typed stays.
 
   The sign-in itself has three steps in the new design (`SignInShell`):
   email, password, code or recovery code. An account the organization
@@ -32,7 +32,7 @@
   import { SignInTargets } from '#lib/components/signin/targets.ts';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { isSetupMobile, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
+  import { isSetupMobile, network, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
   import { LoginFlow, type Field, type LoginPageValues, type LoginRoute } from '#lib/login.svelte.ts';
   import { leaveTo } from '#lib/navigate.ts';
   import { isReauth, nextOf } from '#lib/next.ts';
@@ -67,13 +67,27 @@
   function focus(field: Field, entering: boolean, asked = false) {
     void tick().then(() => {
       // "No connection" keeps the focus until it closes.
-      if (net.open) return;
+      if (net.open) {
+        held = () => focus(field, entering, asked);
+        return;
+      }
       const shell = SHELL_FIELDS.includes(field);
       const mobile = isSetupMobile(ui.width);
       if (mobile && !entering && !asked && CODE_FIELDS.includes(field)) return;
       const el = targets.get(shell && mobile && entering ? 'heading' : field);
       if (!el || (el instanceof HTMLInputElement && el.disabled)) return;
       el.focus(shell && !mobile ? { preventScroll: true } : undefined);
+    });
+  }
+
+  /** The focus asked for last while "No connection" had it. */
+  let held: (() => void) | null = null;
+  /** "No connection" has closed: on a page that opened with it there was no focus to give back, so the field gets it. */
+  function release() {
+    const wanted = held;
+    held = null;
+    void tick().then(() => {
+      if (document.activeElement === document.body) wanted?.();
     });
   }
 
@@ -111,7 +125,18 @@
     offline: () => net.show(),
   });
 
-  const net = new Reconnect({ probe, stayed: () => shake(netBox), answered: () => flow.online() });
+  const net = new Reconnect({
+    probe,
+    stayed: () => shake(netBox),
+    answered: () => {
+      flow.online();
+      release();
+    },
+  });
+  // Also without a request of the page's own: it opened without a connection (the browser's "Back"), or one beside it shows that.
+  $effect(() => {
+    if (network.offline) untrack(() => net.show());
+  });
 
   /** A fresh sign-in for a sensitive action (docs/app-contract.md › Fresh sign-in): signed in, the password again. */
   const reauth = $derived(isReauth(page.url));

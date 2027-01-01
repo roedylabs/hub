@@ -800,8 +800,8 @@
     text-overflow: ellipsis;
   }
 
-  [data-input='mouse'] .top-back:hover,
-  .top-back:active {
+  [data-input='mouse'] .top-back:not([aria-disabled='true']):hover,
+  .top-back:not([aria-disabled='true']):active {
     background: var(--hov);
   }
 

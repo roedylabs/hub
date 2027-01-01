@@ -192,6 +192,50 @@ const fill = (page, selector, value) => page.locator(selector).fill(value);
 const submit = (page) => page.locator('button.primary').filter({ visible: true }).last().dispatchEvent('click');
 const button = (page, name) => page.getByRole('button', { name, exact: true }).first().dispatchEvent('click');
 
+/** What the mouse changes on a button or a link. */
+const look = (el) => {
+  const { transform, backgroundColor, textDecorationLine } = getComputedStyle(el);
+  return { transform, backgroundColor, textDecorationLine };
+};
+/** Presses a button or a link (`role`, by its name) with the mouse, calls `then` and lets go beside it. */
+async function pressed(page, name, role, then) {
+  const el = page.getByRole(role, { name, exact: true }).filter({ visible: true }).first();
+  const box = await el.boundingBox();
+  const before = await el.evaluate(look);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await then(el, before);
+  await page.mouse.move(1, 1);
+  await page.mouse.up();
+}
+/** Pressed, a button gives way, although it lifts under the mouse. */
+const givesWay = (page, name) =>
+  pressed(page, name, 'button', async (el) => {
+    await page.waitForFunction(
+      (node) => Math.abs(new DOMMatrix(getComputedStyle(node).transform).a - 0.98) < 0.001,
+      await el.elementHandle(),
+      { timeout: 2000 },
+    );
+  });
+/** Locked, a button rests: it neither moves nor changes its colour. */
+const rests = (page, name) =>
+  pressed(page, name, 'button', async (el, before) => {
+    if ((await el.getAttribute('aria-disabled')) !== 'true') throw new Error(`“${name}” is not locked`);
+    // A transition starts where the button was: it counts as soon as it is there.
+    const moving = await el.evaluate((node) =>
+      node.getAnimations().some((a) => ['transform', 'background-color'].includes(a.transitionProperty)),
+    );
+    const after = await el.evaluate(look);
+    if (moving || JSON.stringify(after) !== JSON.stringify(before))
+      throw new Error(`“${name}” is locked, but not still under the mouse: ${JSON.stringify(after)}`);
+  });
+/** A quiet link shows its tint alone, without a line under its text. */
+const tints = (page, name) =>
+  pressed(page, name, 'link', async (el) => {
+    const { textDecorationLine } = await el.evaluate(look);
+    if (textDecorationLine !== 'none') throw new Error(`“${name}” is underlined under the mouse`);
+  });
+
 /** The sign-in up to its password step. */
 async function toPassword(page) {
   await fill(page, '#si-login', 'alex@example.com');
@@ -456,6 +500,7 @@ const SCENARIOS = [
         submit(page),
       ]);
       await page.locator('button.primary[aria-busy="true"]').filter({ visible: true }).waitFor();
+      await rests(page, 'Change');
     },
   },
   ...[
@@ -527,9 +572,10 @@ const SCENARIOS = [
  * The error pages (canvas boards `fehler-nicht-gefunden` and `fehler-gateway`), each in English and in German: the
  * router's 404 and 500 (a page whose module does not load), the gateway's errors on a rewritten page
  * (`<meta name="roedy-error">`, `#lib/errors.ts`) with maintenance mode's notice, the hub's maintenance page of a
- * signed-in account without administrator rights, "Access denied" inside the settings' frame (not drawn) and "Try
- * again" while it runs (500, 502). The notice bar sits above each (the boards' tweak "Banner"): the banner on the 404,
- * a gateway's error and both maintenance pages, whose bar leaves maintenance mode out (their card has the notice).
+ * signed-in account without administrator rights, "Access denied" inside the settings' frame (not drawn), "Try
+ * again" while it runs (500, 502), the main action pressed and the card in a window of 560 px, where the app's other
+ * pages have their phone layout already. The notice bar sits above each (the boards' tweak "Banner"): the banner on the
+ * 404, a gateway's error and both maintenance pages, whose bar leaves maintenance mode out (their card has the notice).
  */
 function errorPages() {
   const maintenance = {
@@ -643,7 +689,26 @@ function errorPages() {
     },
     ...(busy ? { prepare: retrying('Erneut versuchen', s.path) } : {}),
   }));
-  return [...english, ...german];
+  const more = [
+    {
+      id: 'not found, pressed',
+      path: '/does-not-exist/',
+      opts: mock(),
+      prepare: (page) => givesWay(page, 'Go to overview'),
+    },
+    {
+      id: 'not found, 560 px wide',
+      path: '/does-not-exist/',
+      opts: mock(),
+      views: ['mobile'],
+      prepare: async (page) => {
+        await page.setViewportSize({ width: 560, height: 900 });
+        // The card's row with the brand; the phone's layout has a bar.
+        await page.locator('.error .card .brand-row').waitFor();
+      },
+    },
+  ];
+  return [...english, ...more, ...german];
 }
 
 /**
@@ -705,6 +770,9 @@ async function pageScenarios() {
     button,
     fits,
     underBar,
+    givesWay,
+    rests,
+    tints,
     toPassword,
     pending,
     silentFrom,

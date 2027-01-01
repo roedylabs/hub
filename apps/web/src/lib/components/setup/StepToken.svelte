@@ -153,12 +153,11 @@
   reg={targets.reg}
 >
   {#snippet fields(look: SetupLook, level: number)}
-    {@const x = (look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!}
-    {@const narrow = look.mobile}
+    {const x = $derived((look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!)}
+    {const narrow = $derived(look.mobile)}
     <div class="tok" style:--sage={SAGE} style:--sage-ink={SAGE_INK}>
       <div
-        class="term"
-        class:light={!ui.dark}
+        class={['term', { light: !ui.dark }]}
         style:--t-bg={ui.dark ? TERMINAL_BG : null}
         style:--sage-deep={SAGE_DEEP}
       >
@@ -170,9 +169,7 @@
           </span>
           <button
             type="button"
-            class="term-copy"
-            class:done={copied.key === 'cmd'}
-            class:ico={copyIco}
+            class={['term-copy', { done: copied.key === 'cmd', ico: copyIco }]}
             aria-label={`${copyLabel}: ${LOG_CMD}`}
             onclick={() => void copy()}
           >
@@ -485,7 +482,7 @@
   }
 
   .log-text {
-    white-space: pre;
+    white-space: nowrap;
   }
 
   .log-dim {

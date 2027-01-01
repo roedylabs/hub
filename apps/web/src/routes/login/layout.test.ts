@@ -1,7 +1,8 @@
 // Taken over from Roedy Mail (`apps/web/src/routes/(auth)/layout.test.ts`).
 import { fireEvent, render } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockApi } from '#lib/state/fetch-mock.ts';
 import { session } from '#lib/state/session.svelte.ts';
 import { ui } from '@roedy/ui';
 import { sessionOf } from '#lib/test/session.ts';
@@ -30,7 +31,13 @@ function renderAt(path: string, params: Record<string, string> = {}) {
   return render(Layout, { children: empty, data: {}, params } as never);
 }
 
+// The hub is there: without a connection the page says so as it opens, and nothing else can be reached.
+beforeEach(() => {
+  mockApi({});
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   nav.goto.mockClear();
   session.user = null;
   ui.reset();

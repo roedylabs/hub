@@ -21,7 +21,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { isSetupMobile, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
+  import { isSetupMobile, network, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
   import InviteAccount from '#lib/components/invite/InviteAccount.svelte';
   import InviteNotice from '#lib/components/invite/InviteNotice.svelte';
   import InviteStep1 from '#lib/components/invite/InviteStep1.svelte';
@@ -155,6 +155,10 @@
     stayed: () => shake(netBox),
     // Loading the invitation or step 4's key asks again for what got no answer.
     answered: () => flow.online(),
+  });
+  // Also when a request beside the page's own shows that the connection is lost.
+  $effect(() => {
+    if (network.offline) untrack(() => net.show());
   });
 
   onDestroy(() => {

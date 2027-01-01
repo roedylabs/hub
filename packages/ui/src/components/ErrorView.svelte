@@ -11,12 +11,13 @@
   shows "Loading", then `retry`, by default a reload, which keeps it until
   the new page is there), otherwise "Go to overview" – and a second one as
   a quiet link: "Go to overview" (or "Sign out") beside "Try again",
-  otherwise "Back". Mobile (`ui.isMobile`): brand and kicker in a bar on top,
-  the card as the panel, the main action in a bar at the bottom. No buttons
-  for language and theme, no notice bar of its own (the hub's layout puts the
-  frame's notice bar above it). The brand is the app's: the logo (`AppIcon`)
-  and the name the page passes. The heading gets the focus on entering;
-  crossing the phone's width keeps it where it was (the heading or an action).
+  otherwise "Back". Phone (`isSetupMobile`, as the sign-in and the hub's other
+  guest pages): brand and kicker in a bar on top, the card as the panel, the
+  main action in a bar at the bottom. No buttons for language and theme, no
+  notice bar of its own (the hub's layout puts the frame's notice bar above
+  it). The brand is the app's: the logo (`AppIcon`) and the name the page
+  passes. The heading gets the focus on entering; crossing the phone's width
+  keeps it where it was (the heading or an action).
 
   Offline (the server does not answer as the app starts): in place of the
   tile the scene of "No connection" (`ConnectionScene`: this device, the
@@ -59,6 +60,7 @@
   import type { AppLogo } from '../logo.ts';
   import { texts } from '../i18n.ts';
   import { Reconnect } from '../no-connection.svelte.ts';
+  import { isSetupMobile } from '../setup-layout.ts';
   import { shake } from '../shake.ts';
   import { ui } from '../state/ui.svelte.ts';
   import { waitText } from '../wait.ts';
@@ -106,7 +108,8 @@
   // Main landmark when the layout does not put one around the page; inside one only the card's content.
   const tag = rootTag();
   const framed = $derived(tag() === 'div');
-  const mobile = $derived(ui.isMobile);
+  /** The phone's layout: inside a layout that one's, alone the guest pages', which begins at a smaller width. */
+  const mobile = $derived(framed ? ui.isMobile : isSetupMobile(ui.width));
 
   /** Minimum duration of "Loading" (at most 500 ms without animations). */
   const RETRY_MS = 900;
@@ -725,10 +728,6 @@
     cursor: progress;
   }
 
-  .pill:not([aria-busy='true']):active {
-    transform: scale(0.98);
-  }
-
   /* Lifted under a mouse; the lifted button keeps its hit area down to where it was */
   [data-input='mouse'] .pill:not(.bar, [aria-busy='true']):hover {
     transform: translateY(-2px);
@@ -740,6 +739,11 @@
     position: absolute;
     inset: 0 0 -2px;
     border-radius: inherit;
+  }
+
+  /* Pressed: it gives, also while a mouse lifts it */
+  [data-input] .pill:not([aria-busy='true']):active {
+    transform: scale(0.98);
   }
 
   .bi {

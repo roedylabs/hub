@@ -4,8 +4,10 @@
 // `anmelden-erneut` (server error, Caps Lock, the passkey there), `anmelden-code` (one app, two apps and their
 // menu, checking, server error), `anmelden-backup` (checking, locked, server error), `anmelden-pflicht-1` and
 // `-2` (the required setup of an authenticator app after the password: every state of its two steps and "No
-// connection") – and what the boards' tweaks show: German and a laptop.
-export default ({ mock, fill, submit, button, toPassword, pending, ENROLL, CODES, PASSWORD }) => {
+// connection") – and what the boards' tweaks show: German and a laptop. And the controls under the mouse: the second
+// way in and "Forgot password?" pressed, what a running request locks.
+export default (helpers) => {
+  const { mock, fill, submit, button, givesWay, rests, tints, toPassword, pending, ENROLL, CODES, PASSWORD } = helpers;
   const path = '/login';
   const german = { locale: 'de-DE' };
   const laptop = { views: ['laptop'] };
@@ -156,6 +158,23 @@ export default ({ mock, fill, submit, button, toPassword, pending, ENROLL, CODES
     },
     { id: 'login (German)', path, opts: mock(), ...german },
     { id: 'login (laptop)', path, opts: mock(), ...laptop },
+    {
+      id: 'login pressed',
+      path,
+      opts: mock(),
+      views: ['desktop'],
+      prepare: async (page) => {
+        await givesWay(page, 'Sign in with a passkey');
+        // The edge at the bottom of the logo's plate follows the corners of its frame.
+        const corners = (at) =>
+          page
+            .locator(`.logo${at}`)
+            .filter({ visible: true })
+            .evaluate((el) => getComputedStyle(el).borderRadius);
+        const [frame, plate] = await Promise.all(['', ' > .framed'].map(corners));
+        if (plate !== frame) throw new Error(`the logo's plate has corners of ${plate} in a frame of ${frame}`);
+      },
+    },
     passkey('login passkey autofill', 'email', 'autofill'),
     passkey('login passkey waiting', 'email', 'open'),
     passkey('login passkey unknown', 'email', 'answer', UNKNOWN),
@@ -180,6 +199,16 @@ export default ({ mock, fill, submit, button, toPassword, pending, ENROLL, CODES
       ...german,
     },
     { id: 'login password (laptop)', path, opts: mock(), prepare: (page) => toPassword(page), ...laptop },
+    {
+      id: 'login password pressed',
+      path,
+      opts: mock(),
+      views: ['desktop'],
+      prepare: async (page) => {
+        await toPassword(page);
+        await tints(page, 'Forgot password?');
+      },
+    },
     {
       id: 'login server error',
       path,
@@ -222,7 +251,15 @@ export default ({ mock, fill, submit, button, toPassword, pending, ENROLL, CODES
     },
 
     // --- anmelden-code: the code from the app ---
-    code('login code one app', 'otp', null),
+    // The one app is as high as the button to choose from several.
+    code('login code one app', 'otp', null, [PHONE], async (page) => {
+      const field = page.locator('.one').filter({ visible: true });
+      const [height, set] = await field.evaluate((el) => {
+        const { height } = el.getBoundingClientRect();
+        return [height, parseFloat(getComputedStyle(el).getPropertyValue('--app-h'))];
+      });
+      if (Math.abs(height - set) > 0.5) throw new Error(`the app is ${height} px high, not ${set}`);
+    }),
     code('login code two apps', 'otp', null, [PHONE, PIXEL]),
     code('login code two apps (laptop)', 'otp', null, [PHONE, PIXEL], undefined, laptop),
     code('login code choosing the app', 'otp', null, [PHONE, PIXEL], async (page) => {
@@ -231,7 +268,11 @@ export default ({ mock, fill, submit, button, toPassword, pending, ENROLL, CODES
     }),
     code('login code two apps (German)', 'otp', null, [PHONE, PIXEL], undefined, german),
     code('login code two apps invalid', 'otp', INVALID, [PHONE, PIXEL]),
-    code('login code checking', 'otp', pending),
+    // What a running request locks rests under the mouse.
+    code('login code checking', 'otp', pending, [PHONE], async (page) => {
+      await rests(page, 'Back');
+      await rests(page, 'Use a recovery code');
+    }),
     code('login code server error', 'otp', SERVER_ERROR),
 
     // --- anmelden-backup: the recovery code ---
@@ -257,14 +298,20 @@ export default ({ mock, fill, submit, button, toPassword, pending, ENROLL, CODES
     required('key not created', (page) => shown(page, 'button:has-text("Try again")'), {
       'POST auth/totp/setup': SERVER_ERROR,
     }),
-    required('key locked', alert, {
-      'POST auth/totp/setup': { status: 429, body: { error: 'rate_limited', retry_after: 360 } },
-    }),
+    required(
+      'key locked',
+      async (page) => {
+        await page.getByRole('alert').getByText('Too many attempts – try again in 6 min.').waitFor();
+        await shown(page, 'button[aria-disabled="true"]:has-text("Try again")');
+      },
+      { 'POST auth/totp/setup': { status: 429, body: { error: 'rate_limited', retry_after: 360 } } },
+    ),
     required(
       'code checking',
       async (page) => {
         await typeCode(page);
         await busy(page);
+        await rests(page, 'Back');
       },
       { 'POST auth/totp/setup/verify': pending },
     ),

@@ -12,7 +12,7 @@
   Mail (`apps/web/src/routes/setup/+page.svelte`).
 -->
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import StepAdmin from '#lib/components/setup/StepAdmin.svelte';
@@ -22,7 +22,7 @@
   import StepReview from '#lib/components/setup/StepReview.svelte';
   import StepToken from '#lib/components/setup/StepToken.svelte';
   import { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { isSetupMobile, NET_PROBE_MS, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
+  import { isSetupMobile, NET_PROBE_MS, network, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
   import { choicesOf, SetupFlow, storeChoice, type Focus } from '#lib/setup.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
@@ -200,6 +200,10 @@
       enterOnAnswer = false;
       flow.enter();
     },
+  });
+  // Also when a request beside the page's own shows that the connection is lost.
+  $effect(() => {
+    if (network.offline) untrack(() => net.show());
   });
 
   onMount(() => {

@@ -198,9 +198,7 @@
     <button
       type="submit"
       form="si-form"
-      class="primary"
-      class:mobile
-      class:off
+      class={['primary', { mobile, off }]}
       aria-disabled={off || busy ? 'true' : 'false'}
       aria-busy={busy ? 'true' : 'false'}
     >
@@ -208,16 +206,14 @@
     </button>
   {:else if primary?.href}
     <!-- eslint-disable svelte/no-navigation-without-resolve -- the page passes a resolve() result -->
-    <a class="primary" class:mobile href={primary.href} onclick={plainClick(primary.onclick)}>
+    <a class={['primary', { mobile }]} href={primary.href} onclick={plainClick(primary.onclick)}>
       {@render primaryInner(primary)}
     </a>
     <!-- eslint-enable svelte/no-navigation-without-resolve -->
   {:else if primary}
     <button
       type="button"
-      class="primary"
-      class:mobile
-      class:off
+      class={['primary', { mobile, off }]}
       aria-disabled={off || busy ? 'true' : undefined}
       aria-busy={busy ? 'true' : undefined}
       onclick={() => {
@@ -232,11 +228,9 @@
 {#snippet content(look: SetupLook)}
   <div class="body" style:--f-ctl="54px">
     <div class="hero" style:margin-top={look.mobile ? '0' : '26px'}>
-      <span class="float" class:on={tile.float}>
+      <span class={['float', { on: tile.float }]}>
         <span
-          class="tile"
-          class:bad={tile.bad}
-          class:ok={tile.ok}
+          class={['tile', { bad: tile.bad, ok: tile.ok }]}
           aria-hidden="true"
           style:--sage={tile.ok ? PALETTE.sage[0] : undefined}
           style:--sage-ink={tile.ok ? PALETTE.sage[1] : undefined}
@@ -314,6 +308,11 @@
     display: flex;
     flex-direction: column;
     animation: suPop 380ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  /* A link in the card is quiet: a tint under the pointer in place of the line that `base.css` draws */
+  .body :global(a) {
+    text-decoration: none;
   }
 
   .hero {
@@ -485,20 +484,20 @@
     animation: suSpin 800ms linear infinite;
   }
 
-  /* Lifted under a mouse; the lifted button keeps its hit area down to where it was */
-  :global([data-input='mouse']) .back:hover {
+  /* Lifted under a mouse, unless it is locked; the lifted button keeps its hit area down to where it was */
+  :global([data-input='mouse']) .back:not([aria-disabled='true']):hover {
     transform: translateY(-2px);
   }
 
-  :global([data-input='mouse']) .primary:not(.mobile, .off, [aria-busy='true']):hover {
+  :global([data-input='mouse']) .primary:not(.mobile, [aria-disabled='true']):hover {
     transform: translateY(-2px);
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
       var(--sh2);
   }
 
-  :global([data-input='mouse']) .back:hover::after,
-  :global([data-input='mouse']) .primary:not(.mobile, .off, [aria-busy='true']):hover::after {
+  :global([data-input='mouse']) .back:not([aria-disabled='true']):hover::after,
+  :global([data-input='mouse']) .primary:not(.mobile, [aria-disabled='true']):hover::after {
     content: '';
     position: absolute;
     inset: 0 0 -2px;
@@ -506,8 +505,8 @@
   }
 
   /* Pressed: it gives, also while a mouse lifts it */
-  :global([data-input]) .back:active,
-  :global([data-input]) .primary:not(.off, [aria-busy='true']):active {
+  :global([data-input]) .back:not([aria-disabled='true']):active,
+  :global([data-input]) .primary:not([aria-disabled='true']):active {
     transform: scale(0.98);
   }
 

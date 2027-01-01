@@ -637,11 +637,12 @@
     animation: suSpin 800ms linear infinite;
   }
 
-  :global([data-input='mouse']) .lift:hover {
+  /* Lifted under a mouse, unless it is locked */
+  :global([data-input='mouse']) .lift:not([aria-disabled='true']):hover {
     transform: translateY(-2px);
   }
 
-  :global([data-input='mouse']) .lift-sh:not(.off, [aria-busy='true']):hover {
+  :global([data-input='mouse']) .lift-sh:not([aria-disabled='true']):hover {
     transform: translateY(-2px);
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
@@ -649,7 +650,7 @@
   }
 
   /* Pressed, a button gives way under the mouse too: after the hover rules and as strong as theirs */
-  :global([data-input]) .press:not(.off, [aria-busy='true']):active {
+  :global([data-input]) .press:not([aria-disabled='true']):active {
     transform: scale(0.98);
   }
 
@@ -659,8 +660,8 @@
     position: relative;
   }
 
-  :global([data-input='mouse']) .lift:hover::after,
-  :global([data-input='mouse']) .lift-sh:not(.off, [aria-busy='true']):hover::after {
+  :global([data-input='mouse']) .lift:not([aria-disabled='true']):hover::after,
+  :global([data-input='mouse']) .lift-sh:not([aria-disabled='true']):hover::after {
     content: '';
     position: absolute;
     inset: 0 0 -2px;

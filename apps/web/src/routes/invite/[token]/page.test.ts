@@ -3,7 +3,7 @@
 // `#lib/invite.test.ts`; the shared steps 3–6 are tested in detail with the setup.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { mockApi } from '#lib/state/fetch-mock.ts';
@@ -620,6 +620,16 @@ describe('No connection', () => {
     await vi.waitFor(() => expect(heading()).toHaveFocus());
   });
 
+  it('comes when a request beside the page gets no answer', async () => {
+    const { view, calls } = renderPage({ 'GET invites/tok': [{ body: INFO }], ...answers() });
+    await vi.waitFor(() => expect(view.getByText('Alex Example')).toBeInTheDocument());
+    network.record(location.origin, false);
+    await message(view);
+    await click('Try now');
+    await gone();
+    expect(paths(calls)).toEqual(['invites/tok', 'public/config']);
+  });
+
   it('covers "Invitation not loaded" when "Try again" gets no answer, and tries once more by itself', async () => {
     const { view, calls } = renderPage({ 'GET invites/tok': [FAILED, lost, { body: INFO }], ...answers() });
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation not loaded'));
@@ -697,6 +707,8 @@ describe('No connection', () => {
     await throughInvite(3);
     await click('Continue');
     await message(view);
+    // The message is there before the step has heard that its request failed; nobody presses a button in between.
+    await new Promise((resolve) => setTimeout(resolve));
     await click('Try now');
     await gone();
     await vi.waitFor(() => expect(view.getByRole('img', { name: /^QR code/ })).toBeInTheDocument());

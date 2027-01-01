@@ -5,7 +5,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { prefs } from '#lib/state/prefs.svelte.ts';
 import { session } from '#lib/state/session.svelte.ts';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import { sessionOf } from '#lib/test/session.ts';
 import Page from './+page.svelte';
 import { guest } from '#lib/state/guest.svelte.ts';
@@ -321,6 +321,15 @@ describe('Setup page', () => {
     window.dispatchEvent(new Event('offline'));
     expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
     expect(ui.toast).toBeNull();
+  });
+
+  it('shows "No connection" when a request beside the page gets no answer', async () => {
+    mockApi({ 'GET public/config': [{ body: { setup_required: true } }] });
+    const view = render(Page);
+    network.record(location.origin, false);
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
   });
 
   it('focuses the first field unless someone already chose another one', async () => {
@@ -804,6 +813,20 @@ describe('Step 4: authenticator app', () => {
     expect(view.getByRole('button', { name: 'Confirm' })).toHaveAttribute('aria-disabled', 'false');
   });
 
+  it('returns to the locked token when that is locked while the key is asked for: no lock of the key’s own', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = await atPassword({
+      'POST setup/totp': [{ status: 429, body: { error: 'rate_limited', retry_after: 30 } }],
+    });
+    await type(/^Password$/, 'Safe-enough1');
+    await type('Confirm password', 'Safe-enough1');
+    await next();
+    const input = await view.findByLabelText('Setup token');
+    expect(input).toBeDisabled();
+    expect(input).toHaveValue('');
+    expect(view.getByRole('alert')).toHaveTextContent('Too many attempts – try again in 30 s.');
+  });
+
   it('asks again for a key that got no answer once the server answers', async () => {
     sessionStorage.setItem('roedy.hub.setup.app', 'iPhone');
     const view = await atPassword({
@@ -814,6 +837,8 @@ describe('Step 4: authenticator app', () => {
     await type('Confirm password', 'Safe-enough1');
     await next();
     expect(await view.findByRole('alertdialog', { name: 'No connection' })).toBeInTheDocument();
+    // The message is there before the step has heard that its request failed; no event comes in between.
+    await new Promise((resolve) => setTimeout(resolve));
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
     await vi.waitFor(() => expect(view.getByRole('img', { name: 'QR code for the authenticator app' })).toBeVisible());

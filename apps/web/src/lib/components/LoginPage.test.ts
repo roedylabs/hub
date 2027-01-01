@@ -8,7 +8,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { mockApi, type Call } from '#lib/state/fetch-mock.ts';
 import { RESET0, prefs } from '#lib/state/prefs.svelte.ts';
 import { session, type PublicConfig } from '#lib/state/session.svelte.ts';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import LoginPage from '#lib/components/LoginPage.svelte';
 import { guest } from '#lib/state/guest.svelte.ts';
 import { ASSERTION, stubSignIn, unstubWebAuthn } from '#lib/test/webauthn.ts';
@@ -275,6 +275,32 @@ describe('page sign-in, passkey', () => {
     expect(await shown(view, '#si-pk-msg')).toHaveTextContent(
       'Signing in with the passkey didn’t work. Try again, or sign in with your password.',
     );
+  });
+
+  it('keeps “Use a passkey instead” as it is while the password is checked, though it waits; a lock greys it out', async () => {
+    const browser = stubSignIn({ autofill: false });
+    const { promise, resolve: answer } = Promise.withResolvers<{ status: number; body: unknown }>();
+    mockApi({
+      'POST auth/login': [() => promise],
+      'POST auth/passkey/options': [{ status: 429, body: { error: 'rate_limited', retry_after: 20 } }],
+    });
+    const view = show();
+    await toPassword(view);
+    await type('Password', 'not-the-right-one');
+    await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
+    await view.findByRole('button', { name: 'Signing in …' });
+    const passkey = view.getByRole('button', { name: 'Use a passkey instead' });
+    expect(passkey).toHaveAttribute('aria-disabled', 'true');
+    expect(passkey).not.toHaveClass('off');
+    await fireEvent.click(passkey);
+    expect(browser.get).not.toHaveBeenCalled();
+    answer({ status: 422, body: { error: 'invalid_credentials', remaining: 4 } });
+    await vi.waitFor(() => expect(passkey).not.toHaveAttribute('aria-disabled'));
+
+    await fireEvent.click(passkey);
+    await shown(view, '#si-pk-msg');
+    expect(passkey).toHaveAttribute('aria-disabled', 'true');
+    expect(passkey).toHaveClass('off');
   });
 
   describe('account suspended', () => {
@@ -736,6 +762,39 @@ function apps() {
   ];
 }
 
+describe('page without a connection', () => {
+  it.each(['login', 'forgot'] as const)(
+    'opens "%s" under the message; the field has the focus after it',
+    async (kind) => {
+      const lost = () => Promise.reject(new TypeError('offline'));
+      // "Reset password" asks for the configuration itself on opening.
+      mockApi({ 'GET public/config': [...(kind === 'forgot' ? [lost] : []), { body: CONFIG }, { body: CONFIG }] });
+      // What a request before showed: the browser's "Back" leads here from the hub.
+      network.record(location.origin, false);
+      const view = show({ kind });
+      const dialog = await view.findByRole('alertdialog', { name: 'No connection' });
+      const retry = within(dialog).getByRole('button', { name: 'Try now' });
+      await vi.waitFor(() => expect(retry).toHaveFocus());
+      await fireEvent.click(retry);
+      await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+      await vi.waitFor(() => expect(view.getByLabelText('Email address')).toHaveFocus());
+    },
+  );
+
+  it('says so when a request beside the page shows it, and gives the focus back where it was', async () => {
+    mockApi({ 'GET public/config': [{ body: CONFIG }] });
+    const view = show();
+    await toPassword(view);
+    const change = view.getByRole('button', { name: 'Change' });
+    change.focus();
+    network.record(location.origin, false);
+    await view.findByRole('alertdialog', { name: 'No connection' });
+    await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    await vi.waitFor(() => expect(change).toHaveFocus());
+  });
+});
+
 /** Signs in up to the code step (`auth/login` answers `totp_required` with `devices`, by default the phone alone). */
 async function atCode(routes: Parameters<typeof mockApi>[0] = {}, devices = apps().slice(0, 1)) {
   const { calls } = mockApi({ 'POST auth/login': [{ body: { status: 'totp_required', devices } }], ...routes });
@@ -989,12 +1048,18 @@ describe('page code step, authenticator app', () => {
   });
 });
 
-/** Signs in up to the required setup (`auth/login` answers `totp_setup_required`), the key there. */
-async function atSetup(routes: Parameters<typeof mockApi>[0] = {}) {
-  const key = { id: 'k1', secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri: 'otpauth://totp/Hub:max?secret=JBSWY3DP' };
+/** The key of the required setup. */
+const SETUP_KEY = {
+  id: 'k1',
+  secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+  uri: 'otpauth://totp/Hub:max?secret=JBSWY3DP',
+};
+
+/** Signs in up to the required setup (`auth/login` answers `totp_setup_required`), whatever the key's request gets. */
+async function toSetup(routes: Parameters<typeof mockApi>[0] = {}) {
   const { calls } = mockApi({
     'POST auth/login': [{ body: { status: 'totp_setup_required' } }],
-    'POST auth/totp/setup': [{ body: key }],
+    'POST auth/totp/setup': [{ body: SETUP_KEY }],
     ...routes,
   });
   const view = show();
@@ -1002,8 +1067,14 @@ async function atSetup(routes: Parameters<typeof mockApi>[0] = {}) {
   await type('Password', 'Secure-enough1');
   await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
   await view.findByRole('heading', { name: 'Multi-factor authentication' });
-  await vi.waitFor(() => expect(screen.getByLabelText('Verification code')).toBeEnabled());
   return { ...view, calls };
+}
+
+/** The required setup with its key there. */
+async function atSetup(routes: Parameters<typeof mockApi>[0] = {}) {
+  const view = await toSetup(routes);
+  await vi.waitFor(() => expect(screen.getByLabelText('Verification code')).toBeEnabled());
+  return view;
 }
 
 describe('page required setup', () => {
@@ -1019,6 +1090,28 @@ describe('page required setup', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Back' }));
     await view.findByRole('heading', { name: 'Enter your password' });
     expect(view.getByLabelText('Password')).toHaveValue('');
+  });
+
+  it('locks “Try again” after too many keys, with the wait in the box, and gets one after it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = await toSetup({
+      'POST auth/totp/setup': [{ status: 429, body: { error: 'rate_limited', retry_after: 360 } }, { body: SETUP_KEY }],
+    });
+    const box = await view.findByRole('alert');
+    // The visible sentence ticks; screen readers hear a still one.
+    expect(box).toHaveTextContent('Too many attempts – try again in 6 min.');
+    expect(box.querySelector('.sr-only')).toHaveTextContent('Too many attempts. Try again in 6 minutes.');
+    expect(box).not.toHaveTextContent('Something went wrong.');
+    const again = view.getByRole('button', { name: 'Try again' });
+    expect(again).toHaveAttribute('aria-disabled', 'true');
+    await fireEvent.click(again);
+    const keys = () => view.calls.filter((c) => c.path === 'auth/totp/setup').length;
+    expect(keys()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(361_000);
+    await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
+    expect(await view.findByRole('img', { name: 'QR code for the authenticator app' })).toBeInTheDocument();
+    expect(keys()).toBe(2);
   });
 
   it('adds the app, shows the recovery codes without Back and opens the hub', async () => {
