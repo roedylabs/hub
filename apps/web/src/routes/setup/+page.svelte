@@ -12,7 +12,7 @@
   Mail (`apps/web/src/routes/setup/+page.svelte`).
 -->
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import StepAdmin from '#lib/components/setup/StepAdmin.svelte';
@@ -22,7 +22,7 @@
   import StepReview from '#lib/components/setup/StepReview.svelte';
   import StepToken from '#lib/components/setup/StepToken.svelte';
   import { SetupTargets } from '#lib/components/setup/targets.ts';
-  import { isSetupMobile, NET_PROBE_MS, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
+  import { isSetupMobile, NET_PROBE_MS, network, NoConnection, Reconnect, shake, ui } from '@roedy/ui';
   import { choicesOf, SetupFlow, storeChoice, type Focus } from '#lib/setup.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
@@ -36,6 +36,8 @@
   /** Pending focus timers of entered steps (see `entered`); cleared when the page goes. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping only, no state
   const enterTimers = new Set<ReturnType<typeof setTimeout>>();
+  /** The focus a step asked for while "No connection" had it: it asks again once that has closed. */
+  let held: (() => void) | null = null;
   let netBox: HTMLDivElement | undefined = $state();
 
   const flow = new SetupFlow({
@@ -64,14 +66,17 @@
 
   /**
    * Focuses `target` 40 ms from now if `may` still allows it with the element that has the focus then. The latest
-   * request wins (step 5: the heading on entering, the code field once the key is there).
+   * request wins (step 5: the heading on entering, the code field once the key is there). Under "No connection" it
+   * waits until that has closed.
    */
   function focusLater(target: Focus, may: (now: Element | null) => boolean) {
     for (const timer of enterTimers) clearTimeout(timer);
     enterTimers.clear();
+    held = null;
     const timer = setTimeout(() => {
       enterTimers.delete(timer);
-      if (may(document.activeElement)) focus(target);
+      if (net.open) held = () => focusLater(target, may);
+      else if (may(document.activeElement)) focus(target);
     }, 40);
     enterTimers.add(timer);
   }
@@ -182,8 +187,6 @@
     }
   }
 
-  /** The wizard opened with "No connection" (no step entered yet): enter it once the server answers. */
-  let enterOnAnswer = false;
   /** The sign-in after "Finish setup" got no answer: go on once the server answers. */
   let signInOnAnswer = false;
   const net = new Reconnect({
@@ -196,10 +199,12 @@
         signInOnAnswer = false;
         void signIn();
       }
-      if (!enterOnAnswer) return;
-      enterOnAnswer = false;
-      flow.enter();
+      held?.();
     },
+  });
+  // Also when a request beside the page's own shows that the connection is lost.
+  $effect(() => {
+    if (network.offline) untrack(() => net.show());
   });
 
   onMount(() => {
@@ -207,10 +212,8 @@
     const { lang, mode } = choicesOf();
     prefs.set({ lang, mode });
     synced = true;
-    if (session.status === 'error') {
-      enterOnAnswer = true;
-      net.show();
-    } else flow.enter();
+    if (session.status === 'error') net.show();
+    flow.enter();
   });
   /**
    * The frame's buttons change `prefs`: kept in the session (reload, `setup/complete`); only once the stored ones are

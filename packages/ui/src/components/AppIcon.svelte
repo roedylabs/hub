@@ -90,10 +90,11 @@
     box-shadow: var(--sh-edge), var(--sh1);
   }
 
+  /* In the frame's corners, so that the edge at the bottom follows them */
   .framed {
     width: 100%;
     height: 100%;
-    border-radius: 0;
+    border-radius: inherit;
     box-shadow: var(--sh-edge);
   }
 

@@ -396,7 +396,7 @@ describe('root layout', () => {
     expect(view.queryByRole('contentinfo')).toBeNull();
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(view.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
-    expect(view.queryByRole('button', { name: 'Go to overview' })).toBeNull();
+    expect(view.queryByRole('link', { name: 'Go to overview' })).toBeNull();
     expect(view.queryByText('Page content')).toBeNull();
     // The notice bar above the card, as on every page, with the banner: maintenance mode is the card's.
     const bar = view.container.querySelector('roedy-notice-bar')!;
@@ -992,7 +992,7 @@ describe('shell of settings and administration (desktop)', () => {
     // Only the card's content in the panel: the kicker above the tile and both actions, no brand or links of its own.
     const panel = view.getByRole('main');
     expect(within(panel).getByText('Error 403')).toHaveClass('kicker');
-    expect(within(panel).getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
+    expect(within(panel).getByRole('link', { name: 'Go to overview' })).toHaveClass('pill');
     expect(within(panel).getByRole('button', { name: 'Back' })).toHaveClass('link');
     expect(panel.querySelector('.deck, .brand')).toBeNull();
     await vi.waitFor(() => expect(document.title).toBe('Access denied – Roedy Hub'));
@@ -1764,7 +1764,7 @@ describe('shell of settings and administration (mobile)', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.getByRole('main')).toHaveClass('m-panel');
     // The frame has the bars: the main action stays in the panel.
-    expect(within(view.getByRole('main')).getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
+    expect(within(view.getByRole('main')).getByRole('link', { name: 'Go to overview' })).toHaveClass('pill');
     expect(view.getByRole('banner')).toHaveTextContent('Administration');
     // Neither the list of pages nor a way to one.
     expect(view.queryByRole('link', { name: /^Users/ })).toBeNull();

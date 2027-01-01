@@ -9,14 +9,15 @@
   text and the administrators' note (maintenance mode); the main action as a
   pill – "Try again" (500, 502, 503, 504, maintenance: spins and
   shows "Loading", then `retry`, by default a reload, which keeps it until
-  the new page is there), otherwise "Go to overview" – and a second one as
-  a quiet link: "Go to overview" (or "Sign out") beside "Try again",
-  otherwise "Back". Mobile (`ui.isMobile`): brand and kicker in a bar on top,
-  the card as the panel, the main action in a bar at the bottom. No buttons
-  for language and theme, no notice bar of its own (the hub's layout puts the
-  frame's notice bar above it). The brand is the app's: the logo (`AppIcon`)
-  and the name the page passes. The heading gets the focus on entering;
-  crossing the phone's width keeps it where it was (the heading or an action).
+  the new page is there), otherwise "Go to overview" – and a second one,
+  quiet, under it: "Go to overview" (or "Sign out") beside "Try again",
+  otherwise "Back". Phone (`isSetupMobile`, as the sign-in and the hub's other
+  guest pages): brand and kicker in a bar on top, the card as the panel, the
+  main action in a bar at the bottom. No buttons for language and theme, no
+  notice bar of its own (the hub's layout puts the frame's notice bar above
+  it). The brand is the app's: the logo (`AppIcon`) and the name the page
+  passes. The heading gets the focus on entering; crossing the phone's width
+  keeps it where it was (the heading or an action).
 
   Offline (the server does not answer as the app starts): in place of the
   tile the scene of "No connection" (`ConnectionScene`: this device, the
@@ -37,9 +38,10 @@
   card's content, centred, the kicker above the tile: the frame has its own
   brand and bars.
 
-  "Go to overview" leads to the home page with a full page load (the address
-  may be an app's behind the gateway), the layout sends guests from there to
-  the sign-in; "Back" goes to the previous page, without one home.
+  "Go to overview" is a link to the home page that loads the page as a whole
+  (`data-sveltekit-reload`: the address may be an app's behind the gateway);
+  the layout sends guests from there to the sign-in. What only acts is a
+  button, "Back" too: it goes to the previous page, without one home.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/ErrorView.svelte`)
   without the developer log and "Copy details"; the look is the hub's
@@ -59,6 +61,7 @@
   import type { AppLogo } from '../logo.ts';
   import { texts } from '../i18n.ts';
   import { Reconnect } from '../no-connection.svelte.ts';
+  import { isSetupMobile } from '../setup-layout.ts';
   import { shake } from '../shake.ts';
   import { ui } from '../state/ui.svelte.ts';
   import { waitText } from '../wait.ts';
@@ -106,7 +109,8 @@
   // Main landmark when the layout does not put one around the page; inside one only the card's content.
   const tag = rootTag();
   const framed = $derived(tag() === 'div');
-  const mobile = $derived(ui.isMobile);
+  /** The phone's layout: inside a layout that one's, alone the guest pages', which begins at a smaller width. */
+  const mobile = $derived(framed ? ui.isMobile : isSetupMobile(ui.width));
 
   /** Minimum duration of "Loading" (at most 500 ms without animations). */
   const RETRY_MS = 900;
@@ -117,24 +121,22 @@
   const page = $derived<ErrorPage>(ERRS[code]);
   const kicker = $derived(page.kicker());
 
-  /** The second action: a quiet link under the main one. */
-  const second = $derived<{ icon: IconName; label: string; run: () => void }>(
+  /** The hub's home page; always a full page load, as this may be the error page of an app's address. */
+  const HOME = '/hub/start';
+
+  /** The second action, quiet under the main one: what its button does, without `run` the link to the overview. */
+  const second = $derived<{ icon: IconName; label: string; run?: () => void }>(
     page.retry
       ? signOut
         ? { icon: 'ti-logout', label: t.sign_out(), run: () => void signOut?.() }
-        : { icon: 'ti-home', label: t.home(), run: home }
+        : { icon: 'ti-home', label: t.home() }
       : { icon: 'ti-arrow-left', label: t.back(), run: back },
   );
-
-  /** Full page load: the home page may be another app's error page's address too. */
-  function home() {
-    location.assign('/hub/start');
-  }
 
   /** To the previous page; without one (link opened directly) to the overview instead of leaving the hub. */
   function back() {
     if (ui.canGoBack()) history.back();
-    else home();
+    else location.assign(HOME);
   }
 
   /** "Loading", then `retry`; without one the page loads again, and "Loading" stays until the new one is there. */
@@ -307,10 +309,15 @@
       {/if}
     </button>
   {:else}
-    <button type="button" class={['pill', { bar }]} data-focus="primary" onclick={home}>
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the hub's own path, outside an app's routes -->
+    <a class={['pill', { bar }]} href={HOME} data-sveltekit-reload data-focus="primary">
       <span class="ell">{t.home()}</span><span class="bi"><Icon name="ti-home" /></span>
-    </button>
+    </a>
   {/if}
+{/snippet}
+
+{#snippet secondInner()}
+  <span class="bi"><Icon name={second.icon} /></span><span>{second.label}</span>
 {/snippet}
 
 {#snippet body()}
@@ -335,9 +342,12 @@
     {:else}
       {#if framed || !mobile}<div class="actions">{@render primary(false)}</div>{/if}
       <div class="second">
-        <button type="button" class="link" data-focus="second" onclick={second.run}>
-          <span class="bi"><Icon name={second.icon} /></span><span>{second.label}</span>
-        </button>
+        {#if second.run}
+          <button type="button" class="link" data-focus="second" onclick={second.run}>{@render secondInner()}</button>
+        {:else}
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- as above -->
+          <a class="link" href={HOME} data-sveltekit-reload data-focus="second">{@render secondInner()}</a>
+        {/if}
       </div>
     {/if}
   </div>
@@ -371,7 +381,12 @@
         </div>
       {/if}
     </main>
-    {#if mobile}<div class="bottom">{@render primary(true)}</div>{/if}
+    {#if mobile}
+      <!-- Below the page's main part: a link there gets a landmark of its own, so that screen readers do not miss it. -->
+      <svelte:element this={offline || page.retry ? 'div' : 'nav'} class="bottom">
+        {@render primary(true)}
+      </svelte:element>
+    {/if}
   </div>
 {/if}
 
@@ -407,9 +422,11 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Touch, as on the other guest pages: a long press only shows the pressed state, no menu and no selected text. */
   .error :global(:is(a, button)) {
     touch-action: manipulation;
     -webkit-touch-callout: none;
+    user-select: none;
   }
 
   /* Mobile: brand and kicker in a bar on top */
@@ -692,7 +709,7 @@
     white-space: nowrap;
   }
 
-  /* The main action: the accent's pill */
+  /* The main action: the accent's pill; a link ("Go to overview") looks as a button does, without a line */
   .pill {
     position: relative;
     flex: 1 1 0;
@@ -708,6 +725,7 @@
     color: var(--accink);
     font-size: 16px;
     font-weight: 800;
+    text-decoration: none;
     box-shadow: var(--sh-edge), var(--sh1);
     transition:
       transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1),
@@ -725,10 +743,6 @@
     cursor: progress;
   }
 
-  .pill:not([aria-busy='true']):active {
-    transform: scale(0.98);
-  }
-
   /* Lifted under a mouse; the lifted button keeps its hit area down to where it was */
   [data-input='mouse'] .pill:not(.bar, [aria-busy='true']):hover {
     transform: translateY(-2px);
@@ -740,6 +754,11 @@
     position: absolute;
     inset: 0 0 -2px;
     border-radius: inherit;
+  }
+
+  /* Pressed: it gives, also while a mouse lifts it */
+  [data-input] .pill:not([aria-busy='true']):active {
+    transform: scale(0.98);
   }
 
   .bi {
@@ -767,7 +786,7 @@
     animation: evSpin 800ms linear infinite;
   }
 
-  /* The second action: a quiet link in the accent's deep tone */
+  /* The second action: quiet, in the accent's deep tone */
   .second {
     margin-top: 10px;
     display: flex;
@@ -783,6 +802,7 @@
     border-radius: 9999px;
     font-size: 14.5px;
     font-weight: 800;
+    text-decoration: none;
     color: var(--deep);
     transition: background-color 220ms;
   }
