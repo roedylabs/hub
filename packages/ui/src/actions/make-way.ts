@@ -4,8 +4,9 @@
  *
  * Measured rather than a height of the window: the header goes once the page has less room than the field takes with the
  * strip that is kept free around it. It is back as soon as there is room for both, as when the keyboard closes, and when
- * something in it gets the focus, which its styles leave possible (`data-away`). It is not back when the field loses the
- * focus: that happens as a button of the page is pressed, and the button would move away from under the finger.
+ * something in it gets the focus, which its styles leave possible (`data-away`). It is not back when the focus goes on
+ * from the field, to a button of the page or to a field that there would be room for: what is pressed would move away
+ * from under the finger. Nor does it come and go from one field to the next: until it is back, the tallest counts.
  */
 import type { Attachment } from 'svelte/attachments';
 import { rectOf } from '../zoom.ts';
@@ -25,8 +26,9 @@ const LINES = 120;
 export const makeWay: Attachment<HTMLElement> = (header) => {
   /** The header's height: what the page has more while the header is away. */
   let height = 0;
-  /** What scrolls around the field that was typed into last, and the height that this field takes in it. */
+  /** What scrolls around the field that was typed into last. */
   let page: Element | undefined;
+  /** The height that this field takes in it; while the header is away, the most that any took since it went. */
   let need = 0;
 
   const away = () => header.hasAttribute('data-away');
@@ -49,7 +51,7 @@ export const makeWay: Attachment<HTMLElement> = (header) => {
     const el = field();
     if (el) {
       page = pageOf(el);
-      need = Math.min(rectOf(el).height, LINES) + strip(el);
+      need = Math.max(Math.min(rectOf(el).height, LINES) + strip(el), away() ? need : 0);
     }
     if (!away()) height = rectOf(header).height;
     return !!page?.isConnected && need > rectOf(page).height - (away() ? height : 0);

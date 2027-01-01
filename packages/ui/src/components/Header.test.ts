@@ -424,7 +424,7 @@ describe('header', () => {
 describe('the header in a low window', () => {
   /** The window's height, with the header (76 px) above a page that ends 16 px above its edge. */
   let height: number;
-  /** The height of the field that is typed into. */
+  /** The height of the field that is typed into, unless it says so itself (`data-height`). */
   let field: number;
   const scrolled: [Element, unknown][] = [];
 
@@ -442,8 +442,9 @@ describe('the header in a low window', () => {
     };
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       const header = document.querySelector('header')?.hasAttribute('data-away') ? 0 : 76;
-      const own = this.matches('header') ? header : this.matches('main') ? Math.max(0, height - 16 - header) : field;
-      return new DOMRect(0, 0, 100, own);
+      const page = Math.max(0, height - 16 - header);
+      const typed = Number(this.getAttribute('data-height') ?? field);
+      return new DOMRect(0, 0, 100, this.matches('header') ? header : this.matches('main') ? page : typed);
     });
   });
 
@@ -504,6 +505,25 @@ describe('the header in a low window', () => {
     // Nothing is typed anymore: it is as it was in a window of any height.
     resize(110);
     expect(away()).toBe(false);
+  });
+
+  it('does not come and go from field to field: it is back once there is room for the tallest of them', () => {
+    const { page, away } = open('<textarea data-height="100"></textarea><input data-height="50" />');
+    resize(190);
+    expect(away()).toBe(true);
+    // There would be room for this one below it, but the field would move from under the finger that presses it.
+    page.querySelector('input')!.focus();
+    expect(away()).toBe(true);
+    // Nor does it come as the keyboard changes its height with the field.
+    resize(191);
+    expect(away()).toBe(true);
+    resize(192);
+    expect(away()).toBe(false);
+    // From then on only what is typed into counts.
+    resize(190);
+    expect(away()).toBe(false);
+    resize(141);
+    expect(away()).toBe(true);
   });
 
   it('is back once something in it gets the focus, and stays for its own search', () => {
