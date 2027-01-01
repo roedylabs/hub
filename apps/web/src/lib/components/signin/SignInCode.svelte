@@ -219,8 +219,8 @@
       color 220ms;
   }
 
-  :global([data-input='mouse']) .switch:hover,
-  .switch:active {
+  :global([data-input='mouse']) .switch:not([aria-disabled='true']):hover,
+  .switch:not([aria-disabled='true']):active {
     background: var(--hov);
   }
 

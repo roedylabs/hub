@@ -231,9 +231,9 @@
     font-size: 14.5px;
   }
 
-  :global([data-input='mouse']) .change:hover,
+  :global([data-input='mouse']) .change:not([aria-disabled='true']):hover,
   :global([data-input='mouse']) .forgot:hover,
-  .change:active,
+  .change:not([aria-disabled='true']):active,
   .forgot:active {
     background: var(--hov);
   }

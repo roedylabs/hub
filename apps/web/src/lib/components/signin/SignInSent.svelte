@@ -11,7 +11,9 @@
   leads back to the sign-in with the address (signed in: "Back to ‹app
   name›", to the home page); "Use a different email" (and "Back" in the
   mobile top bar) returns to "Reset password" with the address. The focus
-  goes to the heading on entering.
+  goes to the heading on entering. In a low window the card gets denser until
+  all of it is in view (`fit` of `SignInShell`; `--f-tight` counts the
+  levels).
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInSent.svelte`).
 -->
@@ -52,16 +54,18 @@
   primary={values.fgAuthed
     ? { label: values.fgBackLabel, icon: 'ti-home', href: values.hrefs.home, onclick: () => flow.fgBack(true) }
     : { label: m.login_back(), icon: 'ti-login-2', href: values.hrefs.login, onclick: () => flow.fgBack(false) }}
-  actionsTop="18px"
+  actionsTop="calc(var(--f-gap) - 6px)"
   reg={targets.reg}
+  fit
+  contentKey={note?.sr ?? note?.text}
 >
-  {#snippet fields(mobile: boolean)}
+  {#snippet fields()}
     <ul class="chips" aria-label={m.login_link_about()}>
       <li><span class="ci"><Icon name="ti-clock" /></span><span>{m.login_link_valid()}</span></li>
       <li><span class="ci"><Icon name="ti-link" /></span><span>{m.login_link_once()}</span></li>
     </ul>
     <!-- The reset mail as it arrives; its button is only a picture -->
-    <figure class="mail" aria-labelledby="si-mail-note" style:margin-top={mobile ? '22px' : '24px'}>
+    <figure class="mail" aria-labelledby="si-mail-note">
       <div class="card">
         <div class="from">
           <span class="logo" aria-hidden="true"><AppIcon logo={LOGOS.hub} fill /></span>
@@ -119,7 +123,7 @@
   }
 
   .chips {
-    margin: 14px 0 0;
+    margin: calc(14px - 2px * var(--f-tight)) 0 0;
     padding: 0;
     list-style: none;
     display: flex;
@@ -153,7 +157,7 @@
   }
 
   .mail {
-    margin: 0;
+    margin: var(--f-gap) 0 0;
     display: flex;
     flex-direction: column;
   }
@@ -171,7 +175,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 14px;
+    padding: calc(10px - 1px * var(--f-tight)) 14px;
     border-bottom: 1px solid var(--bd);
   }
 
@@ -203,7 +207,7 @@
   }
 
   .body {
-    padding: 14px 16px 16px;
+    padding: calc(14px - 2px * var(--f-tight)) 16px calc(16px - 2px * var(--f-tight));
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -224,8 +228,8 @@
 
   .fake {
     align-self: flex-start;
-    margin-top: 10px;
-    height: 44px;
+    margin-top: calc(10px - 1px * var(--f-tight));
+    height: calc(44px - 3px * var(--f-tight));
     padding: 0 18px;
     border-radius: 9999px;
     display: inline-flex;
@@ -249,13 +253,13 @@
   }
 
   figcaption {
-    margin: 8px 4px 0;
+    margin: calc(8px - 1px * var(--f-tight)) 4px 0;
     font-size: 12.5px;
     color: var(--mfg);
   }
 
   .resend {
-    margin-top: 14px;
+    margin-top: max(0px, 14px - 4px * var(--f-tight));
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -314,7 +318,7 @@
   }
 
   .other {
-    margin-top: 8px;
+    margin-top: calc(8px - 2px * var(--f-tight));
     display: flex;
     justify-content: center;
   }

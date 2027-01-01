@@ -37,6 +37,8 @@
   const CONTROLS = 'a[href],button,input,select,textarea,[role="button"],[role="radio"],[role="alertdialog"]';
   /** Pending focus timer of an entered step (see `focusLater`); cleared when the step goes. */
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The focus the step asked for while "No connection" had it: it asks again once that has closed. */
+  let held: (() => void) | null = null;
 
   const flow = new MfaSetupFlow(
     {
@@ -66,11 +68,16 @@
     untrack(() => login.ident.trim()),
   );
 
-  /** Focuses `target` 40 ms from now if `may` still allows it; the latest request wins. */
+  /**
+   * Focuses `target` 40 ms from now if `may` still allows it; the latest request wins. Under "No connection" it waits
+   * until that has closed.
+   */
   function focusLater(target: Focus, may: (now: Element | null) => boolean) {
     clearTimeout(timer);
+    held = null;
     timer = setTimeout(() => {
-      if (may(document.activeElement)) focus(target);
+      if (hidden) held = () => focusLater(target, may);
+      else if (may(document.activeElement)) focus(target);
     }, 40);
   }
 
@@ -91,7 +98,10 @@
   // "No connection" closed: a key that got no answer is asked for again.
   let wasHidden = false;
   $effect(() => {
-    if (wasHidden && !hidden) flow.online();
+    if (wasHidden && !hidden) {
+      flow.online();
+      held?.();
+    }
     wasHidden = hidden;
   });
 

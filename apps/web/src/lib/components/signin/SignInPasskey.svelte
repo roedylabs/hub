@@ -26,11 +26,11 @@
   const busy = $derived(flow.pk !== 'idle');
   const label = $derived(flow.pk === 'sign' ? m.login_submitting() : m.login_pk_wait());
   const note = $derived(flow.pkNoteText);
-  /** Greyed out while another request runs or a lock applies (not while it waits itself: it shows why). */
-  const off = $derived(flow.pkLocked || (flow.busy && !busy));
+  /** Does nothing while a request runs, its own or the password's; only a lock greys it out. */
+  const off = $derived(flow.pkLocked || flow.busy);
 
   function onclick() {
-    if (!off && !busy) void flow.signInWithPasskey();
+    if (!off) void flow.signInWithPasskey();
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -51,10 +51,10 @@
     {/if}
     <button
       type="button"
-      class={['btn', { off }]}
+      class={['btn', { off: flow.pkLocked }]}
       bind:this={button}
       {onclick}
-      aria-disabled={off || busy ? 'true' : undefined}
+      aria-disabled={off ? 'true' : undefined}
       aria-busy={busy ? 'true' : undefined}
       aria-describedby={note ? 'si-pk-msg' : undefined}
     >
@@ -164,10 +164,6 @@
     opacity: 0.55;
   }
 
-  .pill .btn:not([aria-disabled='true']):active {
-    transform: scale(0.98);
-  }
-
   :global([data-input='mouse']) .pill .btn:not([aria-disabled='true']):hover {
     transform: translateY(-2px);
   }
@@ -178,6 +174,11 @@
     position: absolute;
     inset: 0 0 -2px;
     border-radius: inherit;
+  }
+
+  /* Pressed: it gives, also while a mouse lifts it */
+  :global([data-input]) .pill .btn:not([aria-disabled='true']):active {
+    transform: scale(0.98);
   }
 
   :global([data-input='mouse']) .link .btn:not([aria-disabled='true']):hover,

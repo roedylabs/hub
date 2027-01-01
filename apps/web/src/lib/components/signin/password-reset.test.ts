@@ -202,6 +202,9 @@ const heading = () => screen.getByRole('heading', { level: 1 });
 const field = (label: string) => screen.getByLabelText(label, { selector: 'input' });
 const type = (label: string, value: string) => fireEvent.input(field(label), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const root = () => document.querySelector<HTMLElement>('.root')!;
+/** The card has measured itself, in both languages: until then its texts may be those of the other one. */
+const measured = () => vi.waitFor(() => expect(root()).not.toHaveAttribute('data-fitting'));
 
 /** "Send link" for `address`. */
 async function send(t: Words, address = 'alex@example.com') {
@@ -474,6 +477,7 @@ describe.each([
     // What it says.
     if (state.alert) {
       const alert = await view.findByRole('alert');
+      await measured();
       expect(alert).toHaveTextContent(t[state.alert]);
       if (state.sr) {
         // The ticking time is not read out; a still sentence is.
@@ -520,6 +524,7 @@ describe.each([
     for (const label of [t.pw, t.pw2]) {
       field(label).focus();
       await fireEvent.keyDown(field(label), { key: 'A', modifierCapsLock: true });
+      await measured();
       const hints = [...view.container.querySelectorAll('.plain.caps')];
       expect(hints.map((hint) => hint.textContent.trim())).toEqual(layout === 'desktop' ? [t.caps] : []);
       // Under the field that has the focus, and said once.
@@ -546,4 +551,79 @@ describe.each([
       expect(screen.queryByRole('alertdialog')).toBeNull();
     },
   );
+});
+
+describe('in a low window', () => {
+  /** The card has settled at the level. */
+  const settled = async (level: number) => {
+    await measured();
+    await vi.waitFor(() => expect(root()).toHaveAttribute('data-level', String(level)));
+  };
+  /** How high the page is at a level, in a window of 844 px. */
+  function heights(of: (level: number) => number) {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this === root() ? of(Number(this.dataset.level)) : 0;
+    });
+  }
+
+  it.each(['check your inbox', 'set a new password'])('%s gets denser, as far as it has to', async (name) => {
+    heights((level) => 1000 - 60 * level);
+    const { view } = await reach(STATES[name]!(), 'desktop', 'en');
+    await settled(3);
+    // The second level has less room around the card only; from the third on what it holds gets smaller.
+    expect(view.container.querySelector<HTMLElement>('.body')!.style.getPropertyValue('--f-tight')).toBe('2');
+    view.unmount();
+    // Lower than the densest level is high: it stays there, and the page scrolls.
+    heights(() => 1000);
+    await reach(STATES[name]!(), 'desktop', 'en');
+    await settled(5);
+  });
+
+  it.each(['check your inbox', 'set a new password'])('%s keeps its look where there is room', async (name) => {
+    heights(() => 844);
+    const { view } = await reach(STATES[name]!(), 'desktop', 'en');
+    await settled(0);
+    expect(view.container.querySelector<HTMLElement>('.body')!.style.getPropertyValue('--f-tight')).toBe('0');
+  });
+
+  it.each([
+    ['desktop', 'reset password'],
+    ['desktop', 'password changed'],
+    ['desktop', 'link expired or invalid'],
+    ['phone', 'check your inbox'],
+    ['phone', 'set a new password'],
+  ] as const)('one look at every height (%s, %s)', async (layout, name) => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+    await reach(STATES[name]!(), layout, 'en');
+    await settled(0);
+  });
+
+  it('makes room for a message and takes it back', async () => {
+    // With a message the first level that is low enough is another one.
+    heights((level) => (document.querySelector('#si-np2-err') ? 940 : 880) - 40 * level);
+    const { t } = await reach({ ...newPassword, routes: { [CHECK]: [VALID] } }, 'desktop', 'en');
+    await settled(1);
+    await save(t, 'New-password-2');
+    await screen.findByRole('alert');
+    await settled(3);
+    await type(t.pw2, 'New-password-1');
+    await settled(1);
+  });
+
+  it('makes room for what a new email says', async () => {
+    const height = vi.fn((level: number) => (document.querySelector('#si-sent') ? 940 : 880) - 40 * level);
+    heights(height);
+    const state = STATES['check your inbox: server error']!();
+    const { t } = await reach({ ...state, go: send }, 'desktop', 'en');
+    await settled(1);
+    await screen.findByRole('button', { name: t.resendSoon });
+    const asked = height.mock.calls.length;
+    vi.advanceTimersByTime(30_000);
+    await screen.findByRole('button', { name: t.resend });
+    // The running time does not have the card measured again.
+    expect(height).toHaveBeenCalledTimes(asked);
+    await press(t.resend);
+    await screen.findByRole('alert');
+    await settled(3);
+  });
 });

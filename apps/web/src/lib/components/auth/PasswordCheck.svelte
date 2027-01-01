@@ -6,7 +6,8 @@
   server named in a `policy` error (`failed`) show red until the password
   changes. The rules stay at every level (they say what the primary button
   waits for). `compact` is the password reset's card in the sign-in's narrow
-  frame: one size at every width (pass `tile` 40).
+  frame (pass `tile` 40): one size at every width, and at the frame's denser
+  levels (`--f-tight`, see `SignInShell`) smaller, the rules two by two.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/auth/PasswordCheck.svelte`).
 -->
@@ -61,14 +62,13 @@
 </script>
 
 <div class={['check', { compact }]} style:--sage={sage} style:--sage-ink={sageInk}>
-  <div class="meter" style:padding={compact ? '12px 16px' : roomy ? '14px 18px' : '10px 14px'}>
+  <div class="meter" style:padding={compact ? undefined : roomy ? '14px 18px' : '10px 14px'}>
     <span
       class="tile s{score}"
       aria-hidden="true"
-      style:width="{tile}px"
-      style:height="{tile}px"
-      style:border-radius="{Math.round(tile * 0.34)}px"
-      style:font-size="{Math.round(tile * 0.48)}px"
+      style:--size="{tile}px"
+      style:--round="{Math.round(tile * 0.34)}px"
+      style:--icon="{Math.round(tile * 0.48)}px"
     >
       <Icon name={score === 4 ? 'ti-shield-check' : 'ti-shield-lock'} />
     </span>
@@ -90,7 +90,7 @@
     id={rulesId}
     class="rules"
     aria-label={m.password_rules()}
-    style:padding={compact ? '10px 12px 12px' : roomy ? '12px 14px 14px' : '9px 10px 10px'}
+    style:padding={compact ? undefined : roomy ? '12px 14px 14px' : '9px 10px 10px'}
   >
     {#each rules as rule (rule.id)}
       <li class={{ ok: rule.ok && !rule.bad, bad: rule.bad }}>
@@ -118,8 +118,23 @@
     gap: 14px;
   }
 
+  .compact .meter {
+    padding: calc(12px - 1px * var(--f-tight)) 16px;
+  }
+
+  .compact .tile {
+    width: calc(var(--size) - 2px * var(--f-tight));
+    height: calc(var(--size) - 2px * var(--f-tight));
+    border-radius: calc(var(--round) - 0.7px * var(--f-tight));
+    font-size: calc(var(--icon) - 1px * var(--f-tight));
+  }
+
   .tile {
+    width: var(--size);
+    height: var(--size);
     flex-shrink: 0;
+    border-radius: var(--round);
+    font-size: var(--icon);
     display: grid;
     place-items: center;
     background: var(--surface);
@@ -217,8 +232,11 @@
     border-top: 1px solid var(--bd);
   }
 
+  /* `--pairs`: 1 from the first denser level on, where the chips are so much narrower that two fit beside each other */
   .compact .rules {
-    gap: 6px;
+    --pairs: min(1, var(--f-tight));
+    padding: calc(10px - 1px * var(--f-tight)) calc(12px - 4px * var(--pairs)) calc(12px - 1px * var(--f-tight));
+    gap: max(4px, 6px - 1px * var(--f-tight)) calc(6px - 1px * var(--pairs));
   }
 
   .rules li {
@@ -236,6 +254,13 @@
     transition:
       background-color 220ms,
       color 220ms;
+  }
+
+  .compact li {
+    gap: calc(7px - 2px * var(--pairs));
+    height: calc(30px - 1px * var(--f-tight));
+    padding-right: calc(12px - 3px * var(--pairs));
+    font-size: calc(13px - 0.5px * var(--pairs));
   }
 
   .rules li.ok {
@@ -263,6 +288,12 @@
     transition:
       background-color 220ms,
       box-shadow 220ms;
+  }
+
+  .compact .dot {
+    width: calc(20px - 4px * var(--pairs));
+    height: calc(20px - 4px * var(--pairs));
+    font-size: calc(13px - 2px * var(--pairs));
   }
 
   .dot :global(svg) {

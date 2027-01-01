@@ -363,16 +363,6 @@ export class InviteFlow extends WizardFlow {
     );
   }
 
-  /** Too many requests of the key: the lock's sentence in the box, "Try again" once it has run out. */
-  protected override async keyFailed(error: unknown): Promise<void> {
-    if (isApiError(error, 429)) {
-      this.locks.start('key', retryAfter(error));
-      this.hooks.fail?.();
-      return;
-    }
-    await super.keyFailed(error);
-  }
-
   // ---- Step 6 ----
 
   /**

@@ -149,10 +149,17 @@ const STATES: State[] = [
   },
 ];
 
+/** The actions: what only acts is a button, "Go to overview" a link. */
 const ACTIONS = {
-  en: { retry: 'Try again', home: 'Go to overview', back: 'Back' },
-  de: { retry: 'Erneut versuchen', home: 'Zur Übersicht', back: 'Zurück' },
-};
+  en: { retry: ['button', 'Try again'], home: ['link', 'Go to overview'], back: ['button', 'Back'] },
+  de: { retry: ['button', 'Erneut versuchen'], home: ['link', 'Zur Übersicht'], back: ['button', 'Zurück'] },
+} as const;
+
+/** "Go to overview": to the hub's home page with a full page load, as the address may be an app's. */
+function expectOverview(el: HTMLElement) {
+  expect(el).toHaveAttribute('href', '/hub/start');
+  expect(el).toHaveAttribute('data-sveltekit-reload');
+}
 
 describe.each([
   ['en', 0],
@@ -178,14 +185,17 @@ describe.each([
       expect(tile).toHaveAttribute('aria-hidden', 'true');
       expect(tile.classList.contains('acc')).toBe(!!state.acc);
       expect(!!card.querySelector('.float.on')).toBe(!!state.float);
-      // The main action in the card, on the phone in the bar at the bottom; the second one in the card.
-      const pill = view.getByRole('button', { name: main });
+      // The main action in the card, on the phone in the bar at the bottom (a link there in a landmark of its own); the
+      // second one in the card.
+      const pill = view.getByRole(main[0], { name: main[1] });
       expect(pill).toHaveClass('pill');
       expect(card.contains(pill)).toBe(!mobile);
-      expect(within(card).getByRole('button', { name: second })).toHaveClass('link');
+      expect(!!pill.closest('nav')).toBe(mobile && !state.retry);
+      expect(within(card).getByRole(second[0], { name: second[1] })).toHaveClass('link');
+      expectOverview(view.getByRole('link'));
       // The deck behind the card on the desktop only; no buttons for language and theme.
       expect(!!view.container.querySelector('.deck')).toBe(!mobile);
-      expect(view.getAllByRole('button')).toHaveLength(2);
+      expect(view.getAllByRole('button')).toHaveLength(1);
       view.unmount();
     }
   });
@@ -198,12 +208,10 @@ describe('error page', () => {
     expect(view.getAllByRole('main')).toHaveLength(1);
     expect(view.getByRole('heading', { level: 1, name: 'Page not found' })).toHaveFocus();
     expect(view.queryByRole('button', { name: 'Try again' })).toBeNull();
-    // A full page load: the address may belong to an app behind the gateway.
-    await fireEvent.click(view.getByRole('button', { name: 'Go to overview' }));
-    expect(nav.assign).toHaveBeenLastCalledWith('/hub/start');
-    // Without history in the hub "Back" leads to the overview, otherwise back in the history.
+    expectOverview(view.getByRole('link', { name: 'Go to overview' }));
+    // Without history in the hub "Back" leads to the overview as well, otherwise back in the history.
     await fireEvent.click(view.getByRole('button', { name: 'Back' }));
-    expect(nav.assign).toHaveBeenCalledTimes(2);
+    expect(nav.assign).toHaveBeenCalledExactlyOnceWith('/hub/start');
     const back = vi.spyOn(history, 'back').mockImplementation(() => {});
     ui.navigated = true;
     await fireEvent.click(view.getByRole('button', { name: 'Back' }));
@@ -212,7 +220,7 @@ describe('error page', () => {
     vi.stubGlobal('navigation', { canGoBack: false });
     await fireEvent.click(view.getByRole('button', { name: 'Back' }));
     expect(back).toHaveBeenCalledOnce();
-    expect(nav.assign).toHaveBeenCalledTimes(3);
+    expect(nav.assign).toHaveBeenCalledTimes(2);
   });
 
   it.each([false, true])(
@@ -250,7 +258,7 @@ describe('error page', () => {
     const targets = [
       () => view.getByRole('heading', { level: 1 }),
       () => view.getByRole('button', { name: 'Try again' }),
-      () => view.getByRole('button', { name: 'Go to overview' }),
+      () => view.getByRole('link', { name: 'Go to overview' }),
     ];
     for (const target of targets) {
       target().focus();
@@ -281,7 +289,7 @@ describe('error page', () => {
     await vi.advanceTimersByTimeAsync(900);
     expect(retry).toHaveBeenCalledOnce();
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Go to overview' })).toBeInTheDocument();
+    expect(view.getByRole('link', { name: 'Go to overview' })).toBeInTheDocument();
   });
 
   it('shows the hub’s maintenance page with the administrators’ note and "Sign out"', async () => {
@@ -294,12 +302,12 @@ describe('error page', () => {
     });
     expect(view.getByText(/New hardware\./)).toHaveClass('note');
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(view.queryByRole('button', { name: 'Go to overview' })).toBeNull();
+    expect(view.queryByRole('link')).toBeNull();
     await fireEvent.click(view.getByRole('button', { name: 'Sign out' }));
     expect(signOut).toHaveBeenCalledOnce();
   });
 
-  it.each([false, true])('shows the logo and the name it gets, and no links under the card (phone: %s)', (mobile) => {
+  it.each([false, true])('shows the logo and the name it gets, and nothing under the card (phone: %s)', (mobile) => {
     phone(mobile);
     const view = render(ErrorView, { code: '404', ...APP });
     const brand = view.container.querySelector<HTMLElement>('.brand')!;
@@ -309,7 +317,7 @@ describe('error page', () => {
     expect(logo).toHaveAttribute('aria-hidden', 'true');
     expect(logo.style.getPropertyValue('--plate')).toBe(BOARD.plate.base);
     expect(view.queryByRole('contentinfo')).toBeNull();
-    expect(view.queryAllByRole('link')).toEqual([]);
+    expect(view.getAllByRole('link')).toEqual([view.getByRole('link', { name: 'Go to overview' })]);
   });
 
   it('names the second action in German', () => {
@@ -332,8 +340,10 @@ describe('error page', () => {
     const tile = view.container.querySelector('.tile')!;
     expect(view.getByText('Error 403').compareDocumentPosition(tile) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(view.getByRole('heading', { level: 1, name: 'Access denied' })).toHaveFocus();
-    expect(view.getByRole('button', { name: 'Go to overview' })).toHaveClass('pill');
+    const home = view.getByRole('link', { name: 'Go to overview' });
+    expect(home).toHaveClass('pill');
+    expectOverview(home);
     expect(view.getByRole('button', { name: 'Back' })).toHaveClass('link');
-    expect(view.getAllByRole('button')).toHaveLength(2);
+    expect(view.getAllByRole('button')).toHaveLength(1);
   });
 });

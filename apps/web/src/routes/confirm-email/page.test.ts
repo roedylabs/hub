@@ -1,7 +1,7 @@
 // Page tests of "Confirm email address"; the flow's rules (phases, lock, races) are in `#lib/email-confirm.test.ts`.
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
 import { mockApi } from '#lib/state/fetch-mock.ts';
 import { guest } from '#lib/state/guest.svelte.ts';
@@ -559,6 +559,16 @@ describe('No connection', () => {
     await gone();
     expect(paths(calls)).toEqual(['auth/email/check', 'public/config']);
     expect(button(EN.main)).toBeInTheDocument();
+  });
+
+  it('comes when a request beside the page gets no answer', async () => {
+    const { view, calls } = show({ 'POST auth/email/check': [{ body: GUEST }], ...answers() });
+    await asked();
+    network.record(location.origin, false);
+    await message(view);
+    await press('Try now');
+    await gone();
+    expect(paths(calls)).toEqual(['auth/email/check', 'public/config']);
   });
 
   it('leaves with the page', async () => {

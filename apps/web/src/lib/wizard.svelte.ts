@@ -518,11 +518,24 @@ export abstract class WizardFlow {
     }
   }
 
-  /** The key's request failed (on step 4): `rejected`, except that "No connection" stays away while the hub is there. */
-  protected async keyFailed(error: unknown): Promise<void> {
+  /**
+   * The key's request failed (on step 4): `rejected`, except that "No connection" stays away while the hub is there.
+   * Too many requests of the key: the lock's sentence in the box, "Try again" once it has run out.
+   */
+  private async keyFailed(error: unknown): Promise<void> {
     const retry = () => this.refocusRetry();
-    if (error instanceof NetworkError && this.keyState === 'failed') retry();
-    else await this.rejected(error, retry);
+    if (error instanceof NetworkError && this.keyState === 'failed') {
+      retry();
+      return;
+    }
+    await this.rejected(error, () => {
+      if (!isApiError(error, 429)) {
+        retry();
+        return;
+      }
+      this.locks.start('key', retryAfter(error));
+      this.hooks.fail?.();
+    });
   }
 
   /** "Try again" is there (no key, or its lock has ended): it gets the focus, the app's name first while it is empty. */

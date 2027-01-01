@@ -50,7 +50,7 @@ export const toStep = async ({ fill, submit, PASSWORD }, page, n) => {
 // no answer, names and addresses without a place to break. Each on the desktop, the narrow desktop and the phone, and
 // in German, whose words are longer, on a phone of 360 px.
 export default (helpers) => {
-  const { mock, fill, submit, button, fits, pending, silentFrom, NO_MAIL, PASSWORD } = helpers;
+  const { mock, fill, submit, button, fits, givesWay, tints, pending, silentFrom, NO_MAIL, PASSWORD } = helpers;
   const FAILED = { status: 500, body: { error: 'internal' } };
   const GONE = { status: 404, body: { error: 'not_found' } };
   const EXPIRED = { status: 422, body: { error: 'invite_expired' } };
@@ -93,19 +93,6 @@ export default (helpers) => {
     const placeholders = await page.locator('.ph, .loading :is(.avatar, .tile)').filter({ visible: true }).count();
     if (off || on !== placeholders)
       throw new Error(`invitation.mjs: ${on} of ${placeholders} placeholders pulse, ${off} with animations off`);
-  };
-  /** Pressed with the mouse, a button gives way, although it lifts under the pointer; let go beside it. */
-  const givesWay = async (page, name) => {
-    const el = page.getByRole('button', { name, exact: true });
-    await el.hover();
-    await page.mouse.down();
-    await page.waitForFunction(
-      (node) => Math.abs(new DOMMatrix(getComputedStyle(node).transform).a - 0.98) < 0.001,
-      await el.elementHandle(),
-      { timeout: 2000 },
-    );
-    await page.mouse.move(1, 1);
-    await page.mouse.up();
   };
 
   /** A state of step `n`: `details` of the invitation, other `routes`, and how the page gets on from the step. */
@@ -306,7 +293,11 @@ export default (helpers) => {
   ];
 
   const PRESSED = [
-    step(1, 'pressed', (page, m) => givesWay(page, m.invite_accept)),
+    step(1, 'pressed', async (page, m) => {
+      await givesWay(page, m.invite_accept);
+      await tints(page, m.invite_login);
+    }),
+    expired('pressed', (page, m) => tints(page, m.login_back)),
     step(5, 'pressed', async (page, m) => {
       await givesWay(page, m.invite_codes_download);
       await givesWay(page, m.setup_back);

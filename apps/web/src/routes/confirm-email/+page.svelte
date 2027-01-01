@@ -27,6 +27,7 @@
     Icon,
     type IconName,
     isSetupMobile,
+    network,
     NoConnection,
     Reconnect,
     shake,
@@ -61,6 +62,10 @@
     answered: () => flow.online(),
   });
   flow.onoffline = () => net.show();
+  // Also when a request beside the page's own shows that the connection is lost.
+  $effect(() => {
+    if (network.offline) untrack(() => net.show());
+  });
   onDestroy(() => {
     flow.dispose();
     net.close();
@@ -393,7 +398,6 @@
     font-size: 14.5px;
     font-weight: 800;
     color: var(--deep);
-    text-decoration: none;
     transition: background-color 220ms;
   }
 

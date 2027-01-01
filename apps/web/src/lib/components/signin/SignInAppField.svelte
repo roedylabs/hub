@@ -225,7 +225,6 @@
   /* The field: fill --fbg, border --fbd like the code boxes; open with the surface, --deep and the accent ring */
   .pick,
   .one {
-    flex: 1;
     min-width: 0;
     height: var(--app-h);
     display: flex;
@@ -238,6 +237,7 @@
   }
 
   .pick {
+    flex: 1;
     border: 1.5px solid var(--fbd);
     background: var(--fbg);
     box-shadow: var(--sh1);

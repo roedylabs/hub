@@ -21,14 +21,15 @@ function gateway(code: string) {
   document.head.append(meta);
 }
 
-/** The hub's brand – its logo and "Roedy Hub" – and no links under the card. */
+/** The hub's brand – its logo and "Roedy Hub" – and no link but the way home, which "No connection" does without. */
 function expectHubBrand(title: string) {
   expect(document.title).toBe(`${title} – Roedy Hub`);
   const name = screen.getByText('Roedy Hub');
   expect(name).toHaveClass('name');
   expect(name.closest('.brand')?.querySelector('.logo .app-icon')).toHaveAttribute('data-app', 'hub');
   expect(screen.queryByRole('contentinfo')).toBeNull();
-  expect(screen.queryAllByRole('link')).toEqual([]);
+  const home = title === 'No connection' ? [] : [screen.getByRole('link', { name: 'Go to overview' })];
+  expect(screen.queryAllByRole('link')).toEqual(home);
 }
 
 describe('error page of the router', () => {
@@ -43,7 +44,6 @@ describe('error page of the router', () => {
     session.status = 'ready';
     expect(await view.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
     expectHubBrand('Page not found');
-    expect(view.getByRole('button', { name: 'Go to overview' })).toBeInTheDocument();
     expect(calls).toEqual([]);
   });
 
@@ -170,6 +170,6 @@ describe('error page of the gateway', () => {
     expect(view.getByText(/Expected back at about .*\d{1,2}:\d\d [AP]M\./)).toBeInTheDocument();
     // "Try again" and "Go to overview": signing out is the hub's maintenance page's (the layout's).
     expect(view.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    expect(view.getByRole('button', { name: 'Go to overview' })).toBeInTheDocument();
+    expect(view.getByRole('link', { name: 'Go to overview' })).toBeInTheDocument();
   });
 });

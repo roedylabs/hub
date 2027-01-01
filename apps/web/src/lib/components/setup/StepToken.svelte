@@ -482,7 +482,7 @@
   }
 
   .log-text {
-    white-space: pre;
+    white-space: nowrap;
   }
 
   .log-dim {

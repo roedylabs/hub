@@ -365,6 +365,7 @@
     border-radius: 9999px;
     font-weight: 800;
     color: var(--deep);
+    text-decoration: none;
     transition: background-color 220ms;
   }
 

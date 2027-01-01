@@ -14,7 +14,8 @@
   stay editable; screen readers hear a still sentence). "Save password"
   stays greyed out until everything is complete; Enter then moves to the
   field that is missing something (`LoginFlow.submitNp`). The passwords live
-  in the flow's memory only.
+  in the flow's memory only. In a low window the card gets denser until "Save
+  password" is in view (`fit` of `SignInShell`), the rules two by two.
 
   Taken over from Roedy Mail (`apps/web/src/lib/components/signin/SignInNewPassword.svelte`).
 -->
@@ -61,6 +62,8 @@
   onsubmit={() => void flow.submitNp()}
   onblocked={() => void flow.submitNp()}
   reg={targets.reg}
+  fit
+  contentKey={[npErr, np2Err, capsAt, flow.npLocked ? m.login_locked_sr() : note].join('|')}
 >
   {#snippet fields()}
     <!-- Password check, live while typing (it says what "Save password" waits for) -->

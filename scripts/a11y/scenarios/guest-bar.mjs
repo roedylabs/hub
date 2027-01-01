@@ -5,7 +5,7 @@ import { invited, toStep } from './invitation.mjs';
 // A page takes only what the bar leaves of the window, so that its main button stays in view, on the phone at the
 // bottom edge.
 export default (helpers) => {
-  const { mock, fill, submit, underBar, BANNER, INVITE, PASSWORD } = helpers;
+  const { mock, fill, submit, underBar, mainInView, BANNER, INVITE, PASSWORD } = helpers;
   const LINK = { 'GET auth/password/reset/x': { body: { email: 'alex@example.com' } } };
   const EXPIRED = { 'GET invites/x': { body: { ...INVITE, expired: true } } };
   const titled = (page, name) => page.getByRole('heading', { level: 1, name, exact: true }).waitFor();
@@ -89,17 +89,8 @@ export default (helpers) => {
     },
   ];
 
-  /** The page's main button (`selector`) lies inside the window. */
-  const mainInView = async (page, selector) => {
-    const below = await page.evaluate((sel) => {
-      const main = [...document.querySelectorAll(sel)].find((el) => el.getClientRects().length);
-      return main ? main.getBoundingClientRect().bottom - innerHeight : NaN;
-    }, selector);
-    if (!(below <= 0)) throw new Error(`the main button ${below} px below the window's edge`);
-  };
-
   const TONES = ['accent', 'soft', 'dark', 'warning'];
-  return PAGES.map(({ id, path, setup = false, routes = {}, then, main = '.primary' }, i) => ({
+  return PAGES.map(({ id, path, setup = false, routes = {}, then, main }, i) => ({
     id: `banner over ${id}`,
     path,
     opts: mock({
