@@ -422,9 +422,11 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Touch, as on the other guest pages: a long press only shows the pressed state, no menu and no selected text. */
   .error :global(:is(a, button)) {
     touch-action: manipulation;
     -webkit-touch-callout: none;
+    user-select: none;
   }
 
   /* Mobile: brand and kicker in a bar on top */
