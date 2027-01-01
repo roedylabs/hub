@@ -258,7 +258,8 @@ export default (helpers) => {
         const { height } = el.getBoundingClientRect();
         return [height, parseFloat(getComputedStyle(el).getPropertyValue('--app-h'))];
       });
-      if (Math.abs(height - set) > 0.5) throw new Error(`the app is ${height} px high, not ${set}`);
+      // Also when the height is not set at all (`NaN`).
+      if (!(Math.abs(height - set) <= 0.5)) throw new Error(`the app is ${height} px high, not ${set}`);
     }),
     code('login code two apps', 'otp', null, [PHONE, PIXEL]),
     code('login code two apps (laptop)', 'otp', null, [PHONE, PIXEL], undefined, laptop),

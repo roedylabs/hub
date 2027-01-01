@@ -242,7 +242,12 @@ const rests = (page, name) =>
   });
 /** A quiet link shows its tint alone, without a line under its text. */
 const tints = (page, name) =>
-  pressed(page, name, 'link', async (el) => {
+  pressed(page, name, 'link', async (el, before) => {
+    await page.waitForFunction(
+      ([node, from]) => getComputedStyle(node).backgroundColor !== from,
+      [await el.elementHandle(), before.backgroundColor],
+      { timeout: 2000 },
+    );
     const { textDecorationLine } = await el.evaluate(look);
     if (textDecorationLine !== 'none') throw new Error(`“${name}” is underlined under the mouse`);
   });
