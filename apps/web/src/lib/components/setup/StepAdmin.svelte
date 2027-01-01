@@ -71,8 +71,8 @@
   reg={targets.reg}
 >
   {#snippet fields(look: SetupLook, level: number)}
-    {@const table = look.mobile ? mob : desk}
-    {@const x = table[Math.min(level, table.length - 1)]!}
+    {const table = $derived(look.mobile ? mob : desk)}
+    {const x = $derived(table[Math.min(level, table.length - 1)]!)}
     <!-- How the new account will look, filled live while typing (the fields say the same to screen readers). -->
     <PreviewCard
       avatar={{ initials: ini, icon: 'ti-user' }}

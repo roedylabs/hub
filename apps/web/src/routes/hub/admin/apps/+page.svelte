@@ -265,7 +265,7 @@
 
 {#snippet hubCard()}
   <SettingsCard id="hubapp" labelledby="ap-hub" pad="none" {isMobile}>
-    <div class="apps" class:mob={folded}>
+    <div class={['apps', { mob: folded }]}>
       <div class="row st-hub">
         <a class="go" href={resolve('/hub/admin/apps/hub')} aria-label={linkName(hub)}></a>
         <span class="logo" aria-hidden="true"><AppIcon logo={LOGOS.hub} size={44} /></span>
@@ -286,7 +286,7 @@
 {/snippet}
 
 {#snippet mover(r: AppRow, up: boolean)}
-  {@const edge = up ? r.first : r.last}
+  {const edge = $derived(up ? r.first : r.last)}
   <button
     type="button"
     id="ap-mv-{r.slug}-{up ? 'up' : 'down'}"
@@ -303,13 +303,11 @@
 {/snippet}
 
 {#snippet row(r: AppRow)}
-  {@const onText = r.on ? m.apps_switch() : m.apps_status_disabled()}
-  <li class="row st-{r.lines.status.kind}" class:lit={p.lit === r.slug}>
+  {const onText = $derived(r.on ? m.apps_switch() : m.apps_status_disabled())}
+  <li class={['row', `st-${r.lines.status.kind}`, { lit: p.lit === r.slug }]}>
     <a class="go" href={resolve('/hub/admin/apps/[slug]', { slug: r.slug })} aria-label={linkName(r.lines)}></a>
     <span
-      class="tile"
-      class:waiting={!r.paired}
-      class:grey={r.grey}
+      class={['tile', { waiting: !r.paired, grey: r.grey }]}
       style:transform="rotate({r.tilt}deg)"
       aria-hidden="true"
     >
@@ -352,7 +350,7 @@
 
 {#snippet listCard()}
   <SettingsCard id="applist" labelledby="st-h1" pad="none" {isMobile}>
-    <div class="apps" class:mob={folded}>
+    <div class={['apps', { mob: folded }]}>
       <p class="hint"><Icon name="ti-home" /><span>{m.apps_order_hint()}</span></p>
       <ol aria-label={m.apps_list_label()}>
         {#each rows as r (r.slug)}
@@ -405,8 +403,8 @@
 
 <!-- One dialog: "Add app" and then, in its place, the app's pairing code. -->
 {#snippet addDialog(mobile: boolean)}
-  {@const f = p.add}
-  {@const code = p.shown}
+  {const f = $derived(p.add)}
+  {const code = $derived(p.shown)}
   {#if f || code}
     <SettingsFormDialog
       icon={code ? 'ti-key' : 'ti-plus'}

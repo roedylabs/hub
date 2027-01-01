@@ -65,8 +65,8 @@
   reg={targets.reg}
 >
   {#snippet fields(look: SetupLook, level: number)}
-    {@const table = look.mobile ? mob : desk}
-    {@const tile = table[Math.min(level, table.length - 1)]!.tile}
+    {const table = $derived(look.mobile ? mob : desk)}
+    {const tile = $derived(table[Math.min(level, table.length - 1)]!.tile)}
     <!-- Password check, live while typing; the rules stay at every level (they say what Continue waits for). -->
     <PasswordCheck password={flow.pw} confirm={flow.pw2} rulesId="su-pw-rules" {tile} narrow={look.mobile} />
 

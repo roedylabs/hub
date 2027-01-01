@@ -235,7 +235,7 @@
 </script>
 
 {#snippet avatar(r: UserRow)}
-  <span class="av" class:locked={r.state === 'locked'} style:background={r.bg} style:color={r.fg} aria-hidden="true">
+  <span class={['av', { locked: r.state === 'locked' }]} style:background={r.bg} style:color={r.fg} aria-hidden="true">
     {#if r.photo}<img src={r.photo} alt="" />{:else}{r.initials}{/if}
     {#if r.online}<span class="online"></span>{/if}
   </span>
@@ -251,7 +251,7 @@
 {/snippet}
 
 {#snippet row(r: UserRow)}
-  <li class="row" class:sel={r.sel} class:mob={folded}>
+  <li class={['row', { sel: r.sel, mob: folded }]}>
     <a class="go" href={resolve('/hub/admin/users/[id]', { id: r.id })} aria-label={r.aria}></a>
     <!-- One check box in both forms: it keeps the focus while the window is made smaller or wider. -->
     <span class="ck">
@@ -271,9 +271,7 @@
       >
         {#if folded}
           <span
-            class="mav"
-            class:on={r.sel}
-            class:locked={r.state === 'locked' && !r.sel}
+            class={['mav', { on: r.sel, locked: r.state === 'locked' && !r.sel }]}
             style:background={r.sel ? undefined : r.bg}
             style:color={r.sel ? undefined : r.fg}
             aria-hidden="true"
@@ -282,7 +280,7 @@
             {#if r.online}<span class="online"></span>{/if}
           </span>
         {:else}
-          <span class="box" class:on={r.sel} aria-hidden="true"><Icon name="ti-check" /></span>
+          <span class={['box', { on: r.sel }]} aria-hidden="true"><Icon name="ti-check" /></span>
         {/if}
       </button>
     </span>
@@ -332,9 +330,9 @@
 
 {#snippet list()}
   <SettingsCard id="people" labelledby="st-h1" pad="none" {isMobile}>
-    <div class="people" class:mob={isMobile}>
+    <div class={['people', { mob: isMobile }]}>
       <div class="tools">
-        <div class="search" class:q={!!v.q}>
+        <div class={['search', { q: !!v.q }]}>
           <label for="ad-q" class="sr-only">{m.users_search_label()}</label>
           <span class="sicon" aria-hidden="true"><Icon name="ti-search" /></span>
           <input
@@ -377,17 +375,14 @@
               {@attach tooltip(() => m.users_select_all())}
               onclick={v.all.toggle}
             >
-              <span class="box" class:on={v.all.on !== false} aria-hidden="true"><Icon name={v.all.icon} /></span>
+              <span class={['box', { on: v.all.on !== false }]} aria-hidden="true"><Icon name={v.all.icon} /></span>
             </button>
           </span>
           {#each v.heads as h (h.key)}
             <span class="hcell">
               <button
                 type="button"
-                class="sort"
-                class:on={h.on}
-                class:asc={h.asc}
-                class:first={h.key === 'name'}
+                class={['sort', { on: h.on, asc: h.asc, first: h.key === 'name' }]}
                 aria-pressed={h.on}
                 aria-label={h.aria}
                 onclick={h.sort}
@@ -478,7 +473,7 @@
   them on the phone); the light pill on the phone too, there without its shadow.
 -->
 {#snippet accessBox(menus: AccessMenu[], mobile: boolean)}
-  <div class="abox" class:mob={mobile}>
+  <div class={['abox', { mob: mobile }]}>
     {#each menus as a, i (a.slug)}
       <div class="arow">
         <div class="aapp">
@@ -511,7 +506,7 @@
 
 {#snippet inviteDialog(mobile: boolean)}
   {#if v.invite}
-    {@const f = v.invite}
+    {const f = $derived(v.invite)}
     <SettingsFormDialog
       icon="ti-user-plus"
       title={m.users_invite_title()}
@@ -530,9 +525,9 @@
         <label id="ad-em-l" for="ad-em" class="flabel">{m.users_invite_emails()}</label>
         <!-- The frame only forwards a click beside the chips to the field, which has the keyboard. -->
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="emails" class:bad={f.errs.length > 0} class:mob={mobile} onclick={boxClick}>
+        <div class={['emails', { bad: f.errs.length > 0, mob: mobile }]} onclick={boxClick}>
           {#each f.chips as c (c.email)}
-            <span class="chip" class:bad={c.bad}>
+            <span class={['chip', { bad: c.bad }]}>
               {#if c.bad}<Icon name="ti-alert-circle" />{/if}
               <span class="ctext">{c.email}</span>
               <button
@@ -592,7 +587,7 @@
       </div>
       <div class="fgroup boxed">
         <span id="ad-r-l" class="flabel">{m.users_invite_role()}</span>
-        <div class="roles" class:mob={mobile} role="radiogroup" aria-labelledby="ad-r-l" {@attach radiogroup()}>
+        <div class={['roles', { mob: mobile }]} role="radiogroup" aria-labelledby="ad-r-l" {@attach radiogroup()}>
           {#each f.roles as r (r.role)}
             <SettingsRow
               id="inv-r-{r.role}"
@@ -624,7 +619,7 @@
 
 {#snippet resultDialog(mobile: boolean)}
   {#if v.result}
-    {@const r = v.result}
+    {const r = $derived(v.result)}
     <SettingsFormDialog
       icon={r.icon}
       tile={r.off ? { bg: 'var(--surface2)', fg: 'var(--fg)' } : { bg: 'var(--honey)', fg: 'var(--honey-ink)' }}
@@ -641,14 +636,14 @@
         <span id="ad-res-l" class="flabel">{m.users_res_label()}</span>
         <ul class="res" aria-labelledby="ad-res-l">
           {#each r.rows as x (x.id)}
-            <li class:mob={mobile}>
+            <li class={{ mob: mobile }}>
               <div class="rmain">
-                <span class="rtile" class:off={r.off} aria-hidden="true">
+                <span class={['rtile', { off: r.off }]} aria-hidden="true">
                   <Icon name={r.off ? 'ti-mail-off' : 'ti-alert-circle'} />
                 </span>
                 <span class="rtext">
                   <span class="remail">{x.email}</span>
-                  <span class="rst" class:off={r.off}>{r.off ? m.users_res_not_mailed() : m.users_unsent()}</span>
+                  <span class={['rst', { off: r.off }]}>{r.off ? m.users_res_not_mailed() : m.users_unsent()}</span>
                 </span>
               </div>
               <div class="rbtns">
@@ -671,7 +666,7 @@
 
 {#snippet accessDialog(mobile: boolean)}
   {#if v.bulkAccess}
-    {@const b = v.bulkAccess}
+    {const b = $derived(v.bulkAccess)}
     <SettingsFormDialog
       icon="ti-grid-dots"
       title={b.title}
@@ -711,8 +706,7 @@
         <button
           id="ad-rl-{i}"
           type="button"
-          class="ropt"
-          class:on={o.on}
+          class={['ropt', { on: o.on }]}
           role="option"
           aria-selected={o.on}
           onclick={() => pickRole(o)}

@@ -64,8 +64,7 @@
   <div class="actions">
     <button
       type="button"
-      class="pill"
-      class:done
+      class={['pill', { done }]}
       aria-label={done ? m.invite_copied() : m.setup_codes_copy_label()}
       onclick={() => void copyCodes()}
     >

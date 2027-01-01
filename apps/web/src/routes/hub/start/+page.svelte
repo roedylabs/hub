@@ -63,7 +63,7 @@
 
 <svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 
-<div class="page" class:mobile={isMobile} class:tight={isMobile && ui.isTight}>
+<div class={['page', { mobile: isMobile, tight: isMobile && ui.isTight }]}>
   <h1>{v.greeting}</h1>
   <p class="lead">{v.lead}</p>
 
@@ -82,7 +82,7 @@
   <ul class="tiles">
     {#each tiles as t, i (t.key)}
       <!-- The name is the link; it covers the whole tile (`::after`), the rest describes it. -->
-      <li class="tile" class:offline={t.offline} style:animation-delay="{60 * i}ms">
+      <li class={['tile', { offline: t.offline }]} style:animation-delay="{60 * i}ms">
         <span class="icon">
           {#if 'app' in t.icon}
             <span class="mark"><AppIcon logo={LOGOS[t.icon.app]} size="100%" /></span>

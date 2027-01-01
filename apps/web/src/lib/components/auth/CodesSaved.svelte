@@ -31,9 +31,7 @@
   <button
     type="button"
     role="checkbox"
-    class="saved"
-    class:on={saved}
-    class:bad={error}
+    class={['saved', { on: saved, bad: error }]}
     aria-checked={saved ? 'true' : 'false'}
     aria-invalid={error ? 'true' : 'false'}
     aria-describedby={error ? errId : undefined}

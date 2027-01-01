@@ -207,7 +207,7 @@
     >
       <!-- The hub's entries: the role decides, no menu. -->
       {#each u.hub as h, i (h.app)}
-        <div class:no={!h.open}>
+        <div class={{ no: !h.open }}>
           <SettingsRow
             id="acc-hub-{h.app}"
             first={i === 0}
@@ -315,7 +315,7 @@
 
 {#snippet security()}
   {#if u?.security}
-    {@const s = u.security}
+    {const s = $derived(u.security)}
     <SettingsCard
       id="usec"
       title={m.users_sec_title()}
@@ -398,7 +398,7 @@
 
 {#snippet invitation()}
   {#if u?.invitation}
-    {@const inv = u.invitation}
+    {const inv = $derived(u.invitation)}
     <SettingsCard
       id="uinv"
       title={m.users_invitation()}
@@ -477,7 +477,7 @@
 
 {#snippet account()}
   {#if u?.account}
-    {@const a = u.account}
+    {const a = $derived(u.account)}
     <SettingsCard
       id="uacct"
       title={m.users_account()}

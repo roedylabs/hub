@@ -948,8 +948,8 @@
     {/key}
   {/if}
   {#if ui.confirm}
-    {@const request = ui.confirm}
-    {@const cf = confirmValues(request, true)}
+    {const request = $derived(ui.confirm)}
+    {const cf = $derived(confirmValues(request, true))}
     <!-- Its own instance per request: the typed word and the focus start anew. -->
     {#key request}
       <SettingsDialog
@@ -994,7 +994,7 @@
     both: the page stays mounted across the breakpoint (unsaved inputs stay). "Access denied" comes without the
     sidebar, Back leads home.
   -->
-  <div class="app" class:mobile={ui.isMobile}>
+  <div class={['app', { mobile: ui.isMobile }]}>
     {@render notices()}
     {#if !ui.isMobile}
       <Header

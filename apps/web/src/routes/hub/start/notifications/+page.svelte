@@ -205,8 +205,8 @@
 {#snippet filters()}
   <div class="filters no-scrollbar" role="radiogroup" {@attach radiogroup()} aria-label={m.nav_notifications()}>
     {#each choices as choice (choice.id)}
-      {@const on = choice.id === inbox.filter}
-      <button type="button" class="chip" class:on role="radio" aria-checked={on} onclick={() => filterBy(choice.id)}>
+      {const on = $derived(choice.id === inbox.filter)}
+      <button type="button" class={['chip', { on }]} role="radio" aria-checked={on} onclick={() => filterBy(choice.id)}>
         {choice.label} <span class="count">{choice.count}</span>
       </button>
     {/each}
@@ -221,8 +221,8 @@
 {/snippet}
 
 {#snippet content(n: NotificationItem)}
-  {@const source = sourceOf(n, t)}
-  <span class="tile" class:danger={!n.app && n.topic === 'security'} aria-hidden="true">
+  {const source = $derived(sourceOf(n, t))}
+  <span class={['tile', { danger: !n.app && n.topic === 'security' }]} aria-hidden="true">
     {#if n.app?.icon}
       <img src={n.app.icon} alt="" width="28" height="28" decoding="async" />
     {:else}
@@ -245,7 +245,7 @@
   </span>
 {/snippet}
 
-<div class="page" class:mobile={isMobile} class:narrow={ui.isNarrow} class:tight={isMobile && ui.isTight}>
+<div class={['page', { mobile: isMobile, narrow: ui.isNarrow, tight: isMobile && ui.isTight }]}>
   <div class="head" bind:this={head}>
     <div class="line">
       <h1>{m.nav_notifications()}</h1>
@@ -305,15 +305,18 @@
               <li data-row={n.id}>
                 {#if n.link}
                   <!-- eslint-disable svelte/no-navigation-without-resolve -- an address of the hub or of an app, as the notification came with it -->
-                  <a class="open" class:unread={!n.read} href={n.link} onclick={() => act(() => inbox.markRead(n.id))}>
+                  <a
+                    class={['open', { unread: !n.read }]}
+                    href={n.link}
+                    onclick={() => act(() => inbox.markRead(n.id))}
+                  >
                     {@render content(n)}
                   </a>
                   <!-- eslint-enable svelte/no-navigation-without-resolve -->
                 {:else}
                   <button
                     type="button"
-                    class="open"
-                    class:unread={!n.read}
+                    class={['open', { unread: !n.read }]}
                     onclick={() => act(() => inbox.markRead(n.id))}
                   >
                     {@render content(n)}

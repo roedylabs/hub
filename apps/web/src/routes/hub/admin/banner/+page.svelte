@@ -240,7 +240,7 @@
     </SettingsRow>
     <SettingsRow id="bnends" bare label={m.bn_ends()} {editorPad} {isMobile}>
       {#snippet editor()}
-        {@const error = errorAt('ends')}
+        {const error = $derived(errorAt('ends'))}
         <SettingsField
           id="bn-ends"
           type="datetime-local"
@@ -270,8 +270,8 @@
 {/snippet}
 
 {#snippet textEditor(name: 'title' | 'text' | 'label', label: string, hint: string, placeholder: string)}
-  {@const key = `${name}_${p.lang}` as const}
-  {@const error = errorAt(key)}
+  {const key = $derived(`${name}_${p.lang}` as const)}
+  {const error = $derived(errorAt(key))}
   <SettingsField
     id="bn-{name}"
     {label}
@@ -307,7 +307,7 @@
     </SettingsRow>
     <SettingsRow id="bnfields" bare label={m.bn_tab_content()} {editorPad} {isMobile}>
       {#snippet editor()}
-        {@const error = errorAt('link')}
+        {const error = $derived(errorAt('link'))}
         <div class="fields">
           {@render textEditor('title', m.bn_field_title(), m.bn_field_title_hint(), titleInstead)}
           {@render textEditor('text', m.bn_field_text(), m.bn_field_text_hint(), textInstead)}
@@ -347,14 +347,18 @@
   >
     <SettingsRow id="bntone" first label={m.bn_color()} {isMobile}>
       {#snippet extra()}
-        <div class="tones" class:mob={isMobile} role="radiogroup" aria-labelledby="st-l-bntone" {@attach radiogroup()}>
+        <div
+          class={['tones', { mob: isMobile }]}
+          role="radiogroup"
+          aria-labelledby="st-l-bntone"
+          {@attach radiogroup()}
+        >
           {#each TONES as option (option)}
-            {@const chosen = option === tone}
-            {@const colors = toneColors(option)}
+            {const chosen = $derived(option === tone)}
+            {const colors = $derived(toneColors(option))}
             <button
               type="button"
-              class="tone"
-              class:on={chosen}
+              class={['tone', { on: chosen }]}
               role="radio"
               aria-checked={chosen}
               onclick={() => {
@@ -376,13 +380,17 @@
     </SettingsRow>
     <SettingsRow id="bnicon" label={m.bn_symbol()} {isMobile}>
       {#snippet extra()}
-        <div class="icons" class:mob={isMobile} role="radiogroup" aria-labelledby="st-l-bnicon" {@attach radiogroup()}>
+        <div
+          class={['icons', { mob: isMobile }]}
+          role="radiogroup"
+          aria-labelledby="st-l-bnicon"
+          {@attach radiogroup()}
+        >
           {#each BN_ICONS as [option, label] (option)}
-            {@const chosen = option === icon}
+            {const chosen = $derived(option === icon)}
             <button
               type="button"
-              class="icon"
-              class:on={chosen}
+              class={['icon', { on: chosen }]}
               role="radio"
               aria-checked={chosen}
               aria-label={label()}

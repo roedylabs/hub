@@ -108,9 +108,7 @@
 {#snippet scheme()}
   <SettingsCard id="scheme" title={m.appearance_tab_mode()} desc={m.appearance_mode_desc()} index={0} {isMobile}>
     <div
-      class="modes"
-      class:mob={isMobile}
-      class:tight={ui.isTight && !ui.isWide}
+      class={['modes', { mob: isMobile, tight: ui.isTight && !ui.isWide }]}
       role="radiogroup"
       aria-labelledby="st-g-scheme"
       {@attach radiogroup()}
@@ -118,8 +116,7 @@
       {#each v.modeCards as c (c.name)}
         <button
           type="button"
-          class="mode"
-          class:on={c.on}
+          class={['mode', { on: c.on }]}
           role="radio"
           aria-checked={c.on}
           tabindex={c.on ? 0 : -1}

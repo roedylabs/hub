@@ -9,8 +9,8 @@
 
 <Page />
 {#if ui.confirm}
-  {@const request = ui.confirm}
-  {@const cf = confirmValues(request, true)}
+  {const request = $derived(ui.confirm)}
+  {const cf = $derived(confirmValues(request, true))}
   <SettingsDialog
     icon={cf.icon}
     title={cf.title}

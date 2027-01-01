@@ -38,8 +38,7 @@
     <input
       {id}
       type="text"
-      class:prefixed={!!prefix}
-      class:err={!!error}
+      class={{ prefixed: !!prefix, err: !!error }}
       {inputmode}
       bind:value={() => value, oninput}
       {placeholder}

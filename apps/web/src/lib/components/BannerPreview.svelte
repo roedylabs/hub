@@ -32,7 +32,7 @@
   );
 </script>
 
-<div class="preview" class:mob={isMobile} class:tight={isMobile && ui.isTight} aria-hidden="true">
+<div class={['preview', { mob: isMobile, tight: isMobile && ui.isTight }]} aria-hidden="true">
   <div class="screen">
     <div
       class="bar"

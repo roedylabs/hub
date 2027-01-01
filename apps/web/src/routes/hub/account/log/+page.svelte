@@ -378,7 +378,7 @@
     {isMobile}
   >
     {#each c.entries as e, i (e.id)}
-      {@const s = shown(e)}
+      {const s = $derived(shown(e))}
       <SettingsRow
         id="ev-{e.id}"
         first={i === 0}

@@ -52,8 +52,8 @@
         </span>{/if}
     </span>
     <div class="who">
-      <span class="who-name" class:empty={first.empty}>{first.text}</span>
-      <span class="who-email" class:empty={second.empty}>{second.text}</span>
+      <span class={['who-name', { empty: first.empty }]}>{first.text}</span>
+      <span class={['who-email', { empty: second.empty }]}>{second.text}</span>
       {#if chip && narrow}{@render chipEl(chip, 'in')}{/if}
     </div>
     {#if chip && !narrow}{@render chipEl(chip, 'top')}{/if}

@@ -24,7 +24,7 @@
   });
 </script>
 
-<div class="group" class:mob={isMobile} role="group" aria-labelledby="ap-code-l">
+<div class={['group', { mob: isMobile }]} role="group" aria-labelledby="ap-code-l">
   <span id="ap-code-l" class="label">{m.apps_code_label()}</span>
   <div class="code">
     <!-- Nothing between the groups but their hyphens: a space would be selected and read out too. -->
