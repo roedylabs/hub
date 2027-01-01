@@ -81,13 +81,12 @@
   reg={targets.reg}
 >
   {#snippet fields(look: SetupLook, level: number)}
-    {@const table = look.mobile ? mob : desk}
-    {@const x = table[Math.min(level, table.length - 1)]!}
+    {const table = $derived(look.mobile ? mob : desk)}
+    {const x = $derived(table[Math.min(level, table.length - 1)]!)}
     <!-- Here, not in the intro: the densest level has none. -->
     {#if loading}<p class="sr-only">{m.invite_loading()}</p>{/if}
     <div
-      class="inv"
-      class:loading
+      class={['inv', { loading }]}
       aria-busy={loading ? 'true' : undefined}
       style:--av="{x.av}px"
       style:--av-r="{Math.round(x.av * 0.34)}px"

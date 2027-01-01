@@ -88,7 +88,7 @@
         aria-busy={flow.resending ? 'true' : 'false'}
         onclick={() => void flow.resend()}
       >
-        <span class="ri" class:spin={flow.resending}><Icon name={resendIcon} /></span>
+        <span class={['ri', { spin: flow.resending }]}><Icon name={resendIcon} /></span>
         <span>{flow.resendLabel}</span>
       </button>
     </div>

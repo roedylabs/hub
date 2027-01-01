@@ -125,21 +125,18 @@
 </script>
 
 <div
-  class="fld"
-  class:mobile
-  class:tight={ui.isTight}
+  class={['fld', { mobile, tight: ui.isTight }]}
   style:--app-h={mobile ? '52px' : '58px'}
   style:--app-op={locked ? 0.45 : 1}
 >
   <span id="si-app-l" class="lbl">{label}</span>
   {#if apps.length > 1}
-    <div class="pop" class:open {onfocusout}>
+    <div class={['pop', { open }]} {onfocusout}>
       <button
         bind:this={button}
         id="si-app"
         type="button"
-        class="pick"
-        class:open
+        class={['pick', { open }]}
         aria-haspopup="listbox"
         aria-expanded={open ? 'true' : 'false'}
         aria-labelledby="si-app-l si-app-v si-app-s"
@@ -167,12 +164,11 @@
           onmousedown={(e) => e.preventDefault()}
         >
           {#each apps as app, i (app.id)}
-            {@const on = app.id === current?.id}
+            {const on = $derived(app.id === current?.id)}
             <button
               id="si-app-o-{i}"
               type="button"
-              class="opt"
-              class:on
+              class={['opt', { on }]}
               role="option"
               tabindex="-1"
               aria-selected={on ? 'true' : 'false'}

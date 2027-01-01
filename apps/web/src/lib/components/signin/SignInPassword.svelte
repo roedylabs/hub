@@ -137,7 +137,7 @@
       <label class="stay">
         <span class="cb-wrap">
           <input type="checkbox" name="remember" checked={flow.remember} onchange={onStay} disabled={locked} />
-          <span class="cb" class:on={flow.remember} aria-hidden="true"><Icon name="ti-check" /></span>
+          <span class={['cb', { on: flow.remember }]} aria-hidden="true"><Icon name="ti-check" /></span>
         </span>
         <span class="stay-label">{m.login_remember()}</span>
       </label>

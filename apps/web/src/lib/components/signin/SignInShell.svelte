@@ -198,9 +198,7 @@
     <button
       type="submit"
       form="si-form"
-      class="primary"
-      class:mobile
-      class:off
+      class={['primary', { mobile, off }]}
       aria-disabled={off || busy ? 'true' : 'false'}
       aria-busy={busy ? 'true' : 'false'}
     >
@@ -208,16 +206,14 @@
     </button>
   {:else if primary?.href}
     <!-- eslint-disable svelte/no-navigation-without-resolve -- the page passes a resolve() result -->
-    <a class="primary" class:mobile href={primary.href} onclick={plainClick(primary.onclick)}>
+    <a class={['primary', { mobile }]} href={primary.href} onclick={plainClick(primary.onclick)}>
       {@render primaryInner(primary)}
     </a>
     <!-- eslint-enable svelte/no-navigation-without-resolve -->
   {:else if primary}
     <button
       type="button"
-      class="primary"
-      class:mobile
-      class:off
+      class={['primary', { mobile, off }]}
       aria-disabled={off || busy ? 'true' : undefined}
       aria-busy={busy ? 'true' : undefined}
       onclick={() => {
@@ -232,11 +228,9 @@
 {#snippet content(look: SetupLook)}
   <div class="body" style:--f-ctl="54px">
     <div class="hero" style:margin-top={look.mobile ? '0' : '26px'}>
-      <span class="float" class:on={tile.float}>
+      <span class={['float', { on: tile.float }]}>
         <span
-          class="tile"
-          class:bad={tile.bad}
-          class:ok={tile.ok}
+          class={['tile', { bad: tile.bad, ok: tile.ok }]}
           aria-hidden="true"
           style:--sage={tile.ok ? PALETTE.sage[0] : undefined}
           style:--sage-ink={tile.ok ? PALETTE.sage[1] : undefined}

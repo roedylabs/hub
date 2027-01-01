@@ -43,7 +43,7 @@
 <svelte:window {onkeydown} />
 
 {#if flow.pkSupported}
-  <div class="pk {look}" class:mobile class:tight={ui.isTight}>
+  <div class={['pk', look, { mobile, tight: ui.isTight }]}>
     {#if look === 'pill'}
       <div class="or" aria-hidden="true">
         <span class="line"></span><span>{m.login_or()}</span><span class="line"></span>
@@ -51,8 +51,7 @@
     {/if}
     <button
       type="button"
-      class="btn"
-      class:off
+      class={['btn', { off }]}
       bind:this={button}
       {onclick}
       aria-disabled={off || busy ? 'true' : undefined}

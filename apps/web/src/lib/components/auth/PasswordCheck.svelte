@@ -60,7 +60,7 @@
   const [sage, sageInk] = PALETTE.sage;
 </script>
 
-<div class="check" class:compact style:--sage={sage} style:--sage-ink={sageInk}>
+<div class={['check', { compact }]} style:--sage={sage} style:--sage-ink={sageInk}>
   <div class="meter" style:padding={compact ? '12px 16px' : roomy ? '14px 18px' : '10px 14px'}>
     <span
       class="tile s{score}"
@@ -93,7 +93,7 @@
     style:padding={compact ? '10px 12px 12px' : roomy ? '12px 14px 14px' : '9px 10px 10px'}
   >
     {#each rules as rule (rule.id)}
-      <li class:ok={rule.ok && !rule.bad} class:bad={rule.bad}>
+      <li class={{ ok: rule.ok && !rule.bad, bad: rule.bad }}>
         <span class="dot"><Icon name="ti-check" /></span>
         <span>{rule.label}</span><span class="sr-only">
           : {rule.ok && !rule.bad ? m.setup_pw_rule_met() : m.setup_pw_rule_open()}
