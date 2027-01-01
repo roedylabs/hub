@@ -10,6 +10,7 @@ const SHAPES = {
 
 const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
 const iconUrl = (slug) => `/api/v1/apps/${slug}/icon.svg?v=0123456789abcdef`;
+const sourceOf = (slug) => ({ url: `https://github.com/example/${slug}`, license: 'AGPL-3.0' });
 const entryIconUrl = (slug, id) => `/api/v1/apps/${slug}/entries/${id}/icon.svg?v=0123456789abcdef`;
 /** Entries of the paired app Mail in the administration: its inbox and its calendar. */
 const MAIL_ENTRIES = [
@@ -37,7 +38,7 @@ const asItself = (app) => ({
   ],
 });
 
-/** Tiles of the home page. */
+/** Tiles of the home page; Notes does not say where its source code is. */
 export const HOME_APPS = [
   {
     slug: 'mail',
@@ -47,6 +48,7 @@ export const HOME_APPS = [
     icon: iconUrl('mail'),
     status: 'online',
     search: true,
+    source: sourceOf('mail'),
   },
   {
     slug: 'calendar',
@@ -56,6 +58,7 @@ export const HOME_APPS = [
     icon: iconUrl('calendar'),
     status: 'online',
     search: true,
+    source: sourceOf('calendar'),
   },
   {
     slug: 'notes',
@@ -65,6 +68,7 @@ export const HOME_APPS = [
     icon: iconUrl('notes'),
     status: 'offline',
     search: false,
+    source: null,
   },
 ].map(asItself);
 
@@ -93,7 +97,7 @@ const paired = (slug, name, description, over = {}) => ({
   icon: iconUrl(slug),
   search: false,
   entries: [],
-  source: { url: `https://github.com/example/${slug}`, license: 'AGPL-3.0' },
+  source: sourceOf(slug),
   licenses: true,
   roles: roles(description),
   access_default: 'all',

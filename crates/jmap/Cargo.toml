@@ -10,7 +10,7 @@ keywords = ["roedy", "jmap", "email", "rfc8620", "rfc8621"]
 categories = ["email", "api-bindings", "network-programming"]
 # Published on crates.io with the hub's release (scripts/packages.sh).
 publish = true
-include = ["/src", "/README.md"]
+include = ["/src", "/README.md", "/LICENSE"]
 
 # Copy of Roedy Mail's `crates/jmap` (same versions), trimmed to sending.
 [dependencies]

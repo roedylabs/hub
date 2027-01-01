@@ -221,6 +221,7 @@ export function homeApp(over: Partial<Omit<HomeApp, 'entries'>> = {}): HomeApp {
     icon: '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
     status: 'online' as const,
     search: false,
+    source: { url: 'https://github.com/example/mail', license: 'AGPL-3.0' },
     ...over,
   };
   const { name, description, url, icon, search } = app;
@@ -250,6 +251,7 @@ export function homeEntriesApp(over: Partial<HomeApp> = {}): HomeApp {
     icon: '/api/v1/apps/webmail/icon.svg?v=0123456789abcdef',
     status: 'online',
     search: false,
+    source: { url: 'https://git.example.com/webmail', license: 'MIT' },
     entries: [
       homeEntry('webmail', 'mail', 'Mail'),
       homeEntry('webmail', 'calendar', 'Calendar'),

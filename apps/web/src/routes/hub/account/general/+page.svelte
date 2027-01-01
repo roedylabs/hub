@@ -9,9 +9,18 @@
   column below it); phone: one stack, the segments across their row, the
   switches beside their text. The keyboard shortcuts are there on the phone
   too: a narrow window has a keyboard, and the setting is the account's.
+
+  Under them Source code, for everyone who uses the hub, as its license
+  (AGPL-3.0) wants of whoever runs a changed one: a row that leads there for
+  the hub, whose address comes with the public configuration, and one for each
+  of the user's apps that says where its own is. The apps come in under the
+  hub's row once they are loaded (`myApps`, again when the connection is back);
+  without them it stays at what there is.
 -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import {
+    network,
     SettingsCard,
     SettingsPage,
     SettingsRow,
@@ -22,8 +31,17 @@
     type SettingsCardSlot,
     type UndoDelay,
   } from '@roedy/ui';
+  import { LOGOS } from '#lib/brand.ts';
+  import SourceRow from '#lib/components/SourceRow.svelte';
   import { m } from '#lib/paraglide/messages.js';
+  import { myApps } from '#lib/state/my-apps.svelte.ts';
   import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
+  import { session } from '#lib/state/session.svelte.ts';
+
+  onMount(() => {
+    void myApps.load();
+    return network.onReturn(() => void myApps.load());
+  });
 
   const isMobile = $derived(ui.isMobile);
   const values = $derived(prefs.values);
@@ -42,6 +60,7 @@
   const cards: SettingsCardSlot[] = [
     { key: 'beh', col: 'L', card: behavior },
     { key: 'dev', col: 'R', card: developer },
+    { key: 'src', col: 'R', card: source },
   ];
 </script>
 
@@ -93,6 +112,33 @@
         />
       {/snippet}
     </SettingsRow>
+  </SettingsCard>
+{/snippet}
+
+{#snippet source()}
+  <SettingsCard id="src" title={m.general_source()} desc={m.general_source_desc()} index={2} {isMobile}>
+    {#if session.config?.source}
+      <SourceRow
+        id="src-hub"
+        first
+        name={session.appName}
+        source={session.config.source}
+        tile={{ logo: LOGOS.hub }}
+        {isMobile}
+      />
+    {/if}
+    <!-- Each app as a whole, whatever entries it has: they share its source code. -->
+    {#each myApps.apps as app (app.slug)}
+      {#if app.source}
+        <SourceRow
+          id="src-{app.slug}"
+          name={app.name}
+          source={app.source}
+          tile={{ icon: 'ti-apps', img: app.icon, bg: 'transparent', shadow: 'none' }}
+          {isMobile}
+        />
+      {/if}
+    {/each}
   </SettingsCard>
 {/snippet}
 

@@ -1,11 +1,13 @@
 // Account › General on the frame's cards: Behavior and Developer as rows, every choice saved through `PUT settings`,
-// "Saved" once the server saved it.
+// "Saved" once the server saved it; and where the source code of the hub and the user's apps is.
 import { fireEvent, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import { m } from '#lib/paraglide/messages.js';
+import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { prefs, type Settings } from '#lib/state/prefs.svelte.ts';
+import { homeApp, homeEntriesApp } from '#lib/test/apps.ts';
 import { renderSignedIn, resetSignedIn, setPhone, type ApiRoutes, type Role } from '#lib/test/signed-in.ts';
 import Page from './+page.svelte';
 
@@ -70,14 +72,19 @@ async function quiet() {
 
 afterEach(() => {
   resetSignedIn();
+  myApps.reset();
 });
 
 describe('General page', () => {
-  it('shows its heading and two cards: behavior and developer', async () => {
+  it('shows its heading and three cards: behavior, developer and the source code', async () => {
     const view = await loaded();
     expect(view.getByRole('heading', { level: 1 })).toHaveTextContent('General');
     expect(view.getByText('Behavior in the hub and all apps.')).toBeInTheDocument();
-    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Behavior', 'Developer']);
+    expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Behavior',
+      'Developer',
+      'Source code',
+    ]);
     const behavior = view.getByRole('region', { name: 'Behavior' });
     expect(behavior).toHaveTextContent('Confirmations and notices while you work.');
     expect(within(behavior).getAllByRole('switch')).toEqual([
@@ -331,6 +338,7 @@ describe('General page', () => {
     expect(view.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       m.general_tab_behavior({}, german),
       m.general_tab_developer({}, german),
+      m.general_source({}, german),
     ]);
     expect(view.getByText(m.general_behavior_desc({}, german))).toBeInTheDocument();
     expect(view.getByText(m.general_developer_desc({}, german))).toBeInTheDocument();
@@ -346,5 +354,95 @@ describe('General page', () => {
     expect(three).toHaveTextContent('3 s');
     await fireEvent.click(three!);
     await vi.waitFor(() => expect(ui.toast?.text).toBe(m.general_saved({}, german)));
+  });
+});
+
+describe('General page: where the source code is', () => {
+  const HUB = ['Roedy Hub', 'Under the AGPL-3.0 license, on GitHub.', 'https://github.com/roedylabs/hub'];
+  const MAIL = ['Mail', 'Under the AGPL-3.0 license, on GitHub.', 'https://github.com/example/mail'];
+  const WEBMAIL = ['Webmail', 'Under the MIT license, on git.example.com.', 'https://git.example.com/webmail'];
+  const words = (e: Element | null) => (e?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  /** The rows of the card: whose source code it is, what it says about it and where it leads. */
+  const rows = (view: Awaited<ReturnType<typeof loaded>>, title = 'Source code') =>
+    [...view.getByRole('region', { name: title }).querySelectorAll('.row')].map((row) => [
+      words(row.querySelector('.lbl')),
+      words(row.querySelector('.desc')),
+      row.querySelector('a')?.getAttribute('href'),
+    ]);
+  const lists = (...apps: ReturnType<typeof homeApp>[]) => ({ body: { apps } });
+
+  it.each(['user', 'admin'] as const)('names the hub, then each app as a whole, for every role (%s)', async (role) => {
+    const view = await loaded(
+      { 'GET apps': [lists(homeEntriesApp(), homeApp({ slug: 'wiki', name: 'Wiki', source: null }), homeApp())] },
+      {},
+      role,
+    );
+    // In the order of the user's apps, without the one that does not say.
+    await vi.waitFor(() => expect(rows(view)).toEqual([HUB, WEBMAIL, MAIL]));
+    const card = view.getByRole('region', { name: 'Source code' });
+    expect(card).toHaveTextContent('Where the source code of Roedy Hub and your apps is.');
+    // The hub's logo, then the icons of the apps, not those of their entries.
+    expect([...card.querySelectorAll('.row')].map((r) => r.querySelector('img')?.getAttribute('src') ?? null)).toEqual([
+      null,
+      '/api/v1/apps/webmail/icon.svg?v=0123456789abcdef',
+      '/api/v1/apps/mail/icon.svg?v=0123456789abcdef',
+    ]);
+    const links = within(card).getAllByRole('link');
+    expect(links.map((a) => a.getAttribute('target'))).toEqual(['_blank', '_blank', '_blank']);
+    expect(links[1]).toHaveAccessibleName(/^Source code of Webmail/);
+  });
+
+  it('shows the hub at once and adds the apps when they come', async () => {
+    const apps = waiting(lists(homeApp()));
+    const view = await loaded({ 'GET apps': [apps.route] });
+    expect(rows(view)).toEqual([HUB]);
+    apps.answer();
+    await vi.waitFor(() => expect(rows(view)).toEqual([HUB, MAIL]));
+  });
+
+  it('leads to the source code that the operator of a changed hub names', () => {
+    const view = renderSignedIn(Page, {
+      role: 'user',
+      config: { source: { url: 'https://git.example.com/hub', license: 'AGPL-3.0' } },
+    });
+    expect(rows(view)).toEqual([
+      ['Roedy Hub', 'Under the AGPL-3.0 license, on git.example.com.', 'https://git.example.com/hub'],
+    ]);
+  });
+
+  it('keeps what there is when the apps do not load, and loads them once the connection is back', async () => {
+    const view = await loaded({ 'GET apps': [FAILS, lists(homeApp())] });
+    const asked = () => view.calls.filter((c) => c.path === 'apps').length;
+    await vi.waitFor(() => expect(asked()).toBe(1));
+    await quiet();
+    expect(rows(view)).toEqual([HUB]);
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(ui.toast).toBeNull();
+    network.simulate(true);
+    network.simulate(false);
+    await vi.waitFor(() => expect(rows(view)).toEqual([HUB, MAIL]));
+    expect(asked()).toBe(2);
+    // The page is gone: nothing asks any more.
+    view.unmount();
+    myApps.reset();
+    network.simulate(true);
+    network.simulate(false);
+    await quiet();
+    expect(asked()).toBe(2);
+  });
+
+  it('says it in German', async () => {
+    const view = await loaded({ 'GET apps': [lists(homeEntriesApp())] }, { lang: 'de' });
+    const title = m.general_source({}, german);
+    await vi.waitFor(() =>
+      expect(rows(view, title)).toEqual([
+        ['Roedy Hub', m.apps_source_desc({ license: 'AGPL-3.0', host: 'GitHub' }, german), HUB[2]],
+        ['Webmail', m.apps_source_desc({ license: 'MIT', host: 'git.example.com' }, german), WEBMAIL[2]],
+      ]),
+    );
+    expect(view.getByRole('region', { name: title })).toHaveTextContent(m.general_source_desc({}, german));
+    expect(
+      view.getByRole('link', { name: new RegExp(`^${m.apps_source_open({ name: 'Webmail' }, german)}`) }),
+    ).toBeVisible();
   });
 });

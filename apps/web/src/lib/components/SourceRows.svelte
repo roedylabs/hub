@@ -8,6 +8,7 @@
 <script lang="ts">
   import { SettingsRow } from '@roedy/ui';
   import type { SourceCode } from '#lib/apps.ts';
+  import SourceRow from '#lib/components/SourceRow.svelte';
   import { m } from '#lib/paraglide/messages.js';
 
   interface Props {
@@ -20,28 +21,10 @@
   }
 
   let { name, source, onlicenses, isMobile }: Props = $props();
-
-  /** Where the source code is: "GitHub", elsewhere the host of its address. */
-  function hostOf(url: string): string {
-    try {
-      return new URL(url).host.replace(/^(www\.)?github\.com$/, 'GitHub');
-    } catch {
-      // Firefox refuses a few hosts that the hub lets an app name, such as "xn--a".
-      return url;
-    }
-  }
 </script>
 
 {#if source}
-  <SettingsRow
-    id="as-code"
-    first
-    label={m.apps_source()}
-    desc={m.apps_source_desc({ license: source.license, host: hostOf(source.url) })}
-    tile={{ icon: 'ti-code' }}
-    nav={{ href: source.url, label: m.apps_source_open({ name }), icon: 'ti-arrow-up-right', external: true }}
-    {isMobile}
-  />
+  <SourceRow id="as-code" first label={m.apps_source()} {name} {source} tile={{ icon: 'ti-code' }} {isMobile} />
 {/if}
 {#if onlicenses}
   <SettingsRow

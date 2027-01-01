@@ -159,7 +159,10 @@ cosign verify ghcr.io/roedylabs/hub:0.1.0 \
 that others wrote; read them under Administration › Apps › Roedy Hub, or fetch them without signing in from
 `https://<your host>/_hub/licenses.json`. The archives of a release have the hub's licence and that list next to the
 binary. An app that names its source code and its licences has both on its own page there; the hub asks the app for the
-list, so its container has to run (the app may be switched off).
+list, so its container has to run (the app may be switched off). Everyone who uses the hub finds the source code of the
+hub and of their apps under Account › General. If you run a changed hub, set `ROEDY_SOURCE_URL` to the address of your
+source code: section 13 of the AGPL-3.0 has you offer it to everyone who uses your version over the network, and without
+the variable the link leads to the original.
 
 **Building it yourself:** `just dist` (needs [Zig](https://ziglang.org), `cargo-zigbuild`, `cargo-auditable`,
 `cargo-about` for the licence texts of the Rust crates, and the Rust targets `x86_64-unknown-linux-musl` and
@@ -366,6 +369,7 @@ Roedy Mail.
 | `ROEDY_UPDATE_CHECK_INTERVAL` | `1d` | Time between two checks of a source, in hours or days: `12h`, `7d`; from `1h` to `30d`. |
 | `ROEDY_GEOIP` | `off` | [Places from GeoIP](#places-from-geoip): `country` or `city` downloads DB-IP's free database into `/data/geoip` and keeps it current; `off` looks nothing up. |
 | `ROEDY_GEOIP_DB` | – | An own GeoIP database in MaxMind DB format instead (GeoLite2 or GeoIP2 City or Country, DB-IP), e.g. `/data/GeoLite2-City.mmdb`; reloaded when the file changes. Not together with `ROEDY_GEOIP=country` or `city`. |
+| `ROEDY_SOURCE_URL` | `https://github.com/roedylabs/hub` | Where the source code of this hub is, for everyone who uses it (Account › General): an `https` address up to 512 bytes, without credentials or fragment. Set it if you run a changed hub ("Licences" under [With Docker Compose](#with-docker-compose)). |
 
 **Initial setup:** as long as no administrator exists, every start writes a setup token to the log
 (`Setup-Token: XXXX-XXXX-XXXX`). `roedy-hub setup-token` shows it again.

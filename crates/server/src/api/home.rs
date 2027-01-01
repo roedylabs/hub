@@ -46,9 +46,10 @@ pub fn routes() -> Router<AppState> {
 /// `url` is `/<slug><home>`, `icon` carries the icon's version, `status` is
 /// `online` after a passed health check, otherwise `offline`; `search`
 /// whether the app answers the search across apps without an entry (`GET
-/// search/<slug>`); `entries` as in the module documentation, each with
-/// `id`, `name`, `description`, `url`, `icon` and `search` (`GET
-/// search/<slug>?entry=<id>`).
+/// search/<slug>`); `source` where its source code is, as its manifest says
+/// (`{"url", "license"}` or `null`); `entries` as in the module
+/// documentation, each with `id`, `name`, `description`, `url`, `icon` and
+/// `search` (`GET search/<slug>?entry=<id>`).
 async fn list(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -90,6 +91,7 @@ async fn list(
                 "icon": apps::icon_url(&app.slug, manifest),
                 "status": if app.health == Some(Health::Online) { "online" } else { "offline" },
                 "search": manifest.search.is_some(),
+                "source": manifest.source,
                 "entries": entries,
             }))
         })

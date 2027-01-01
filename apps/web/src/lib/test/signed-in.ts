@@ -18,8 +18,11 @@ import { ui } from '@roedy/ui';
 import { page } from '#lib/test/page.svelte.ts';
 import { sessionOf } from '#lib/test/session.ts';
 
-/** Public configuration of the tests: set up, maintenance mode off. */
-export const TEST_CONFIG: PublicConfig = { setup_required: false };
+/** Public configuration of the tests: set up, maintenance mode off, the hub as it is published. */
+export const TEST_CONFIG: PublicConfig = {
+  setup_required: false,
+  source: { url: 'https://github.com/roedylabs/hub', license: 'AGPL-3.0' },
+};
 
 /** The signed-in account of the tests. */
 export const TEST_USER = { id: '01JUSER', email: 'alex@example.com', name: 'Alex Example' } as const;

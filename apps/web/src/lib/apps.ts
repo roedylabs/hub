@@ -22,6 +22,8 @@ export interface HomeApp {
   status: 'online' | 'offline';
   /** The app answers the search across apps without an entry (`GET search/<slug>`). */
   search: boolean;
+  /** Where its source code is (Account › General); `null` if the app does not say. */
+  source: SourceCode | null;
   /**
    * What the home page, the apps menu and the search show in the app's place, in the manifest's order, never
    * empty: the manifest's entries, or one entry with `id` `null` made of the app itself.

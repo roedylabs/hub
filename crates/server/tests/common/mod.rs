@@ -97,13 +97,18 @@ pub fn fast_hasher() -> Arc<Hasher> {
 /// multi-factor authentication. A new installation requires it for
 /// administrators ([`Env::as_installed`]).
 pub async fn env() -> Env {
+    env_with(Config::default()).await
+}
+
+/// [`env()`] with settings of its own.
+pub async fn env_with(config: Config) -> Env {
     let tmp = tempfile::tempdir().unwrap();
     let conn = db::open(tmp.path()).unwrap();
     policy::store(&conn, MfaRequired::None).unwrap();
     // The data directory is the database's: backups go there too.
     let config = Config {
         data_dir: tmp.path().to_owned(),
-        ..Config::default()
+        ..config
     };
     let mut state = AppState::new(
         Db::from(conn),

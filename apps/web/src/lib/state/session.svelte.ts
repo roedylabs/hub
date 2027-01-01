@@ -19,6 +19,7 @@ import {
   type FontSize,
   type HubPrefs,
 } from '@roedy/ui';
+import type { SourceCode } from '#lib/apps.ts';
 import { initialsOf } from '#lib/initials.ts';
 import type { MaintenanceInfo } from '#lib/maintenance-note.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -32,6 +33,8 @@ export interface PublicConfig {
   system_mail_configured?: boolean;
   /** Maintenance mode; `null` (or missing) while it is off. */
   maintenance?: MaintenanceInfo | null;
+  /** Where the source code of this hub is: the operator of a changed one names its own (`ROEDY_SOURCE_URL`). */
+  source?: SourceCode;
 }
 
 /** Response of `GET session` (docs/app-contract.md › `GET /api/v1/session`). */

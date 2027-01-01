@@ -30,6 +30,10 @@
 //! Places from GeoIP (`geoip`) are off by default: `ROEDY_GEOIP=country` or
 //! `city` downloads DB-IP's free database, `ROEDY_GEOIP_DB` names an own
 //! file instead.
+//!
+//! `ROEDY_SOURCE_URL` is where every user finds the source code of the hub
+//! they use: this repository's by default, their own for operators of a
+//! changed hub (AGPL-3.0, section 13).
 
 use std::{
     collections::BTreeMap,
@@ -43,6 +47,7 @@ use figment::{
     Figment,
     providers::{Env, Serialized},
 };
+use roedy_hub_contract::manifest::{MAX_URL_LEN, is_https_url};
 use serde::{Deserialize, Deserializer, de::Error as _};
 use url::Url;
 
@@ -140,6 +145,10 @@ pub struct Config {
     /// An own GeoIP database in MaxMind DB format instead (`ROEDY_GEOIP_DB`,
     /// e.g. GeoLite2-City), kept up to date by the operator.
     pub geoip_db: Option<PathBuf>,
+    /// Where the source code of this hub is (`ROEDY_SOURCE_URL`), by the
+    /// rules of an app's `source.url` in its manifest ([`is_https_url`]).
+    #[serde(deserialize_with = "source_url")]
+    pub source_url: String,
 }
 
 /// Places from GeoIP.
@@ -276,6 +285,7 @@ impl Default for Config {
             update_check_interval: UPDATE_CHECK_INTERVAL,
             geoip: GeoIpMode::Off,
             geoip_db: None,
+            source_url: env!("CARGO_PKG_REPOSITORY").to_owned(),
         }
     }
 }
@@ -605,6 +615,18 @@ fn acme_directory<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Url, D::
     }
 }
 
+fn source_url<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let url = String::deserialize(deserializer)?;
+    if !is_https_url(&url) {
+        // Without the value: it may hold credentials.
+        return Err(D::Error::custom(format!(
+            "expects the https:// address of the source code, up to {MAX_URL_LEN} bytes, \
+             without credentials or a fragment (#…), e.g. https://git.example.com/hub"
+        )));
+    }
+    Ok(url)
+}
+
 /// `true`/`false` (also `yes`/`no`, `on`/`off`, `1`/`0`).
 fn flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     #[derive(Deserialize)]
@@ -688,7 +710,7 @@ mod tests {
     use figment::Jail;
 
     /// Every variable the hub reads.
-    const ALL: [&str; 25] = [
+    const ALL: [&str; 26] = [
         "ROEDY_LISTEN",
         "ROEDY_INTERNAL_LISTEN",
         "ROEDY_DATA_DIR",
@@ -714,6 +736,7 @@ mod tests {
         "ROEDY_UPDATE_CHECK_INTERVAL",
         "ROEDY_GEOIP",
         "ROEDY_GEOIP_DB",
+        "ROEDY_SOURCE_URL",
     ];
 
     #[test]
@@ -748,6 +771,45 @@ mod tests {
         assert_eq!(config.update_check_interval, Duration::from_secs(86_400));
         assert_eq!(config.geoip, GeoIpMode::Off);
         assert_eq!(config.geoip_db, None);
+        assert_eq!(config.source_url, "https://github.com/roedylabs/hub");
+        assert!(is_https_url(&config.source_url));
+    }
+
+    #[test]
+    fn source_url_settings() {
+        let path = MAX_URL_LEN - "https://example.com/".len();
+        let longest = format!("https://example.com/{}", "a".repeat(path));
+        // The limit counts bytes: an "ä" takes two.
+        let umlauts = format!("https://example.com/{}", "ä".repeat(path / 2));
+        assert_eq!(umlauts.len(), MAX_URL_LEN);
+        for url in [
+            "https://git.example.com/hub",
+            "https://git.example.com:8443/hub/tree/v1.2.3?view=code",
+            &longest,
+            &umlauts,
+        ] {
+            assert_eq!(vars(&[("source_url", url)]).unwrap().source_url, url);
+        }
+        for url in [
+            "http://git.example.com/hub",
+            "git.example.com/hub",
+            "https://",
+            "https://alex:S3cret@git.example.com/hub",
+            "https://git.example.com/hub#readme",
+            "https://git.example.com/the hub",
+            &format!("{longest}a"),
+            &format!("{umlauts}ä"),
+        ] {
+            let err = vars(&[("source_url", url)]).unwrap_err().to_string();
+            assert!(
+                err.starts_with(
+                    "Invalid configuration – ROEDY_SOURCE_URL: expects the https:// address of \
+                     the source code, up to 512 bytes, without credentials"
+                ),
+                "{url}: {err}"
+            );
+            assert!(!err.contains("S3cret"), "{err}");
+        }
     }
 
     #[test]
