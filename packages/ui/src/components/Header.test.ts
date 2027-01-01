@@ -3,7 +3,7 @@ import { fireEvent, render, within } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRawSnippet } from 'svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Header from './Header.svelte';
 import { BOARD, TASKS } from '../logos.test.data.ts';
 import { connectSettings } from '../settings.svelte.ts';
@@ -418,6 +418,157 @@ describe('header', () => {
     const search = createRawSnippet(() => ({ render: () => '<input aria-label="Search" />' }));
     const { getByRole } = render(Header, { ...values(), search });
     expect(getByRole('textbox', { name: 'Search' }).closest('.middle')).not.toBeNull();
+  });
+});
+
+describe('the header in a low window', () => {
+  /** The window's height, with the header (76 px) above a page that ends 16 px above its edge. */
+  let height: number;
+  /** The height of the field that is typed into. */
+  let field: number;
+  const scrolled: [Element, unknown][] = [];
+
+  const resize = (to: number) => {
+    height = to;
+    window.dispatchEvent(new Event('resize'));
+  };
+
+  beforeEach(() => {
+    height = 390;
+    field = 50;
+    scrolled.length = 0;
+    Element.prototype.scrollIntoView = function (this: Element, how) {
+      scrolled.push([this, how]);
+    };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const header = document.querySelector('header')?.hasAttribute('data-away') ? 0 : 76;
+      const own = this.matches('header') ? header : this.matches('main') ? Math.max(0, height - 16 - header) : field;
+      return new DOMRect(0, 0, 100, own);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    document.body.replaceChildren();
+  });
+
+  /** The header above a page with `markup` in it, the focus on the first that takes it. */
+  function open(markup = '<input />', patch: Partial<HeaderValues> = {}) {
+    // An app's search may have a strip around it that scrolls by itself, as for what it searches in.
+    const field = '<input aria-label="Search" style="scroll-margin-bottom: 8px" />';
+    const search = createRawSnippet(() => ({ render: () => `<div style="overflow-y: auto">${field}</div>` }));
+    const view = render(Header, { ...values(patch), search });
+    const page = document.body.appendChild(document.createElement('main'));
+    page.style.overflowY = 'auto';
+    page.innerHTML = `${markup}<button>Save</button>`;
+    const typed = page.querySelector<HTMLElement>('input, textarea, [contenteditable], button')!;
+    typed.focus();
+    const header = view.container.querySelector('header')!;
+    return { ...view, header, page, typed, save: page.querySelector('button')!, away: () => 'away' in header.dataset };
+  }
+
+  it('makes way for the field that is typed into, which comes into view, until there is room for both', () => {
+    const { typed, away } = open();
+    expect(away()).toBe(false);
+    // The keyboard opens: 18 px below the header. Without it 94.
+    resize(110);
+    expect(away()).toBe(true);
+    expect(scrolled).toEqual([[typed, { block: 'nearest' }]]);
+    resize(141);
+    expect(away()).toBe(true);
+    resize(142);
+    expect(away()).toBe(false);
+    resize(141);
+    expect(away()).toBe(true);
+    expect(scrolled).toHaveLength(2);
+  });
+
+  it('counts the strip that is kept free around the field', () => {
+    const { typed, away } = open();
+    typed.style.scrollMarginBottom = '8px';
+    resize(149);
+    expect(away()).toBe(true);
+    resize(150);
+    expect(away()).toBe(false);
+  });
+
+  it('stays away when a button of the page is pressed, which takes the focus from the field', () => {
+    const { save, away } = open();
+    resize(110);
+    save.focus();
+    expect(away()).toBe(true);
+    // The keyboard has closed.
+    resize(390);
+    expect(away()).toBe(false);
+    // Nothing is typed anymore: it is as it was in a window of any height.
+    resize(110);
+    expect(away()).toBe(false);
+  });
+
+  it('is back once something in it gets the focus, and stays for its own search', () => {
+    const { getByRole, typed, away } = open();
+    resize(110);
+    getByRole('button', { name: 'Doe, Jane' }).focus();
+    expect(away()).toBe(false);
+    getByRole('textbox', { name: 'Search' }).focus();
+    resize(100);
+    expect(away()).toBe(false);
+    // From there into the field, in a window as low as before.
+    typed.focus();
+    expect(away()).toBe(true);
+  });
+
+  it('is back before what gets the focus in it looks where it stands, as its tooltip does', () => {
+    const { getByRole, away } = open();
+    resize(110);
+    const avatar = getByRole('button', { name: 'Doe, Jane' });
+    const seen: boolean[] = [];
+    avatar.addEventListener('focus', () => seen.push(away()));
+    avatar.focus();
+    expect(seen).toEqual([false]);
+  });
+
+  it.each([
+    ['a button', ''],
+    ['a check box', '<input type="checkbox" />'],
+    ['a field in a dialog in front of the page', '<div aria-modal="true" style="overflow-y: auto"><input /></div>'],
+    ['a field in a popover', '<div popover="manual" style="display: block"><input /></div>'],
+  ])('stays for %s', (_, markup) => {
+    const { typed, away } = open(markup);
+    expect(typed).toHaveFocus();
+    resize(110);
+    expect(away()).toBe(false);
+    expect(scrolled).toEqual([]);
+  });
+
+  it.each(['<textarea></textarea>', '<div contenteditable="true" tabindex="0"></div>'])(
+    'gives a high field room for some lines, not for all of it: %s',
+    (markup) => {
+      field = 600;
+      const { typed, away } = open(markup);
+      resize(300);
+      expect(away()).toBe(false);
+      resize(212);
+      expect(away()).toBe(false);
+      resize(211);
+      expect(away()).toBe(true);
+      // Higher than the page: in the middle, its first lines or its last could go out of sight.
+      expect(scrolled).toEqual([[typed, { block: 'nearest' }]]);
+    },
+  );
+
+  it('measures the page, not a list in it that scrolls by itself', () => {
+    const { away } = open('<div style="overflow-y: auto"><input /></div>');
+    resize(110);
+    expect(away()).toBe(true);
+  });
+
+  it('is not the phone’s, whose header stays', () => {
+    const { header, away } = open('<input />', { isMobile: true });
+    expect(header).toHaveClass('mobile');
+    resize(110);
+    expect(away()).toBe(false);
   });
 });
 

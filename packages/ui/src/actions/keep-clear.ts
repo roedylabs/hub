@@ -25,6 +25,19 @@ const EDGE = 12;
 /** What takes the focus for itself – not the page, which does too as what scrolls, nor a list around its options. */
 const CONTROL = 'a, button, input, select, textarea, summary, [contenteditable]:not([contenteditable="false"])';
 
+/** The strip that the browser keeps free around `el` where it scrolls it into view: that of its ring. */
+export const strip = (el: Element): number => Number.parseFloat(getComputedStyle(el).scrollMarginBottom) || 0;
+
+/**
+ * Scrolls `el` into view where `free` px of the page show. With hardly more room than it takes, the browser would keep
+ * its strip free on one side and cut it on the other. Of one that is higher, what shows already stays in sight.
+ */
+export const bring = (el: Element, free: number): void => {
+  const { height } = rectOf(el);
+  const tight = height <= free && height + 2 * strip(el) > free;
+  el.scrollIntoView({ block: tight ? 'center' : 'nearest' });
+};
+
 /** On the bar's dock; `stand` where the bar can make way: whether it stands at the page's end. */
 export const keepClear =
   (stand?: (atEnd: boolean) => void): Attachment<HTMLElement> =>
@@ -49,15 +62,13 @@ export const keepClear =
       const at = document.activeElement;
       return at?.matches(CONTROL) && page.contains(at) && !dock.contains(at) ? at : null;
     };
-    /** The strip that the browser keeps free around `el` where it scrolls it into view: that of its ring. */
-    const margin = (el: Element) => Number.parseFloat(getComputedStyle(el).scrollMarginBottom) || 0;
     /** The height of the page that shows, above the bar. */
     const free = () => rectOf(page).height - (atEnd ? 0 : bar.offsetHeight + EDGE);
 
     /** Lets the bar make way, or come back. Returns whether it moves: its styles, and what they keep free, change. */
     const place = (): boolean => {
       const el = focused();
-      if (el) need = rectOf(el).height + margin(el);
+      if (el) need = rectOf(el).height + strip(el);
       const next = !!stand && need > rectOf(page).height - bar.offsetHeight - EDGE;
       if (next === atEnd) return false;
       atEnd = next;
@@ -87,9 +98,7 @@ export const keepClear =
       }
       const el = covered();
       if (!el) return;
-      // With hardly more room than it takes, the browser would keep its strip free on one side and cut it on the other.
-      const tight = rectOf(el).height + 2 * margin(el) > free();
-      el.scrollIntoView({ block: tight ? 'center' : 'nearest' });
+      bring(el, free());
       own = page.scrollTop;
       away = null;
     };
