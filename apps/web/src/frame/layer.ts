@@ -41,6 +41,12 @@ const MODAL_IN_PAGE = `${MODAL_ALONE}, [aria-modal="true"]`;
 const shows = (el: Element) =>
   typeof el.checkVisibility !== 'function' || el.checkVisibility({ visibilityProperty: true });
 
+/** Whether `el` lies in `dialog`, also in a web component there, into which `contains` does not look. */
+const holds = (dialog: Element, el: Element | null): boolean => {
+  const root = el?.getRootNode();
+  return dialog.contains(el) || (root instanceof ShadowRoot && holds(dialog, root.host));
+};
+
 /** The one that is open in this page, if any. */
 const shown = new Set<Layer>();
 
@@ -254,7 +260,7 @@ export class Layer {
     const modal = this.#popover ? MODAL_ON_TOP : MODAL_IN_PAGE;
     const dialogs = [target.closest(modal), ...target.querySelectorAll(modal)];
     const around = (dialog: Element) =>
-      dialog.contains(this.#o.host) || (dialog.contains(opener) && !dialog.matches(MODAL_ALONE));
+      holds(dialog, this.#o.host) || (holds(dialog, opener) && !dialog.matches(MODAL_ALONE));
     return dialogs.find((dialog) => dialog && !around(dialog) && shows(dialog)) ?? null;
   }
 

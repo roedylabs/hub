@@ -572,6 +572,10 @@ describe('<roedy-notification-bell>', () => {
       const OPEN =
         '<div popover="manual" data-open style="display: block"><div aria-modal="true"><button></button></div></div>';
       const NATIVE = '<dialog open data-open><button></button></dialog>';
+      /** Puts `el` into a web component in `parent`. */
+      function inComponent<T extends HTMLElement>(parent: HTMLElement, el: T): T {
+        return parent.appendChild(document.createElement('div')).attachShadow({ mode: 'open' }).appendChild(el);
+      }
       /** The dialog gets the focus, as when a page opens one. */
       function enter(ground: HTMLElement) {
         const button = ground.querySelector('button')!;
@@ -613,12 +617,31 @@ describe('<roedy-notification-bell>', () => {
         expect(bell.open).toBe(false);
         expect(toggle(bell)).toHaveAttribute('aria-expanded', 'false');
         expect(document.activeElement).toBe(inside);
-        bell.show(inside);
-        expect(bell.open).toBe(fromInside);
-        bell.close();
+        // Also from one that a web component in it has.
+        for (const opener of [inside, inComponent(inside.parentElement!, document.createElement('button'))]) {
+          bell.show(opener);
+          expect(bell.open).toBe(fromInside);
+          bell.close();
+        }
         ground.remove();
         bell.show();
         expect(bell.open).toBe(true);
+      });
+
+      it.each([
+        ['one in an open popover', OPEN],
+        ['one of the browser’s own', NATIVE],
+      ])('opens in %s that it lies in itself, also in a web component there', async (_, html) => {
+        mockHub(Array.from({ length: 3 }, () => ({ status: 200, body: LIST })));
+        const bell = await mount();
+        const dialog = add(html).querySelector('button')!.parentElement!;
+        for (const place of [() => dialog.appendChild(bell), () => inComponent(dialog, bell)]) {
+          place();
+          await settle();
+          toggle(bell).click();
+          expect(bell.open).toBe(true);
+          bell.close();
+        }
       });
 
       it('is not kept by one that waits closed in the page: it shows what comes, and a click outside closes it', async () => {
