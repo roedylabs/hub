@@ -630,6 +630,27 @@ describe('No connection', () => {
     expect(paths(calls)).toEqual(['invites/tok', 'public/config']);
   });
 
+  it('is there from the start without a connection; the heading has the focus after it', async () => {
+    let answer = () => {};
+    const { calls } = mockApi({
+      'GET invites/tok': [{ body: INFO }],
+      'GET public/config': [() => new Promise((done) => (answer = () => done({ body: CONFIG })))],
+    });
+    session.config = CONFIG;
+    network.record(location.origin, false);
+    const view = render(Page);
+    await message(view);
+    // The invitation arrives behind it, before the message has an answer of its own.
+    await vi.waitFor(() => expect(view.getByText('Alex Example')).toBeInTheDocument());
+    await vi.waitFor(() => expect(paths(calls)).toEqual(['invites/tok', 'public/config']));
+    // Longer than the focus takes.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(screen.getByRole('alertdialog').querySelector('button')).toHaveFocus();
+    answer();
+    await gone();
+    await vi.waitFor(() => expect(heading()).toHaveFocus());
+  });
+
   it('covers "Invitation not loaded" when "Try again" gets no answer, and tries once more by itself', async () => {
     const { view, calls } = renderPage({ 'GET invites/tok': [FAILED, lost, { body: INFO }], ...answers() });
     await vi.waitFor(() => expect(heading()).toHaveTextContent('Invitation not loaded'));

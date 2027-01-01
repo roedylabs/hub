@@ -45,6 +45,8 @@
   /** Pending focus timers of entered steps (see `entered`); cleared when the page goes. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping only, no state
   const enterTimers = new Set<ReturnType<typeof setTimeout>>();
+  /** The focus a step asked for while "No connection" had it: it asks again once that has closed. */
+  let held: (() => void) | null = null;
   let netBox: HTMLDivElement | undefined = $state();
   /**
    * Accounts created on this page (`accept`) and how many of them the last finished load covers. A load brings the
@@ -123,14 +125,17 @@
 
   /**
    * Focuses `target` 40 ms from now if `may` still allows it with the element that has the focus then. The latest
-   * request wins (step 4: the heading on entering, the code field once the key is there).
+   * request wins (step 4: the heading on entering, the code field once the key is there). Under "No connection" it
+   * waits until that has closed.
    */
   function focusLater(target: Focus, may: (now: Element | null) => boolean) {
     for (const timer of enterTimers) clearTimeout(timer);
     enterTimers.clear();
+    held = null;
     const timer = setTimeout(() => {
       enterTimers.delete(timer);
-      if (may(document.activeElement)) focus(target);
+      if (net.open) held = () => focusLater(target, may);
+      else if (may(document.activeElement)) focus(target);
     }, 40);
     enterTimers.add(timer);
   }
@@ -153,8 +158,11 @@
   const net = new Reconnect({
     probe,
     stayed: () => shake(netBox),
-    // Loading the invitation or step 4's key asks again for what got no answer.
-    answered: () => flow.online(),
+    answered: () => {
+      // Loading the invitation or step 4's key asks again for what got no answer.
+      flow.online();
+      held?.();
+    },
   });
   // Also when a request beside the page's own shows that the connection is lost.
   $effect(() => {

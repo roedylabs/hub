@@ -1092,6 +1092,32 @@ describe('page required setup', () => {
     expect(view.getByLabelText('Password')).toHaveValue('');
   });
 
+  it('comes behind "No connection" too, and has the focus after it', async () => {
+    let answer = () => {};
+    mockApi({
+      'POST auth/login': [
+        () => new Promise((done) => (answer = () => done({ body: { status: 'totp_setup_required' } }))),
+      ],
+      'POST auth/totp/setup': [{ body: SETUP_KEY }],
+      'GET public/config': [{ body: CONFIG }],
+    });
+    const view = show();
+    await toPassword(view);
+    await type('Password', 'Secure-enough1');
+    await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
+    // The window goes offline with the request on its way; its answer still arrives.
+    window.dispatchEvent(new Event('offline'));
+    const retry = await view.findByRole('button', { name: 'Try now' });
+    answer();
+    const name = await view.findByLabelText('Name');
+    // Longer than the step takes to move the focus.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(retry).toHaveFocus();
+    await fireEvent.click(retry);
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    await vi.waitFor(() => expect(name).toHaveFocus());
+  });
+
   it('locks “Try again” after too many keys, with the wait in the box, and gets one after it', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const view = await toSetup({

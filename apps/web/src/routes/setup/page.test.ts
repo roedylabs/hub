@@ -38,6 +38,9 @@ async function next(name: string | RegExp = 'Continue') {
   await fireEvent.click(screen.getByRole('button', { name }));
 }
 
+/** Waits longer than an entered step does before it moves the focus. */
+const pastFocus = () => new Promise((resolve) => setTimeout(resolve, 60));
+
 type Routes = Parameters<typeof mockApi>[0];
 
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
@@ -330,6 +333,40 @@ describe('Setup page', () => {
     await view.findByRole('alertdialog', { name: 'No connection' });
     await fireEvent.click(view.getByRole('button', { name: 'Try now' }));
     await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('opens with "No connection" after the status had loaded; the field has the focus after it', async () => {
+    mockApi({ 'GET public/config': [{ body: { setup_required: true } }] });
+    network.record(location.origin, false);
+    const view = render(Page);
+    const retry = await view.findByRole('button', { name: 'Try now' });
+    await pastFocus();
+    expect(retry).toHaveFocus();
+    await fireEvent.click(retry);
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    await vi.waitFor(() => expect(view.getByLabelText('Setup token')).toHaveFocus());
+  });
+
+  it('moves on behind "No connection"; the next step has the focus after it', async () => {
+    let answer = () => {};
+    mockApi({
+      'POST setup/token': [() => new Promise((done) => (answer = () => done({ body: {} })))],
+      'GET public/config': [{ body: { setup_required: true } }],
+    });
+    const view = render(Page);
+    await type('Setup token', 'abcd-efgh-jklm');
+    view.getByRole('button', { name: 'Continue' }).focus();
+    await next();
+    // The window goes offline with the request on its way; its answer still arrives.
+    window.dispatchEvent(new Event('offline'));
+    const retry = await view.findByRole('button', { name: 'Try now' });
+    answer();
+    const name = await view.findByLabelText('Your name');
+    await pastFocus();
+    expect(retry).toHaveFocus();
+    await fireEvent.click(retry);
+    await vi.waitFor(() => expect(view.queryByRole('alertdialog')).toBeNull());
+    await vi.waitFor(() => expect(name).toHaveFocus());
   });
 
   it('focuses the first field unless someone already chose another one', async () => {
