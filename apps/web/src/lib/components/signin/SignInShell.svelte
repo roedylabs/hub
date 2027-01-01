@@ -27,6 +27,10 @@
   the panel (`center`). The hero tile may be sage (`ok`) or float. The
   invitation's "Invitation expired", "Request sent", "Invitation invalid"
   and "Invitation not loaded" use them too, and "Confirm email address".
+
+  The two highest screens, "Set a new password" and "Check your inbox", ask
+  for denser levels (`fit`): in a low window the card goes through them until
+  all of it is in view, as the setup's steps do (`SetupFit`).
 -->
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte';
@@ -96,7 +100,7 @@
     alt?: Snippet<[mobile: boolean]> | undefined;
     /** Space above the form when `head` already took the section gap (default: the section gap). */
     formTop?: string | undefined;
-    /** Gap between the form's parts (default 16 px). */
+    /** Gap between the form's parts (default 16 px, less at a denser level). */
     formGap?: string | undefined;
     /** A result screen: space above the desktop primary button (default: the section gap). */
     actionsTop?: string | undefined;
@@ -104,6 +108,10 @@
     after?: Snippet | undefined;
     /** A result screen: its content centred in the mobile panel. */
     center?: boolean | undefined;
+    /** In a low window the card gets denser until all of it is in view (desktop; see `LEVELS`). */
+    fit?: boolean | undefined;
+    /** With `fit`: what else changes the content's height (messages); the level is found anew. */
+    contentKey?: string | undefined;
   }
 
   let {
@@ -123,10 +131,12 @@
     fields,
     alt,
     formTop,
-    formGap = '16px',
+    formGap = 'max(10px, 16px - 2px * var(--f-tight))',
     actionsTop,
     after,
     center = false,
+    fit = false,
+    contentKey,
   }: Props = $props();
 
   $effect(() => guest.entitle(docTitle));
@@ -151,13 +161,27 @@
     focusNow();
   });
 
-  /** One fixed look per width: the narrow card on desktop, the panel on mobile. */
-  function lookOf(w: number): SetupLook {
-    const mobile = isSetupMobile(w);
-    const base = stepLook(w, false, 0);
-    return mobile
-      ? { ...base, rootPad: '0', mainPad: '0 10px', cardMaxW: 'none', cardPad: '26px 22px 24px', stepM: '0' }
-      : { ...base, rootPad: '0', mainPad: '48px 24px', cardMaxW: '452px', cardPad: '30px 36px 36px', stepM: '0' };
+  /**
+   * The levels of a screen with `fit`, on the desktop: the first is every screen's look, the second only brings the card
+   * closer to the window's edges. From the third on the card is `tight` (1 to 4): its sides are the phone's, and what it
+   * holds gets smaller with each level (the styles here and in the screens count from `--f-tight`). The phone keeps one
+   * look: its main button stands at the window's bottom edge at any height.
+   */
+  const LEVELS = 6;
+  const tightOf = (level: number): number => Math.max(0, level - 1);
+
+  /** The look at a width and level: the narrow card on desktop, the panel on mobile. */
+  function lookOf(w: number, level: number): SetupLook {
+    const base = { ...stepLook(w, false, 0), rootPad: '0', stepM: '0' };
+    if (isSetupMobile(w)) return { ...base, mainPad: '0 10px', cardMaxW: 'none', cardPad: '26px 22px 24px' };
+    const tight = tightOf(level);
+    return {
+      ...base,
+      cardMaxW: '452px',
+      // The tilted deck reaches 7 px above the card and 19 px below it: with less, its corner would make the page scroll.
+      mainPad: level ? `${23 - 3 * level}px 24px 20px` : '48px 24px',
+      cardPad: tight ? `${28 - 2 * tight}px 22px ${26 - 2 * tight}px` : '30px 36px 36px',
+    };
   }
 
   function submit(event: SubmitEvent) {
@@ -225,9 +249,9 @@
   {/if}
 {/snippet}
 
-{#snippet content(look: SetupLook)}
-  <div class="body" style:--f-ctl="54px">
-    <div class="hero" style:margin-top={look.mobile ? '0' : '26px'}>
+{#snippet content(look: SetupLook, level: number)}
+  <div class={['body', { mobile: look.mobile }]} style:--f-tight={tightOf(level)}>
+    <div class="hero">
       <span class={['float', { on: tile.float }]}>
         <span
           class={['tile', { bad: tile.bad, ok: tile.ok }]}
@@ -240,9 +264,7 @@
         </span>
       </span>
     </div>
-    <h1 tabindex="-1" style:font-size={look.mobile ? '30px' : '34px'} bind:this={heading} {@attach reg('heading')}>
-      {title}
-    </h1>
+    <h1 tabindex="-1" bind:this={heading} {@attach reg('heading')}>{title}</h1>
     <p class="intro">
       {#if typeof intro === 'string'}{intro}{:else}{@render intro()}{/if}
     </p>
@@ -253,7 +275,7 @@
         bind:this={form}
         onsubmit={submit}
         novalidate
-        style:margin-top={formTop ?? (look.mobile ? '22px' : '24px')}
+        style:margin-top={formTop ?? 'var(--f-gap)'}
         style:gap={formGap}
       >
         {@render fields?.(look.mobile)}
@@ -272,7 +294,7 @@
     {:else}
       {@render fields?.(look.mobile)}
       {#if !look.mobile && primary}
-        <div class="actions result" style:margin-top={actionsTop ?? '24px'}>{@render primaryBtn(false)}</div>
+        <div class="actions result" style:margin-top={actionsTop ?? 'var(--f-gap)'}>{@render primaryBtn(false)}</div>
       {/if}
       {@render after?.()}
     {/if}
@@ -296,18 +318,27 @@
   {center}
   {hidden}
   {reg}
-  lookOf={(w: number) => lookOf(w)}
+  levels={(mobile: boolean) => (fit && !mobile ? LEVELS : 1)}
+  lookOf={(w: number, _two: boolean, level: number) => lookOf(w, level)}
+  {contentKey}
   onkey={onKey}
   {content}
   bottom={primary ? bottom : undefined}
 />
 
 <style>
+  /* The height of fields and buttons and the gap between the card's sections, for what a screen puts in here too */
   .body {
+    --f-ctl: calc(54px - 2px * var(--f-tight));
+    --f-gap: calc(24px - 3px * var(--f-tight));
     position: relative;
     display: flex;
     flex-direction: column;
     animation: suPop 380ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  }
+
+  .body.mobile {
+    --f-gap: 22px;
   }
 
   /* A link in the card is quiet: a tint under the pointer in place of the line that `base.css` draws */
@@ -316,19 +347,24 @@
   }
 
   .hero {
+    margin-top: calc(26px - 4px * var(--f-tight));
     display: flex;
+  }
+
+  .mobile .hero {
+    margin-top: 0;
   }
 
   /* The step's icon on the accent, tilted like the logo */
   .tile {
-    width: 56px;
-    height: 56px;
-    border-radius: 19px;
+    width: calc(56px - 4px * var(--f-tight));
+    height: calc(56px - 4px * var(--f-tight));
+    border-radius: calc(19px - 1.3px * var(--f-tight));
     display: grid;
     place-items: center;
     background: var(--acc);
     color: var(--accink);
-    font-size: 27px;
+    font-size: calc(27px - 2px * var(--f-tight));
     /* fixed value (tile edge) */
     box-shadow:
       inset 0 -3px 0 rgba(0, 0, 0, 0.08),
@@ -359,18 +395,23 @@
   }
 
   h1 {
-    margin: 20px 0 0;
+    margin: calc(20px - 2px * var(--f-tight)) 0 0;
     outline: none;
     font-family: var(--font-serif);
+    font-size: calc(34px - 2px * var(--f-tight));
     font-weight: 400;
     line-height: 1.1;
     letter-spacing: -0.01em;
     text-wrap: balance;
   }
 
+  .mobile h1 {
+    font-size: 30px;
+  }
+
   /* It may name an address: a long one breaks instead of leaving the card */
   .intro {
-    margin: 10px 0 0;
+    margin: calc(10px - 1px * var(--f-tight)) 0 0;
     font-size: 15.5px;
     line-height: 1.5;
     color: var(--mfg);

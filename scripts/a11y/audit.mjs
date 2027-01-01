@@ -162,6 +162,15 @@ async function underBar(page) {
   if (over > 0) throw new Error(`the page ${over} px taller than the window under the notice bar`);
 }
 
+/** A guest page's main button (`selector`) lies inside the window. */
+async function mainInView(page, selector = '.primary') {
+  const below = await page.evaluate((sel) => {
+    const main = [...document.querySelectorAll(sel)].find((el) => el.getClientRects().length);
+    return main ? main.getBoundingClientRect().bottom - innerHeight : NaN;
+  }, selector);
+  if (!(below <= 0)) throw new Error(`the main button ${below} px below the window's edge`);
+}
+
 /** Nothing on a guest page is wider than the window, the card or its own column, and no label is cut off. */
 async function fits(page) {
   const wide = await page.evaluate(() =>
@@ -780,6 +789,7 @@ async function pageScenarios() {
     button,
     fits,
     underBar,
+    mainInView,
     givesWay,
     rests,
     tints,

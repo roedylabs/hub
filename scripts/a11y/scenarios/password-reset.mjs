@@ -7,8 +7,10 @@ import en from '../../../apps/web/messages/en.json' with { type: 'json' };
 // (`/login/reset/…`): Caps Lock, two passwords that differ, being saved, too many attempts, a server error. "Password
 // changed", "Link expired or invalid", and "No connection" over the first page and over a link that could not be
 // checked. Each on the desktop, the narrow desktop and the phone, and in German, whose words are longer, on a phone of
-// 360 px.
-export default ({ mock, fill, submit, button, fits, pending, silentFrom, NO_MAIL, PASSWORD }) => {
+// 360 px. The two highest, "Check your inbox" and "Set a new password", also in a low window, where they get denser.
+export default (helpers) => {
+  const { mock, fill, submit, button, fits, underBar, mainInView, pending, silentFrom } = helpers;
+  const { NO_MAIL, BANNER, PASSWORD } = helpers;
   const FORGOT = 'POST auth/password/forgot';
   const CHECK = 'GET auth/password/reset/x';
   const SAVE = 'POST auth/password/reset/x';
@@ -173,6 +175,58 @@ export default ({ mock, fill, submit, button, fits, pending, silentFrom, NO_MAIL
     await page.getByText(LONG).first().waitFor();
   });
 
+  /** The main button stays in view in a low window, where the card gets denser as far as it has to. */
+  const LOW = [
+    { width: 1366, height: 768 },
+    { width: 1280, height: 720 },
+  ];
+  const mainStays = async (page) => {
+    for (const size of LOW) {
+      await page.setViewportSize(size);
+      // Measured anew by then: the card's own observer comes first.
+      await page.evaluate(
+        () => new Promise((done) => new ResizeObserver(done).observe(document.querySelector('.root'))),
+      );
+      await mainInView(page);
+    }
+  };
+  /** Both screens there, without a message and with one; `less` of the window: under the banner and with a large font. */
+  const lowWindow = (less, lang) =>
+    [
+      newPassword('in a low window', {}, async (page, m) => {
+        await titled(page, m.login_newpw_title);
+        if (less) await underBar(page);
+        await mainStays(page);
+        await save(page, `${PASSWORD}x`);
+        await page.locator('#si-np2-err').waitFor();
+        await mainStays(page);
+      }),
+      forgot(
+        'sent, in a low window',
+        { [FORGOT]: [SENT, FAILED] },
+        async (page, m) => {
+          await toSent(page, m);
+          if (less) await underBar(page);
+          await mainStays(page);
+          await page.clock.fastForward(30_000);
+          await page.getByRole('button', { name: m.login_resend, exact: true }).waitFor();
+          await button(page, m.login_resend);
+          await page.locator('#si-sent.err').waitFor();
+          await mainStays(page);
+        },
+        clock,
+      ),
+    ].map(({ id, routes, ...state }) => ({
+      ...state,
+      id: less ? `${id} with the banner, large font` : id,
+      routes: less ? { ...routes, 'GET notices': { body: { maintenance: null, banner: BANNER } } } : routes,
+      // Without a sign-in the page takes the font size from the browser.
+      first: async (page) => {
+        const kept = { theme: 'system', language: lang, font_size: less ? 'large' : 'medium', animations: true };
+        await page.addInitScript((prefs) => localStorage.setItem('roedy.hub.prefs', prefs), JSON.stringify(kept));
+      },
+    }));
+
   const scenario = (state, views, lang = 'en') => {
     const { id, path = '/login/forgot', routes, then, signedIn = false, first, ...more } = state;
     return {
@@ -201,5 +255,8 @@ export default ({ mock, fill, submit, button, fits, pending, silentFrom, NO_MAIL
     scenario(capsLock, ['desktop', 'narrow']),
     scenario(capsLock, ['desktop'], 'de'),
     scenario(longAddress, ['desktop', 'small']),
+    ...['en', 'de'].flatMap((lang) =>
+      [false, true].flatMap((less) => lowWindow(less, lang).map((state) => scenario(state, ['desktop'], lang))),
+    ),
   ];
 };
