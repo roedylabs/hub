@@ -760,11 +760,15 @@ describe('recently at the bell', () => {
 
   it('opens a bell of its own on the phone; its button has the focus back once nothing lies in front', async () => {
     class Bell extends HTMLElement {
+      open = false;
       show() {
+        this.open = !document.querySelector('[aria-modal="true"]');
+        if (!this.open) return;
         this.tabIndex = -1;
         this.focus();
       }
       close() {
+        this.open = false;
         this.dispatchEvent(new Event('toggle'));
       }
     }
@@ -783,6 +787,9 @@ describe('recently at the bell', () => {
     bell()!.close();
     await arrived();
     expect(inside).toHaveFocus();
+    // Under it the bell does not open, and nothing of it stays behind.
+    await fireEvent.click(button(view, 'Open the bell'));
+    expect(bell()).toBeNull();
     close();
     await vi.waitFor(() => expect(button(view, 'Open the bell')).toHaveFocus());
     // It goes with the page.

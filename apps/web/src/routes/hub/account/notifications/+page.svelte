@@ -176,15 +176,20 @@
     bell.className = 'bell-only';
     bell.setAttribute('theme', ui.dark ? 'dark' : 'light');
     bell.setAttribute('lang', prefs.lang);
-    bell.addEventListener('toggle', () => {
-      if (bell.open) return;
+    const drop = () => {
       bell.remove();
       if (pageBell === bell) pageBell = null;
+    };
+    bell.addEventListener('toggle', () => {
+      if (bell.open) return;
+      drop();
       passFocus('st-b-bell');
     });
     pageBell = bell;
     document.body.append(bell);
     bell.show(opener);
+    // Under "No connection" it does not open.
+    if (!bell.open) drop();
   }
 
   // ---- The focus ----

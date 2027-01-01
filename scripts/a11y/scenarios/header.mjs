@@ -5,7 +5,8 @@ import { ADMIN_APPS, HOME_APPS, ICONS } from '../apps-data.mjs';
 // The header with each of its menus open, in Start, in Account and in Administration, on the desktop and the narrow
 // desktop, in English and in German: the apps menu (Start, Account and Admin with their logos, the open one tilted; a
 // line; the apps, one of them offline), the account menu, the bell with notifications of apps and of the hub itself. The
-// apps menu and the account menu also in a window too low for them, below both rows of the notice bar: they scroll.
+// apps menu and the account menu also in a window too low for them, below both rows of the notice bar: they scroll, as
+// does the app switcher of the frame.
 // On the phone the account sheet of the hub's header, whose bell is a link there (`inbox.mjs`); Account and
 // Administration have neither bell nor avatar there. Then the hub's frame in an app's page, which brings no tokens of
 // its own: the app switcher with apps, without, signed out and not loaded, the bell with notifications, without, while
@@ -313,6 +314,21 @@ export default ({ mock, SESSION }) => {
   const lows = [
     low('account menu', 'button.logout'),
     low('apps menu', '[role="menuitem"] >> nth=-1', { 'GET apps': { body: { apps: many } } }),
+    {
+      id: 'frame switcher in a low window',
+      path: '/mail/',
+      before: appPage('en'),
+      views: ['desktop'],
+      opts: mock({ signedIn: true, routes: answers('en', { 'GET apps': { body: { apps: many } } }) }),
+      prepare: async (page) => {
+        await page.setViewportSize({ width: 1024, height: 320 });
+        await page.locator('roedy-app-switcher:defined').waitFor();
+        await switcher(page);
+        const scrolls = (menu) => menu.scrollHeight > menu.clientHeight;
+        if (!(await page.locator('roedy-app-switcher [part~="menu"]').evaluate(scrolls)))
+          throw new Error('header.mjs: the app switcher has room enough in a low window');
+      },
+    },
   ];
 
   return [...open, ...lows, ...frame, ...bar, pointed, ...maintenance];

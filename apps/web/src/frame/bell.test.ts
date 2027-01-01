@@ -554,6 +554,9 @@ describe('<roedy-notification-bell>', () => {
         querySelectorAll(this: Element, selector: string) {
           return Element.prototype.querySelectorAll.call(this, states(selector));
         },
+        matches(this: Element, selector: string) {
+          return Element.prototype.matches.call(this, states(selector));
+        },
       };
       beforeEach(() => void Object.assign(HTMLElement.prototype, browser));
       afterEach(() => {
@@ -594,6 +597,28 @@ describe('<roedy-notification-bell>', () => {
         expect(bell.open).toBe(open);
         press(ground);
         expect(bell.open).toBe(open);
+      });
+
+      it.each([
+        ['one in an open popover, unless from a button in it', OPEN, true],
+        ['one of the browser’s own, also from a button in it, as nothing else can be used', NATIVE, false],
+      ])('does not open over %s', async (_, html, fromInside) => {
+        mockHub([{ status: 200, body: LIST }]);
+        const bell = await mount();
+        const ground = add(html);
+        enter(ground);
+        const inside = document.activeElement as HTMLElement;
+        toggle(bell).click();
+        bell.show();
+        expect(bell.open).toBe(false);
+        expect(toggle(bell)).toHaveAttribute('aria-expanded', 'false');
+        expect(document.activeElement).toBe(inside);
+        bell.show(inside);
+        expect(bell.open).toBe(fromInside);
+        bell.close();
+        ground.remove();
+        bell.show();
+        expect(bell.open).toBe(true);
       });
 
       it('is not kept by one that waits closed in the page: it shows what comes, and a click outside closes it', async () => {
