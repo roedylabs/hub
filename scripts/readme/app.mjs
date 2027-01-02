@@ -11,10 +11,11 @@ const web = createRequire(new URL('apps/web/package.json', root));
 export const TOKENS = readFileSync(new URL('packages/tokens/tokens.css', root), 'utf8');
 
 /** A Tabler icon by its name (`inbox`, `filled/star`), as large as the text around it. */
-const ti = (name) =>
-  readFileSync(tabler.resolve(`@tabler/icons/${name.includes('/') ? name : `outline/${name}`}.svg`), 'utf8')
-    .replace(/<!--[\s\S]*?-->/, '')
-    .replace(/width="24"\s+height="24"/, 'width="1em" height="1em"');
+const ti = (name) => {
+  const path = tabler.resolve(`@tabler/icons/${name.includes('/') ? name : `outline/${name}`}.svg`);
+  const file = readFileSync(path, 'utf8');
+  return file.slice(file.indexOf('<svg')).replace(/width="24"\s+height="24"/, 'width="1em" height="1em"');
+};
 
 /** The web app's fonts, as its build names them. */
 export const FONTS = (() => {

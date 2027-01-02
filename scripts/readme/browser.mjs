@@ -1,8 +1,7 @@
 // A browser that shows the built web app (`apps/web/build`) without a server: every request is answered here, files from
 // the build as the hub serves them, `/api/v1/…` from the made-up instance (`data.mjs`), the sample app's page from
 // `pages`. The clock stands still, nothing moves by itself, and no request leaves the computer.
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
@@ -26,24 +25,13 @@ const TYPES = {
   '.woff2': 'font/woff2',
 };
 
-const index = () => {
-  const html = readFileSync(join(BUILD, 'index.html'), 'utf8');
-  const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
-    ([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`,
-  );
-  // The hub's own policy (`crates/server/src/web/security_headers.rs`).
-  const policy = `default-src 'self'; script-src 'self' ${hashes.join(' ')}; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'`;
-  return { body: html, contentType: TYPES['.html'], headers: { 'content-security-policy': policy } };
-};
-
 /** The answer to a request for a file: the build's file, a page of `pages` or, like the hub, the web app itself. */
 function file(path, pages) {
   if (path === '/api/v1/frame.js') return { path: join(BUILD, '_hub/frame.js'), contentType: TYPES['.js'] };
   const page = Object.entries(pages).find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`));
   if (page) return { body: page[1], contentType: TYPES['.html'] };
-  const onDisk = join(BUILD, path);
-  if (extname(path)) return existsSync(onDisk) ? { path: onDisk, contentType: TYPES[extname(path)] } : { status: 404 };
-  return index();
+  const onDisk = join(BUILD, extname(path) ? path : 'index.html');
+  return existsSync(onDisk) ? { path: onDisk, contentType: TYPES[extname(onDisk)] } : { status: 404 };
 }
 
 /** The answer of the made-up instance: a value, or a function of the request, each perhaps only later. */
