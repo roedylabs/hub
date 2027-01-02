@@ -631,7 +631,8 @@ export class UsersPage {
    * The connection is back (`network.onReturn`): list, system mail and apps load again; a list that failed to load
    * keeps its card with the busy "Try again" until the response. The first load or "Try again", while on its way, is
    * not dropped for a new one, as often its own answer is what brought the connection back, nor is what loads beside
-   * it: only what fails loads once more. A person's devices and codes load again if they had failed to.
+   * it: only what fails loads once more. A person's devices and codes load again if they had failed to; their "Try
+   * again" on its way goes on as well.
    */
   reload(): void {
     if (this.#disposed) return;
@@ -640,7 +641,7 @@ export class UsersPage {
     else {
       void this.load();
       this.#loadAside();
-      if (this.details?.status === 'failed') void this.loadDetails(this.details.id);
+      if (this.details?.status === 'failed' && !this.details.retrying) void this.loadDetails(this.details.id);
     }
   }
 

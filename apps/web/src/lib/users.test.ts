@@ -652,6 +652,19 @@ describe('A person’s details', () => {
     expect(asked()).toBe(2);
   });
 
+  it('lets "Try again" go on when the connection returns meanwhile, as its own answer may have brought it back', async () => {
+    const slow = held();
+    const { p, calls } = await opened('u1', {
+      'GET users/u1': [{ status: 500, body: { error: 'internal' } }, slow.reply],
+    });
+    await vi.waitFor(() => expect(p.details?.status).toBe('failed'));
+    person(p, 'u1').security?.retry();
+    p.reload();
+    slow.release(details([]));
+    await vi.waitFor(() => expect(p.details?.status).toBe('ready'));
+    expect(sent(calls).filter((c) => c === 'GET users/u1')).toHaveLength(2);
+  });
+
   it('reloads the list if the person is gone (`not_found`), without a toast', async () => {
     const gone = held();
     const { p, calls, server } = await opened('u1', { 'GET users/u1': [gone.reply] });
