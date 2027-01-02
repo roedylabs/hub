@@ -296,18 +296,18 @@ pub fn set_display_name(conn: &Connection, id: &str, display_name: &str) -> rusq
 
 /// Stores the language a browser names, at the sign-in or from a page
 /// (`German` or `English`; `System` is none and leaves the stored one as it
-/// is). If the user's language follows it and changes, the apps get
-/// `user.updated`.
-pub fn set_browser_lang(conn: &Connection, id: &str, lang: Language) -> rusqlite::Result<()> {
+/// is); `true` if it is another one than before. If the user's language
+/// follows it and changes, the apps get `user.updated`.
+pub fn set_browser_lang(conn: &Connection, id: &str, lang: Language) -> rusqlite::Result<bool> {
     if lang == Language::System || browser_lang(conn, id)? == Some(lang) {
-        return Ok(());
+        return Ok(false);
     }
     events::tracking_user(conn, id, |conn| {
-        conn.execute(
+        let changed = conn.execute(
             "UPDATE users SET browser_lang = ?2 WHERE id = ?1",
             (id, lang.code()),
         )?;
-        Ok(())
+        Ok(changed > 0)
     })
 }
 
@@ -635,9 +635,11 @@ pub(crate) mod tests {
         let conn = conn();
         let max = add(&conn, "max@example.com", Role::User);
         assert_eq!(browser_lang(&conn, &max).unwrap(), None);
-        set_browser_lang(&conn, &max, Language::German).unwrap();
-        set_browser_lang(&conn, &max, Language::System).unwrap();
+        assert!(set_browser_lang(&conn, &max, Language::German).unwrap());
+        assert!(!set_browser_lang(&conn, &max, Language::German).unwrap());
+        assert!(!set_browser_lang(&conn, &max, Language::System).unwrap());
         assert_eq!(browser_lang(&conn, &max).unwrap(), Some(Language::German));
+        assert!(!set_browser_lang(&conn, "missing", Language::German).unwrap());
         assert_eq!(browser_lang(&conn, "missing").unwrap(), None);
     }
 

@@ -637,6 +637,51 @@ async fn an_apps_page_opens_in_the_browsers_language() {
     }
 }
 
+/// Another language of the user reaches the apps with the next request, even
+/// though the session was checked a moment ago: chosen in the settings, or
+/// told by a browser – this one or another of theirs.
+#[tokio::test]
+async fn another_language_reaches_the_gateway_at_once() {
+    let hub = hub().await;
+    let elsewhere = hub.env.session_for("max@example.com").await;
+    let locale = async || {
+        let (status, _, me) = hub.json("/example/whoami", Some(&hub.max)).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        me["locale"].as_str().unwrap().to_owned()
+    };
+    let ask = async |session: &str, method: Method, path: &str, body: Option<Value>, lang: &str| {
+        let cookies = [(COOKIE, session)];
+        let headers = [("accept-language", lang)];
+        let reply = hub
+            .env
+            .send(common::CLIENT, method, path, body, &cookies, &headers)
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}: {}", reply.body);
+    };
+    let choose = async |version: i64, choice: &str, lang: &str| {
+        let body = json!({ "version": version, "settings": { "lang": choice } });
+        ask(&hub.max, Method::PUT, "/settings", Some(body), lang).await;
+    };
+
+    assert_eq!(locale().await, "en");
+    choose(0, "de", "*").await;
+    assert_eq!(locale().await, "de", "chosen");
+    choose(1, "system", "en-US").await;
+    assert_eq!(locale().await, "en", "the browser's, chosen");
+    ask(&hub.max, Method::GET, "/session", None, "de-DE").await;
+    assert_eq!(locale().await, "de", "an open page asks again");
+    ask(&elsewhere, Method::GET, "/settings", None, "en-US").await;
+    assert_eq!(locale().await, "en", "a page in another browser");
+    let headers = [("sec-fetch-mode", "navigate"), ("accept-language", "de-DE")];
+    let path = "/example/whoami";
+    let reply = hub.send(Method::GET, path, Some(&elsewhere), &headers, empty());
+    assert_eq!(reply.await.status(), StatusCode::OK);
+    assert_eq!(locale().await, "de", "an app's page in another browser");
+    let body = json!({ "login": "max@example.com", "password": common::PASSWORD });
+    ask("", Method::POST, "/auth/login", Some(body), "en-US").await;
+    assert_eq!(locale().await, "en", "a sign-in in another browser");
+}
+
 #[tokio::test]
 async fn permissions() {
     let hub = hub().await;

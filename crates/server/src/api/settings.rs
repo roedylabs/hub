@@ -102,6 +102,7 @@ async fn put_settings(
     JsonBody(body): JsonBody<PutBody>,
 ) -> Result<Json<Value>, ApiError> {
     let id = user.id.clone();
+    let gateway = state.gateway.clone();
     let outcome = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         // Revoked meanwhile (e.g. "Sign out all others" on another device).
@@ -165,6 +166,10 @@ async fn put_settings(
         }
         let saved = settings::load(&tx, &user.id)?;
         tx.commit()?;
+        if saved.lang != current.lang {
+            // The apps get another language with the next request.
+            gateway.sessions.forget_user(&user.id, None);
+        }
         Ok(Outcome::Saved(saved))
     })
     .await?;

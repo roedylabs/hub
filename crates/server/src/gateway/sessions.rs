@@ -116,7 +116,7 @@ impl SessionCache {
     }
 
     /// The sessions of a user ended, except `keep`; also after a change of
-    /// their role, so that the next request reads it anew.
+    /// their role or language, so that the next request reads it anew.
     pub fn forget_user(&self, user_id: &str, keep: Option<&str>) {
         self.forget(|user| user.id == user_id && Some(user.session_id.as_str()) != keep);
     }

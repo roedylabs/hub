@@ -386,11 +386,15 @@ async fn session(
         });
     }
     let generation = cache.generation();
+    let gateway = state.gateway.clone();
     let found = db::call(&state.db, move |conn| {
         let Some(found) = repo::authenticate(conn, &hash)? else {
             return Ok(None);
         };
-        session::note_language(conn, &found, lang);
+        if session::note_language(conn, &found, lang) {
+            // The user's other browsers get it with their next request.
+            gateway.sessions.forget_user(&found.user.id, None);
+        }
         let locale = settings::lang_of(conn, &found.user.id)?;
         let roles = app_access::roles(conn, &found.user.id)?;
         Ok(Some((found, locale, roles)))

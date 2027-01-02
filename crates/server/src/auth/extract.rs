@@ -70,10 +70,14 @@ pub async fn resolve(State(state): State<AppState>, mut request: Request, next: 
         let found = match Token::parse(value) {
             Some(token) => {
                 let hash = token.hash();
+                let gateway = state.gateway.clone();
                 let authenticated = db::call(&state.db, move |conn| {
                     let found = sessions::authenticate(conn, &hash)?;
-                    if let Some(found) = &found {
-                        session::note_language(conn, found, lang);
+                    if let Some(found) = &found
+                        && session::note_language(conn, found, lang)
+                    {
+                        // The apps get it with the next request.
+                        gateway.sessions.forget_user(&found.user.id, None);
                     }
                     Ok(found)
                 });

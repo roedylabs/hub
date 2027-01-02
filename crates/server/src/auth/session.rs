@@ -212,16 +212,20 @@ pub fn accept_language(headers: &HeaderMap) -> Option<Language> {
 
 /// Notes which language the browser prefers that a page is open in: while the
 /// user's setting follows the browser (`system`), the hub writes in that one
-/// from now on. Not with unconfirmed recovery codes, as nobody is signed in
-/// yet. If only this fails (say because another process is writing), the
-/// request goes on with the language before – it works the next time.
-pub fn note_language(conn: &Connection, found: &Authenticated, lang: Option<Language>) {
+/// from now on. `true` if it is another one than before: the gateway then has
+/// to read the user's sessions anew (`SessionCache::forget_user`). Not with
+/// unconfirmed recovery codes, as nobody is signed in yet. If only this fails
+/// (say because another process is writing), the request goes on with the
+/// language before – it works the next time.
+#[must_use]
+pub fn note_language(conn: &Connection, found: &Authenticated, lang: Option<Language>) -> bool {
     let Some(lang) = lang.filter(|_| found.codes_pending.is_none()) else {
-        return;
+        return false;
     };
-    if let Err(error) = users::set_browser_lang(conn, &found.user.id, lang) {
+    users::set_browser_lang(conn, &found.user.id, lang).unwrap_or_else(|error| {
         tracing::warn!(%error, "language of the browser not noted");
-    }
+        false
+    })
 }
 
 /// Creates a session for `user_id`; `persistent` as in [`Token::cookie`].
@@ -430,14 +434,16 @@ mod tests {
             codes_pending: Some("t1".into()),
         };
         let mut after = |lang| {
-            note_language(&conn, &found, lang);
+            let another = note_language(&conn, &found, lang);
             found.codes_pending = None;
-            users::browser_lang(&conn, &id).unwrap()
+            (another, users::browser_lang(&conn, &id).unwrap())
         };
-        assert_eq!(after(Some(Language::German)), None, "codes unconfirmed");
-        assert_eq!(after(Some(Language::German)), Some(Language::German));
-        assert_eq!(after(None), Some(Language::German), "says nothing");
-        assert_eq!(after(Some(Language::English)), Some(Language::English));
+        let (german, english) = (Some(Language::German), Some(Language::English));
+        assert_eq!(after(german), (false, None), "codes unconfirmed");
+        assert_eq!(after(german), (true, german));
+        assert_eq!(after(german), (false, german), "the same again");
+        assert_eq!(after(None), (false, german), "says nothing");
+        assert_eq!(after(english), (true, english));
     }
 
     #[test]
