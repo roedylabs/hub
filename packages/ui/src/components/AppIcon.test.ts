@@ -108,7 +108,7 @@ describe('AppIcon', () => {
     const source = readFileSync(join(import.meta.dirname, 'AppIcon.svelte'), 'utf8');
     const rule = (selector: string) => source.split(`\n  ${selector} {\n`)[1]?.split('}')[0];
     expect(rule('img')).toMatch(/ width: 100%;\n +height: 100%;\n +object-fit: cover;/);
-    expect(rule('.app-icon')).toContain(' overflow: hidden;');
+    expect(rule('.app-icon')).toMatch(/ overflow: hidden;\n +border-radius: var\(--radius-plate\);/);
   });
 
   it('shows a plug while the app has no icon yet', () => {
