@@ -884,9 +884,9 @@ lead there), `hub.account` is `"/hub/account"`, the address of Account (the
 user's own settings), and `hub.admin` is `"/hub/admin"` for administrators,
 else `null` ([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the
 hub writes in (as in the identity): the chosen one, or the browser's while the
-setting follows it. The hub takes that from the `Accept-Language` of sign-ins,
-page loads and requests for the session or the settings, so of several browsers
-the last to send one counts: as a page opened, or from an open one, say after a
+setting follows it. The hub takes that from the `Accept-Language` of sign-ins
+that start a session, page loads and requests for the session or the settings,
+so of several browsers the last to send one counts, say as a page opens, after a
 lost connection or to store a setting. `prefs` are the user's shared settings
 ([§ 6.1](#61-shared-settings)). `user.avatar` is how the hub shows the user:
 `photo` the address of the profile picture (a square PNG, JPEG or WebP image
