@@ -5,9 +5,9 @@
 // connection and after an update → pairing the example app from Administration
 // › Apps → its tile on the home page opens it through the gateway with the
 // identity → settings changed in one tab show in the other, and so do the
-// account's name and colour → a profile photo shows in the hub and in the
-// app → SSE and WebSocket
-// through the browser → an invitation that leaves the authenticator app for
+// account's name and colour → what the hub writes follows the browser's
+// language → a profile photo shows in the hub and in the app → SSE and
+// WebSocket through the browser → an invitation that leaves the authenticator app for
 // later, a user without access gets the 403 page → tabs that still show the
 // administrator once that user has signed in, the hub's and an app's, change
 // nothing there, sign nobody out and follow → the administrator requires
@@ -471,6 +471,38 @@ test('settings changed in one tab show in the other at once, without a reload', 
   await expect(html).toHaveAttribute('data-mode', 'system');
   await expect(other.getByRole('heading', { level: 1, name: 'Hello, Alex' })).toBeVisible();
   expect(await other.evaluate(() => 'sameDocument' in window)).toBe(true);
+});
+
+test('what the hub writes follows the language of the browser, on its pages and in the frame of an app', async ({
+  browser,
+}) => {
+  const context = await newContext(browser, { view: 'desktop', theme: 'light' }, need(admin.state, 'session'));
+  const [hub, app] = [await newPage(context), await newPage(context)];
+  const userAgent = await hub.evaluate(() => navigator.userAgent);
+  // Another language in the browser's settings: its requests ask for it, `navigator.languages` names it, and the pages
+  // are told.
+  const prefer = async (language: string) => {
+    await context.setExtraHTTPHeaders({ 'Accept-Language': language });
+    for (const page of [hub, app]) {
+      const devtools = await context.newCDPSession(page);
+      await devtools.send('Emulation.setUserAgentOverride', { userAgent, acceptLanguage: language });
+      await page.evaluate(() => dispatchEvent(new Event('languagechange')));
+    }
+  };
+  // The account's language is "System". The name of the example comes from the hub.
+  await hub.goto('/hub/start');
+  await app.goto('/example/');
+  await app.getByRole('button', { name: 'Apps' }).click();
+  const shows = async (language: string, name: string) => {
+    await expect(hub.locator('html')).toHaveAttribute('lang', language);
+    await expect(hub.getByRole('main').getByRole('link', { name })).toBeVisible();
+    await expect(app.getByRole('menuitem', { name })).toBeVisible();
+  };
+  await shows('en', 'Example');
+  await prefer('de-DE');
+  await shows('de', 'Beispiel');
+  await prefer('en-US');
+  await shows('en', 'Example');
 });
 
 test('a name and a colour changed on Profile in one tab show in the others at once, beside what is typed there', async ({

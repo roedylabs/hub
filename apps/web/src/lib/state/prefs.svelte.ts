@@ -32,8 +32,8 @@
  * tells of every change the server stored, and a tab that hears of one reads
  * the settings again (`follow()`). `account.ts` connects the two. What the
  * hub itself writes – names, notifications, logs – comes in the language that
- * is stored: `onNewLanguage()` tells once that is another one, wherever it was
- * chosen.
+ * is stored, with `system` in the browser's as the hub last heard of it:
+ * `onNewLanguage()` tells once that is another one, wherever it was chosen.
  *
  * What is changed here belongs to the account whose settings these are, and
  * goes out in its name only. If another tab has signed in someone else by
@@ -379,6 +379,7 @@ export class Prefs {
 
   async #load(run: number, signal?: AbortSignal): Promise<void> {
     const confirmed = this.#confirmed;
+    const lang = this.#browserLang;
     // Of whoever is signed in: the answer says who that is.
     const stored = await api<StoredSettings>('GET', 'settings', undefined, {
       account: null,
@@ -401,7 +402,7 @@ export class Prefs {
     const guest = this.#guest ? { lang: this.values.lang, mode: this.values.mode } : null;
     // Changes queued behind a running save or made while this loaded stay: `#accept` lays them over the loaded state
     // and they still go out.
-    this.#accept(stored);
+    this.#accept(stored, lang);
     this.#account = stored.id;
     this.#guest = false;
     this.remote = true;
@@ -504,23 +505,21 @@ export class Prefs {
 
   /**
    * Callback once the hub writes in another language than before, by the settings it has: after a choice made here, not
-   * before it is stored, and when another tab or device has made one that shows here now. Not for the first language of
-   * an account, nor for any other setting.
+   * before it is stored, when another tab or device has made one that shows here now, and with `system` when the browser
+   * prefers another one, not before the hub has heard of it. Not for the first language of an account, nor for any other
+   * setting.
    */
   onNewLanguage(handler: () => void): void {
     this.#newLanguage = handler;
   }
 
-  /** The language that is stored may be another one than before. */
+  /** The hub may write in another language than before, or has to hear of the one the browser prefers now. */
   #hear(): void {
     if (!this.remote) return;
-    const { lang } = this.#confirmed;
-    const now = lang === 'system' ? this.#browserLang : lang;
-    this.#hubLang ??= now;
-    this.#reworded ||= now !== this.#hubLang;
-    this.#hubLang = now;
-    // One chosen here is still on its way: it tells once it is stored, or not.
-    if (!this.#reworded || now !== this.lang) return;
+    // With the settings it does.
+    if (this.#confirmed.lang === 'system' && this.#hubLang !== this.#browserLang) void this.follow();
+    // That is still on its way, or one chosen here: it tells once the hub has it, or not.
+    if (!this.#reworded || this.#hubLang !== this.lang) return;
     this.#reworded = false;
     this.#newLanguage?.();
   }
@@ -666,6 +665,7 @@ export class Prefs {
         refused = this.mismatched;
         if (refused) break;
         let stored: StoredSettings;
+        const lang = this.#browserLang;
         try {
           const change = { version: this.version, settings: patch };
           stored = await api<StoredSettings>('PUT', 'settings', change, { account: this.#account });
@@ -676,12 +676,12 @@ export class Prefs {
           const conflict = conflictOf(error);
           if (!conflict) throw error;
           // Newer state (other tab or device): take it over and send the own change on top of it again.
-          this.#accept(conflict);
+          this.#accept(conflict, lang);
           if (attempt >= MAX_CONFLICTS) throw error;
           continue;
         }
         if (generation !== this.#generation) return;
-        this.#accept(stored);
+        this.#accept(stored, lang);
         this.error = null;
         saved = true;
         break;
@@ -711,10 +711,13 @@ export class Prefs {
   /**
    * Takes over a server state; own changes not yet confirmed stay visible. The device's time zone does not once another
    * one was chosen on another device: the server does not get it either (`#flush`). Unless "automatic" was switched on
-   * here meanwhile, which it follows.
+   * here meanwhile, which it follows. `lang` is what the browser preferred when this was asked for, which told the hub.
    */
-  #accept(stored: Omit<StoredSettings, 'id'>): void {
+  #accept(stored: Omit<StoredSettings, 'id'>, lang: Lang): void {
     this.#confirmed = { ...fresh(), ...knownSettings(stored.settings) };
+    const hubLang = this.#confirmed.lang === 'system' ? lang : this.#confirmed.lang;
+    this.#reworded ||= this.#hubLang !== null && this.#hubLang !== hubLang;
+    this.#hubLang = hubLang;
     if (this.#confirmed.time_zone === this.#loadedZone) this.#zoneFailures = 0;
     this.version = stored.version;
     const own = { ...this.#inflight, ...this.#pending };

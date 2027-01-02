@@ -39,6 +39,10 @@ use crate::{
     settings::{self, Rejected, Settings, Stored},
 };
 
+/// The route of the settings, with which the hub also hears of the browser's
+/// language (`auth::extract::resolve`).
+pub const SETTINGS_ROUTE: &str = "/settings";
+
 /// Changes of the settings within this many minutes are one entry of the log.
 pub const MERGE_MINUTES: u32 = 10;
 
@@ -57,7 +61,7 @@ fn changed_keys(before: &Settings, after: &Settings) -> anyhow::Result<Vec<Strin
 }
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/settings", get(get_settings).put(put_settings))
+    Router::new().route(SETTINGS_ROUTE, get(get_settings).put(put_settings))
 }
 
 /// The settings `stored` of the account `id`, as `GET` and `PUT` answer.

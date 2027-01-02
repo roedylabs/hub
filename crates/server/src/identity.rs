@@ -74,7 +74,7 @@ impl Subject {
             role: self.role.as_str().to_owned(),
             app_role: self.app_role.clone(),
             // `System` is resolved before; should it come here, English.
-            locale: self.locale.or_sign_in(None).code().to_owned(),
+            locale: self.locale.or_browser(None).code().to_owned(),
             sid: self.sid.clone(),
             auth_time: self.auth_time,
             iat,

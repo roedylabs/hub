@@ -18,7 +18,7 @@ use super::device::Device;
 use crate::{
     crypto::SecretKey,
     db::repo::{
-        sessions,
+        sessions::{self, Authenticated},
         users::{self, Profile, Role},
     },
     geoip::Place,
@@ -147,8 +147,8 @@ pub struct Client<'a> {
     pub ip: Option<IpAddr>,
     /// Place of `ip` from GeoIP, if known.
     pub place: Option<&'a Place>,
-    /// Language the browser prefers ([`accept_language`]); a session stores
-    /// it as the user's sign-in language.
+    /// Language the browser prefers ([`accept_language`]); a new session
+    /// stores it for the user ([`note_language`]).
     pub lang: Option<Language>,
 }
 
@@ -210,11 +210,25 @@ pub fn accept_language(headers: &HeaderMap) -> Option<Language> {
         .and_then(Language::from_accept_language)
 }
 
+/// Notes which language the browser prefers in which a page opens: while the
+/// user's setting follows the browser (`system`), the hub writes in that one
+/// from now on. Not with unconfirmed recovery codes, as nobody is signed in
+/// yet. If only this fails (say because another process is writing), the
+/// request goes on with the language before – it works the next time.
+pub fn note_language(conn: &Connection, found: &Authenticated, lang: Option<Language>) {
+    let Some(lang) = lang.filter(|_| found.codes_pending.is_none()) else {
+        return;
+    };
+    if let Err(error) = users::set_browser_lang(conn, &found.user.id, lang) {
+        tracing::warn!(%error, "language of the browser not noted");
+    }
+}
+
 /// Creates a session for `user_id`; `persistent` as in [`Token::cookie`].
 /// Synchronous so that callers can include it in their transaction (e.g.
 /// `setup/complete`). Beyond [`sessions::MAX_PER_USER`] the user's least
-/// recently used session ends. A language of the client becomes the user's
-/// sign-in language (server texts for the language `system`).
+/// recently used session ends. The language of the client becomes the user's
+/// browser language (server texts for the language `system`).
 pub fn start(
     conn: &Connection,
     user_id: &str,
@@ -225,7 +239,7 @@ pub fn start(
     let (id, auth_time) = sessions::insert(conn, user_id, &token.hash(), client, persistent)?;
     sessions::trim(conn, user_id, &id, sessions::MAX_PER_USER)?;
     if let Some(lang) = client.lang {
-        users::set_sign_in_lang(conn, user_id, lang)?;
+        users::set_browser_lang(conn, user_id, lang)?;
     }
     Ok(Started {
         id,
@@ -399,9 +413,31 @@ mod tests {
             .unwrap();
         assert_eq!(stored, token.hash());
         assert_eq!(
-            users::sign_in_lang(&conn, &user).unwrap(),
+            users::browser_lang(&conn, &user).unwrap(),
             Some(Language::German)
         );
+    }
+
+    #[test]
+    fn a_page_notes_the_language_once_somebody_is_signed_in() {
+        let conn = conn();
+        let id = add(&conn, "max@example.com", Role::User);
+        let profile = users::credentials_by_id(&conn, &id).unwrap().unwrap().user;
+        let mut found = Authenticated {
+            user: AuthUser::new(profile, "s1".into(), 0),
+            touched: false,
+            persistent: true,
+            codes_pending: Some("t1".into()),
+        };
+        let mut after = |lang| {
+            note_language(&conn, &found, lang);
+            found.codes_pending = None;
+            users::browser_lang(&conn, &id).unwrap()
+        };
+        assert_eq!(after(Some(Language::German)), None, "codes unconfirmed");
+        assert_eq!(after(Some(Language::German)), Some(Language::German));
+        assert_eq!(after(None), Some(Language::German), "says nothing");
+        assert_eq!(after(Some(Language::English)), Some(Language::English));
     }
 
     #[test]

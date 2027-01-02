@@ -4,7 +4,7 @@
 //!
 //! Listed are the paired apps the user has access to (`app_access`), in the
 //! administrator's order, with name and description in the user's language
-//! (`en` or `de`, for `system` the one of the last sign-in). Hub
+//! (`en` or `de`, for `system` the one of their browser). Hub
 //! administrators see the same: their role gives them no app they have no
 //! access to. Pending apps are never listed – they have no manifest, so no
 //! name or icon, and the gateway lets only hub administrators through to

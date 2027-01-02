@@ -251,6 +251,31 @@ describe('the frame of a page', () => {
       expect(shown()).toEqual(['Alex Example', 'Post', 'Für Alex']);
     });
 
+    it('follows the browser once the hub has heard of its language, which the account goes by', async () => {
+      const hub = await frame();
+      // Chosen, it stays as it is: the hub says so, and nothing else is asked for.
+      dispatchEvent(new Event('languagechange'));
+      await settle();
+      expect(hub.asked.map(([what]) => what)).toEqual([`GET ${SESSION_URL}`]);
+
+      const heard = Promise.withResolvers<void>();
+      hub.late[SESSION_URL] = heard.promise;
+      Object.assign(hub.alex, GERMAN);
+      dispatchEvent(new Event('languagechange'));
+      await settle();
+      expect(asked(hub)).toEqual([0, 0]);
+      heard.resolve();
+      await settle();
+      expect(asked(hub)).toEqual([1, 1]);
+      open();
+      expect(shown()).toEqual(['Alex Example', 'Post', 'Für Alex']);
+
+      element(MENU).remove();
+      hub.asked.length = 0;
+      dispatchEvent(new Event('languagechange'));
+      expect(hub.asked).toEqual([]);
+    });
+
     it('asks for nothing after a choice of the colour scheme, nor for the language there is', async () => {
       const hub = await frame();
       choose('[aria-label="Dark"]');

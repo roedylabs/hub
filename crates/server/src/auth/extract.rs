@@ -2,7 +2,9 @@
 //!
 //! [`resolve`] sits as middleware in front of the whole API: it reads the
 //! session cookie, checks the session, puts the [`AuthUser`] into the
-//! request extensions and renews or deletes the cookie in the response.
+//! request extensions and renews or deletes the cookie in the response. With
+//! the requests of a page that opens it also notes the browser's language
+//! ([`session::note_language`]).
 //! Handlers then require [`CurrentUser`] (else 401) or [`AdminUser`]
 //! (else 401 or 403); `Option<CurrentUser>` for endpoints that work with and
 //! without sign-in.
@@ -44,10 +46,11 @@ use super::{
     session::{self, AuthUser, Token},
 };
 use crate::{
-    api::{self, ApiError, session::SESSION_ROUTE},
+    api::{self, ApiError, session::SESSION_ROUTE, settings::SETTINGS_ROUTE},
     app::AppState,
     db,
     db::repo::{access_tokens, sessions},
+    settings::Language,
 };
 
 /// Middleware: resolve the session from the cookie, or the account of an
@@ -63,10 +66,18 @@ pub async fn resolve(State(state): State<AppState>, mut request: Request, next: 
     let mut renew = None;
     let mut clear = false;
     if let Some(value) = session::cookie_value(request.headers()) {
+        let lang = tells_language(&request);
         let found = match Token::parse(value) {
             Some(token) => {
                 let hash = token.hash();
-                match db::call(&state.db, move |conn| sessions::authenticate(conn, &hash)).await {
+                let authenticated = db::call(&state.db, move |conn| {
+                    let found = sessions::authenticate(conn, &hash)?;
+                    if let Some(found) = &found {
+                        session::note_language(conn, found, lang);
+                    }
+                    Ok(found)
+                });
+                match authenticated.await {
                     Ok(found) => found.map(|found| (token, found)),
                     Err(error) => return ApiError::Internal(error).into_response(),
                 }
@@ -102,6 +113,19 @@ pub async fn resolve(State(state): State<AppState>, mut request: Request, next: 
         }
     }
     response
+}
+
+/// The language of the browser, if this request tells it: every page of the
+/// hub and every frame in an app asks for the session or the settings as it
+/// opens, and again once the browser prefers another language. Storing the
+/// settings tells it too, as `system` may just have been chosen. Other
+/// requests do not: two browsers with different languages, open at the same
+/// time, would change it all the time.
+fn tells_language(request: &Request) -> Option<Language> {
+    match api::matched_route(request) {
+        Some(SESSION_ROUTE | SETTINGS_ROUTE) => session::accept_language(request.headers()),
+        _ => None,
+    }
 }
 
 /// Puts the account of the access token `value` into the request's

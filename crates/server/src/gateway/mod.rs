@@ -353,7 +353,15 @@ impl Session {
 /// whose recovery codes are unconfirmed (`sessions::restrict`) reaches the
 /// apps without identity, like none, and keeps its cookie; it is not cached,
 /// so its confirmation applies with the next request.
-async fn session(state: &AppState, headers: &HeaderMap) -> Result<Session, GatewayError> {
+///
+/// `page_load`: [`is_page_load`] of the request. As a page opens, the hub
+/// notes the browser's language, past the cache, so that the app's page and
+/// what its frame asks for are in it from the start.
+async fn session(
+    state: &AppState,
+    headers: &HeaderMap,
+    page_load: bool,
+) -> Result<Session, GatewayError> {
     let none = |cookie| Session {
         signed: None,
         cookie,
@@ -366,7 +374,12 @@ async fn session(state: &AppState, headers: &HeaderMap) -> Result<Session, Gatew
     };
     let hash = token.hash();
     let cache = &state.gateway.sessions;
-    if let Some(signed) = cache.get(&hash) {
+    let lang = page_load
+        .then(|| session::accept_language(headers))
+        .flatten();
+    if lang.is_none()
+        && let Some(signed) = cache.get(&hash)
+    {
         return Ok(Session {
             signed: Some(signed),
             cookie: None,
@@ -377,6 +390,7 @@ async fn session(state: &AppState, headers: &HeaderMap) -> Result<Session, Gatew
         let Some(found) = repo::authenticate(conn, &hash)? else {
             return Ok(None);
         };
+        session::note_language(conn, &found, lang);
         let locale = settings::lang_of(conn, &found.user.id)?;
         let roles = app_access::roles(conn, &found.user.id)?;
         Ok(Some((found, locale, roles)))
@@ -455,7 +469,7 @@ pub async fn serve(State(state): State<AppState>, request: Request) -> Response 
     // Before the session is read: a revocation from here on until the
     // stream is registered makes `forward` check the session again.
     let generation = state.gateway.sessions.generation();
-    let session = match session(&state, request.headers()).await {
+    let session = match session(&state, request.headers(), page_load).await {
         Ok(session) => session,
         Err(error) => return error_response(&state, page_load, error).await,
     };

@@ -52,7 +52,8 @@ choice!(
 choice!(
     /// Language of the web app and the server's texts; English unless chosen
     /// otherwise. `System` follows the browser: the web app asks it, server
-    /// texts use the language of the last sign-in ([`Language::or_sign_in`]).
+    /// texts use the language of the one that last signed in or opened a page
+    /// ([`Language::or_browser`]).
     #[derive(Default)]
     Language {
         German = "de",
@@ -82,11 +83,11 @@ impl Language {
         }
     }
 
-    /// The language texts are written in: `System` becomes `sign_in`, the
-    /// language of the last sign-in, without one English.
-    pub fn or_sign_in(self, sign_in: Option<Self>) -> Self {
+    /// The language texts are written in: `System` becomes `browser`, the
+    /// language of the one that last opened a page, without one English.
+    pub fn or_browser(self, browser: Option<Self>) -> Self {
         match self {
-            Self::System => match sign_in {
+            Self::System => match browser {
                 Some(Self::German) => Self::German,
                 _ => Self::English,
             },
@@ -618,7 +619,8 @@ pub struct Stored {
     /// `PUT` rewrites it, even if nothing changes.
     pub rewrite: bool,
     /// Language of the server's texts and of the apps (`locale`):
-    /// `settings.lang`, for `system` the language of the last sign-in.
+    /// `settings.lang`, for `system` the language of the browser that last
+    /// signed in or opened a page.
     pub lang: Language,
 }
 
@@ -708,11 +710,11 @@ pub fn load(conn: &Connection, user_id: &str) -> anyhow::Result<Stored> {
             }
         }
     };
-    let sign_in = match settings.lang {
-        Language::System => users::sign_in_lang(conn, user_id)?,
+    let browser = match settings.lang {
+        Language::System => users::browser_lang(conn, user_id)?,
         _ => None,
     };
-    let lang = settings.lang.or_sign_in(sign_in);
+    let lang = settings.lang.or_browser(browser);
     Ok(Stored {
         version,
         settings,
@@ -782,12 +784,12 @@ mod tests {
             assert_eq!(Language::from_accept_language(header), lang, "{header}");
         }
         assert_eq!(
-            Language::System.or_sign_in(Some(Language::German)),
+            Language::System.or_browser(Some(Language::German)),
             Language::German
         );
-        assert_eq!(Language::System.or_sign_in(None), Language::English);
+        assert_eq!(Language::System.or_browser(None), Language::English);
         assert_eq!(
-            Language::German.or_sign_in(Some(Language::English)),
+            Language::German.or_browser(Some(Language::English)),
             Language::German
         );
     }
@@ -1121,7 +1123,7 @@ mod tests {
     }
 
     #[test]
-    fn system_language_follows_the_last_sign_in() {
+    fn system_language_follows_the_browser() {
         let conn = conn();
         let id = add(&conn, "max@example.com", Role::User);
         let settings = Settings {
@@ -1130,7 +1132,7 @@ mod tests {
         };
         save(&conn, &id, 0, &settings).unwrap();
         assert_eq!(lang_of(&conn, &id).unwrap(), Language::English);
-        users::set_sign_in_lang(&conn, &id, Language::German).unwrap();
+        users::set_browser_lang(&conn, &id, Language::German).unwrap();
         assert_eq!(lang_of(&conn, &id).unwrap(), Language::German);
     }
 

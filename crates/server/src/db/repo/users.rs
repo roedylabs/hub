@@ -294,27 +294,29 @@ pub fn set_display_name(conn: &Connection, id: &str, display_name: &str) -> rusq
     })
 }
 
-/// Stores the language of a sign-in (`German` or `English`; `System` is not
-/// a sign-in language and leaves the stored one as it is). If the user's
-/// language follows it and changes, the apps get `user.updated`.
-pub fn set_sign_in_lang(conn: &Connection, id: &str, lang: Language) -> rusqlite::Result<()> {
-    if lang == Language::System || sign_in_lang(conn, id)? == Some(lang) {
+/// Stores the language of the browser that signs in or opens a page
+/// (`German` or `English`; `System` is none and leaves the stored one as it
+/// is). If the user's language follows it and changes, the apps get
+/// `user.updated`.
+pub fn set_browser_lang(conn: &Connection, id: &str, lang: Language) -> rusqlite::Result<()> {
+    if lang == Language::System || browser_lang(conn, id)? == Some(lang) {
         return Ok(());
     }
     events::tracking_user(conn, id, |conn| {
         conn.execute(
-            "UPDATE users SET sign_in_lang = ?2 WHERE id = ?1",
+            "UPDATE users SET browser_lang = ?2 WHERE id = ?1",
             (id, lang.code()),
         )?;
         Ok(())
     })
 }
 
-/// Language of the last sign-in that named one.
-pub fn sign_in_lang(conn: &Connection, id: &str) -> rusqlite::Result<Option<Language>> {
+/// Language of the browser that last signed in or opened a page, of those
+/// that named one.
+pub fn browser_lang(conn: &Connection, id: &str) -> rusqlite::Result<Option<Language>> {
     let code: Option<String> = conn
         .query_row(
-            "SELECT sign_in_lang FROM users WHERE id = ?1",
+            "SELECT browser_lang FROM users WHERE id = ?1",
             [id],
             |row| row.get(0),
         )
@@ -630,14 +632,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn sign_in_language() {
+    fn browser_language() {
         let conn = conn();
         let max = add(&conn, "max@example.com", Role::User);
-        assert_eq!(sign_in_lang(&conn, &max).unwrap(), None);
-        set_sign_in_lang(&conn, &max, Language::German).unwrap();
-        set_sign_in_lang(&conn, &max, Language::System).unwrap();
-        assert_eq!(sign_in_lang(&conn, &max).unwrap(), Some(Language::German));
-        assert_eq!(sign_in_lang(&conn, "missing").unwrap(), None);
+        assert_eq!(browser_lang(&conn, &max).unwrap(), None);
+        set_browser_lang(&conn, &max, Language::German).unwrap();
+        set_browser_lang(&conn, &max, Language::System).unwrap();
+        assert_eq!(browser_lang(&conn, &max).unwrap(), Some(Language::German));
+        assert_eq!(browser_lang(&conn, "missing").unwrap(), None);
     }
 
     #[test]

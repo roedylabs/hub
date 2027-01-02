@@ -610,6 +610,33 @@ async fn the_app_verifies_the_identity() {
     assert!(after.contains(&new_kid), "JWKS refreshed");
 }
 
+/// An app's page is in the browser's language from its first request on, also
+/// while the gateway still knows the session from one before. The requests of
+/// the page itself change nothing.
+#[tokio::test]
+async fn an_apps_page_opens_in_the_browsers_language() {
+    let hub = hub().await;
+    let system = json!({ "version": 0, "settings": { "lang": "system" } });
+    let saved = hub
+        .env
+        .as_user(&hub.max, Method::PUT, "/settings", Some(system))
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    for (mode, lang, locale) in [
+        ("navigate", "en-US", "en"),
+        ("cors", "de-DE", "en"),
+        ("navigate", "de-DE", "de"),
+        ("cors", "en-US", "de"),
+    ] {
+        let headers = [("sec-fetch-mode", mode), ("accept-language", lang)];
+        let path = "/example/whoami";
+        let reply = hub.send(Method::GET, path, Some(&hub.max), &headers, empty());
+        let (status, _, me) = json_of(reply.await).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        assert_eq!(me["locale"], locale, "{mode} {lang}");
+    }
+}
+
 #[tokio::test]
 async fn permissions() {
     let hub = hub().await;

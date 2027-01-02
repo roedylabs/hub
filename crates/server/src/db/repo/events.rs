@@ -748,7 +748,7 @@ pub(crate) mod tests {
         };
         assert_eq!(kinds(&conn), ["access.changed"]);
 
-        // The email address; the sign-in language once it decides the
+        // The email address; the browser's language once it decides the
         // language (`system`), and only when it changes.
         users::set_email(&conn, &max, "max@example.org").unwrap();
         let system = crate::settings::Settings {

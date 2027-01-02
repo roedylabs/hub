@@ -10,7 +10,7 @@
  * What is sent names the account the menu shows. Once someone else is signed in, the hub refuses it, and the menu reads
  * who that is – as it does when another part of the frame finds out (`onReplaced`), which hears of it from here, too.
  * The other parts also hear from here that the hub writes in another language by now (`newLanguage`): after a choice of
- * this menu, or of another tab or device.
+ * this menu, or of another tab or device, and with `system` once the browser prefers another one.
  */
 import { AVATAR_DEFAULT, PALETTE, type PaletteName } from '@roedy/tokens';
 import { initialsOf } from '#lib/initials.ts';
@@ -172,6 +172,8 @@ export class AccountState {
     };
     addEventListener('online', retry);
     document.addEventListener('visibilitychange', retry);
+    // With `system` the hub goes by the browser, and hears of its new language with this request.
+    addEventListener('languagechange', this.#read);
     // Also when it shows nobody: someone is signed in, after all.
     const stop = onReplaced((id) => {
       if (this.#who === null || id === this.#who) this.#read();
@@ -183,6 +185,7 @@ export class AccountState {
       this.#channel = null;
       removeEventListener('online', retry);
       document.removeEventListener('visibilitychange', retry);
+      removeEventListener('languagechange', this.#read);
       stop();
     };
   }

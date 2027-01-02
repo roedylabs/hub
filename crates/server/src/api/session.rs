@@ -26,7 +26,8 @@ pub fn routes() -> Router<AppState> {
 /// `200` with user, session, the user's shared settings (`prefs`,
 /// `settings::Stored::browser_prefs`) and the hub's links while signed in,
 /// otherwise `401 unauthorized`. `locale` is the user's language (`en` or
-/// `de`, for `system` the one of the last sign-in).
+/// `de`, for `system` the one this browser prefers, which the request has
+/// told: `auth::extract::resolve`).
 async fn current(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,

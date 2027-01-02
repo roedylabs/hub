@@ -29,13 +29,18 @@ vi.mock('$app/state', async () => ({ page: (await import('#lib/test/page.svelte.
 const AT = '2026-12-01T10:00:00Z';
 
 /**
- * A hub with one account. What it writes names the language that is stored when it is asked: "Mail [en]". `asked` lists
- * the requests, without those for the settings and the account.
+ * A hub with one account. What it writes names the language that is stored when it is asked: "Mail [en]"; with `system`
+ * the browser's, as the last request for the settings or the account told it. `asked` lists the requests without those.
  */
 function mockHub(settings: Partial<Settings> = {}, version = 1) {
   const hub = {
     settings: { ...RESET0, lang: 'en', ...settings } satisfies Settings,
     version,
+    browser: 'en',
+    /** The language it writes in. */
+    get writes() {
+      return hub.settings.lang === 'system' ? hub.browser : hub.settings.lang;
+    },
     asked: [] as string[],
     /** It answers what it has decided only then; a change of the settings has a wait of its own. */
     answers: Promise.resolve() as Promise<unknown>,
@@ -50,11 +55,11 @@ function mockHub(settings: Partial<Settings> = {}, version = 1) {
       hub.version++;
     },
   };
-  const says = (text: string) => `${text} [${hub.settings.lang === 'de' ? 'de' : 'en'}]`;
+  const says = (text: string) => `${text} [${hub.writes}]`;
   const topic = (id: string) => ({ id, name: says(id), description: says('About it'), channels: [], defaults: [] });
   const stored = () => ({ version: hub.version, settings: { ...hub.settings } });
   const audit = (query: URLSearchParams) => {
-    const words = hub.settings.lang === 'de' ? ' hat sich angemeldet' : ' signed in';
+    const words = hub.writes === 'de' ? ' hat sich angemeldet' : ' signed in';
     const entry = (id: number): AuditEntry => {
       const act = says(id === 2 ? ' changed' : words);
       return { id, at: AT, cat: 'login', icon: 'ti-login-2', who: 'Alex Example', act, meta: '', warn: false };
@@ -127,6 +132,7 @@ function mockHub(settings: Partial<Settings> = {}, version = 1) {
     const [path = '', query = ''] = input.replace(/^\/api\/v1\//, '').split('?');
     const what = `${init.method ?? 'GET'} ${path}`;
     const status = hub.fails(what);
+    if (!status && /^(GET session|(GET|PUT) settings)$/.test(what)) hub.browser = navigator.languages[0]!.slice(0, 2);
     if (what === 'GET settings') return status ? json({}, status) : json({ id: TEST_USER.id, ...stored() });
     if (what === 'PUT settings') {
       await hub.saves;
@@ -156,6 +162,16 @@ function hold(hub: ReturnType<typeof mockHub>, which: 'answers' | 'saves' = 'ans
   const { promise, resolve } = Promise.withResolvers<void>();
   hub[which] = promise;
   return resolve;
+}
+
+/** What the browser prefers; told at once, as browsers do. */
+function browserSpeaks(tag: string) {
+  const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue([tag]);
+  dispatchEvent(new Event('languagechange'));
+  onTestFinished(() => {
+    languages.mockRestore();
+    dispatchEvent(new Event('languagechange'));
+  });
 }
 
 /** How often `onNewLanguage` has told since. */
@@ -204,25 +220,95 @@ describe('the hub writes in another language', () => {
     expect(heard).toHaveBeenCalledTimes(2);
   });
 
-  it('by itself when the browser’s language is another one, if the account follows that', async () => {
+  it('also when one made there is replaced by one made here, before it has shown', async () => {
+    const hub = mockHub({ lang: 'de' });
+    signIn('user');
+    await prefs.load();
+    const heard = listen();
+    hub.change({ lang: 'en' });
+    expect(await prefs.save({ lang: 'de' })).toBe(true);
+    expect([prefs.lang, hub.settings.lang]).toEqual(['de', 'de']);
+    // What the page has asked for in between is in that one.
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
+  it('by itself when the browser prefers another one, if the account follows that', async () => {
+    const hub = mockHub({ lang: 'system' });
+    signIn('user');
+    await prefs.load();
+    await myApps.load();
+    const heard = listen();
+    browserSpeaks('de-DE');
+    expect([prefs.lang, hub.writes]).toEqual(['de', 'en']);
+    await rest();
+    expect(heard).toHaveBeenCalledOnce();
+    expect(myApps.apps[0]?.name).toBe('Mail [de]');
+    // Chosen, it is the same, and stays so whatever the browser says.
+    await prefs.save({ lang: 'de' });
+    browserSpeaks('en-US');
+    await rest();
+    expect([prefs.lang, hub.writes]).toEqual(['de', 'de']);
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
+  it('not before the hub has heard what the browser prefers', async () => {
     const hub = mockHub({ lang: 'system' });
     signIn('user');
     await prefs.load();
     const heard = listen();
-    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-DE', 'de']);
-    onTestFinished(() => {
-      languages.mockRestore();
-      dispatchEvent(new Event('languagechange'));
-    });
-    dispatchEvent(new Event('languagechange'));
-    expect(prefs.lang).toBe('de');
+    hub.fails = () => 500;
+    browserSpeaks('de-DE');
+    await rest();
+    expect([prefs.lang, hub.writes]).toEqual(['de', 'en']);
+    // Nor by a change that it does not store.
+    expect(await prefs.save({ density: 'compact' })).toBe(false);
+    await rest();
+    expect(heard).not.toHaveBeenCalled();
+    // With the next request that reaches it, as when the connection is back.
+    hub.fails = () => 0;
+    await prefs.follow();
+    expect(hub.writes).toBe('de');
     expect(heard).toHaveBeenCalledOnce();
-    // Chosen, it is the same, and stays so whatever the browser says.
-    await prefs.save({ lang: 'de' });
-    languages.mockReturnValue(['en-US']);
-    dispatchEvent(new Event('languagechange'));
-    expect(hub.settings.lang).toBe('de');
+  });
+
+  it('also when the browser comes to prefer another one while the settings are loading', async () => {
+    const hub = mockHub({ lang: 'system' });
+    signIn('user');
+    const heard = listen();
+    const loading = prefs.load();
+    browserSpeaks('de-DE');
+    await loading;
+    await rest();
+    expect([prefs.lang, hub.writes]).toEqual(['de', 'de']);
+    // What the page has asked for meanwhile may be in the one before.
     expect(heard).toHaveBeenCalledOnce();
+  });
+
+  it('not when it is the same that now follows the browser', async () => {
+    const hub = mockHub({ lang: 'de' });
+    signIn('user');
+    await prefs.load();
+    const heard = listen();
+    browserSpeaks('de-DE');
+    await prefs.save({ lang: 'system' });
+    await rest();
+    expect([prefs.lang, hub.settings.lang, hub.writes]).toEqual(['de', 'system', 'de']);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('once it has heard so, also if a change from before that is still on its way', async () => {
+    const hub = mockHub({ lang: 'system' });
+    signIn('user');
+    await prefs.load();
+    const heard = vi.fn(() => hub.writes);
+    onTestFinished(onNewLanguage(heard));
+    const stored = hold(hub, 'saves');
+    prefs.set({ density: 'compact' });
+    await rest();
+    browserSpeaks('de-DE');
+    stored();
+    await rest();
+    expect(heard.mock.results.map(({ value }) => value as string)).toEqual(['de']);
   });
 
   it.each([
