@@ -28,13 +28,13 @@
     "eslint-config-prettier": "10.2.0",
     "eslint-plugin-svelte": "3.24.1",
     "git-cliff": "2.14.2",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "lefthook": "2.3.3",
     "prettier": "3.10.3",
     "prettier-plugin-svelte": "4.2.0",
-    "rust-just": "1.59.0",
-    "svelte": "5.61.1",
+    "rust-just": "1.60.0",
+    "svelte": "5.63.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0"
+    "typescript-eslint": "8.77.0"
   }
 }
