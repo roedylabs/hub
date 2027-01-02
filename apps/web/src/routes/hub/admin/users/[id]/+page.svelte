@@ -254,7 +254,14 @@
 {/snippet}
 
 {#snippet detailsRetry()}
-  <SettingsButton label={m.users_details_retry()} icon="ti-refresh" {isMobile} onclick={() => u?.security?.retry()} />
+  <SettingsButton
+    label={m.users_details_retry()}
+    icon="ti-refresh"
+    busy={u?.security?.retrying}
+    busyLabel={m.prof_retrying()}
+    {isMobile}
+    onclick={() => u?.security?.retry()}
+  />
 {/snippet}
 
 {#snippet mfaReset()}

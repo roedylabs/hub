@@ -302,4 +302,8 @@
   :is(.primary, .quiet, .danger, .dsoft, .ink, .tok, .tokd):not(.off, .busy):active {
     transform: scale(0.98);
   }
+
+  .icon:not(.off, .busy):active {
+    background: var(--hov);
+  }
 </style>

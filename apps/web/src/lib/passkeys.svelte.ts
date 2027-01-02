@@ -27,11 +27,11 @@
  */
 import { SvelteSet } from 'svelte/reactivity';
 import { api, fieldsOf, isApiError, ui } from '@roedy/ui';
+import { FieldErrors, type Say, type Says } from '#lib/field-errors.svelte.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { badDeviceName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { CODE_LENGTH, reauthError, reauthFields } from '#lib/reauth.ts';
-import type { FieldErrors } from '#lib/security.svelte.ts';
 import { createPasskey, PasskeyError, passkeysSupported } from '#lib/webauthn.ts';
 
 /** A passkey from `GET auth/passkeys`. */
@@ -97,10 +97,12 @@ export class Passkeys {
   name = $state('');
   pw = $state('');
   code = $state('');
-  /** Errors by field: `name`, `pw`, `code`. */
-  err = $state<FieldErrors>({});
+  readonly #err = new FieldErrors<'name' | 'pw' | 'code'>();
+  /** Errors by field. */
+  readonly err = $derived(this.#err.texts);
+  #msg = $state.raw<Say | null>(null);
   /** What went wrong in the browser or the server's check, under the fields. */
-  msg = $state<string | null>(null);
+  readonly msg = $derived(this.#msg?.() ?? null);
   busy = $state(false);
 
   // Remove
@@ -108,7 +110,8 @@ export class Passkeys {
   rm = $state<string | null>(null);
   rmPw = $state('');
   rmCode = $state('');
-  rmErr = $state<FieldErrors>({});
+  readonly #rmErr = new FieldErrors<'pw' | 'code'>();
+  readonly rmErr = $derived(this.#rmErr.texts);
   rmBusy = $state(false);
 
   /** Counts the add forms opened and closed: a late answer touches only the form it was sent from. */
@@ -163,51 +166,51 @@ export class Passkeys {
     this.#inputs++;
     this.#options = null;
     this.name = this.pw = this.code = '';
-    this.err = {};
-    this.msg = null;
+    this.#err.show({});
+    this.#msg = null;
   }
 
   setName(value: string): void {
     this.name = value;
-    this.msg = null;
-    if (this.err.name) this.err = { ...this.err, name: undefined };
+    this.#msg = null;
+    this.#err.clear('name');
   }
 
   setPw(value: string): void {
     this.pw = value;
     this.#inputs++;
     this.#options = null;
-    this.msg = null;
-    if (this.err.pw) this.err = { ...this.err, pw: undefined };
+    this.#msg = null;
+    this.#err.clear('pw');
   }
 
   setCode(value: string): void {
     this.code = formatOtp(value);
     this.#inputs++;
     this.#options = null;
-    this.msg = null;
-    if (this.err.code) this.err = { ...this.err, code: undefined };
+    this.#msg = null;
+    this.#err.clear('code');
   }
 
   /** "Create passkey": password (and code), then the browser, then the server stores it. */
   async add(): Promise<void> {
     if (!this.open || this.busy) return;
     const mfa = this.#host.mfa();
-    const errors: FieldErrors = {};
+    const errors: Says<'name' | 'pw' | 'code'> = {};
     // The name comes first, before password and code; nothing is sent.
-    if (!this.name.trim()) errors.name = m.sec_add_name_err();
-    else if (badDeviceName(this.name)) errors.name = m.error_name_invalid();
-    if (!this.pw) errors.pw = m.sec_pw_empty();
-    if (mfa && this.code.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
+    if (!this.name.trim()) errors.name = m.sec_add_name_err;
+    else if (badDeviceName(this.name)) errors.name = m.error_name_invalid;
+    if (!this.pw) errors.pw = m.sec_pw_empty;
+    if (mfa && this.code.length !== CODE_LENGTH) errors.code = m.sec_code_empty;
     if (Object.keys(errors).length) {
-      this.err = errors;
+      this.#err.show(errors);
       return;
     }
     const form = this.#form;
     const name = this.name.trim();
     const appName = this.#host.codeAppName();
     this.busy = true;
-    this.msg = null;
+    this.#msg = null;
     try {
       const publicKey = await this.#creationOptions(mfa);
       if (form !== this.#form || this.#disposed) return;
@@ -315,22 +318,22 @@ export class Passkeys {
     if (error instanceof PasskeyError) {
       // Closed or timed out: nothing to say, the user may try again.
       if (error.failure === 'cancelled') this.#host.focus(CREATE_ID);
-      else this.msg = error.failure === 'exists' ? m.pk_exists() : m.pk_failed();
+      else this.#msg = error.failure === 'exists' ? m.pk_exists : m.pk_failed;
       return;
     }
     if (this.#reauthFailed(error, mfa, appName, 'add')) return;
     if (isApiError(error, 409, 'passkey_exists')) {
-      this.msg = m.pk_exists();
+      this.#msg = m.pk_exists;
       return;
     }
     // The answer doesn't check out, or its challenge expired (five minutes) or belongs to another session.
     if (isApiError(error, 422, 'passkey_invalid')) {
-      this.msg = m.pk_failed();
+      this.#msg = m.pk_failed;
       return;
     }
     const field = isApiError(error, 422, 'invalid') ? fieldsOf(error).name : undefined;
     if (field) {
-      this.err = { name: field.code === 'too_long' ? m.error_name_long() : m.error_name_invalid() };
+      this.#err.show({ name: field.code === 'too_long' ? m.error_name_long : m.error_name_invalid });
       return;
     }
     this.#host.unexpected(error);
@@ -347,11 +350,11 @@ export class Passkeys {
     if (form === 'add') {
       if (reauth.clear === 'password') this.pw = '';
       if (reauth.clear === 'code') this.code = '';
-      this.err = errors;
+      this.#err.show(errors);
     } else {
       if (reauth.clear === 'password') this.rmPw = '';
       if (reauth.clear === 'code') this.rmCode = '';
-      this.rmErr = errors;
+      this.#rmErr.show(errors);
     }
     if (!mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) this.#host.reload();
     return true;
@@ -371,17 +374,17 @@ export class Passkeys {
     this.rm = null;
     this.rmBusy = false;
     this.rmPw = this.rmCode = '';
-    this.rmErr = {};
+    this.#rmErr.show({});
   }
 
   setRmPw(value: string): void {
     this.rmPw = value;
-    if (this.rmErr.pw) this.rmErr = { ...this.rmErr, pw: undefined };
+    this.#rmErr.clear('pw');
   }
 
   setRmCode(value: string): void {
     this.rmCode = formatOtp(value);
-    if (this.rmErr.code) this.rmErr = { ...this.rmErr, code: undefined };
+    this.#rmErr.clear('code');
   }
 
   /**
@@ -392,11 +395,11 @@ export class Passkeys {
     const target = this.list.find((p) => p.id === this.rm);
     if (!target || this.rmBusy) return false;
     const mfa = this.#host.mfa();
-    const errors: FieldErrors = {};
-    if (!this.rmPw) errors.pw = m.sec_pw_empty();
-    if (mfa && this.rmCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
+    const errors: Says<'pw' | 'code'> = {};
+    if (!this.rmPw) errors.pw = m.sec_pw_empty;
+    if (mfa && this.rmCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty;
     if (Object.keys(errors).length) {
-      this.rmErr = errors;
+      this.#rmErr.show(errors);
       return false;
     }
     const form = this.#rmForm;

@@ -34,6 +34,7 @@
     type SettingsCardSlot,
     type SettingsFilterChip,
   } from '@roedy/ui';
+  import { onNewLanguage } from '../../../../frame/base.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { OtherDevices } from '#lib/other-devices.svelte.ts';
   import {
@@ -92,10 +93,12 @@
     void devices.load();
     // The connection is back: what could not be loaded.
     return network.onReturn(() => {
-      if (log.status === 'failed') log.retry();
+      log.reload();
       if (devices.failed) void devices.load();
     });
   });
+  // The devices and places in the entries.
+  onMount(() => onNewLanguage(() => void log.load()));
 
   const set = (patch: Partial<LogFilter>) => (filter = { ...filter, ...patch });
   /** "Reset filters" disappears with the filters: the focus goes on to the categories, where "All" is on now. */
@@ -249,7 +252,6 @@
     title={m.log_filters()}
     desc={summary}
     tile={{ icon: 'ti-filter', bg: 'var(--acc)', fg: 'var(--accink)' }}
-    index={0}
     {isMobile}
   >
     {#snippet head()}

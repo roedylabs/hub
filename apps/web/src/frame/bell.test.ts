@@ -1094,6 +1094,21 @@ describe('<roedy-notification-bell>', () => {
     expect(calls.filter((call) => call.method === 'GET')).toHaveLength(gets);
   });
 
+  it('an app’s icon fills the tile of its notices, in the tile’s corners', async () => {
+    mockHub([{ status: 200, body: LIST }]);
+    const bell = await mount();
+    toggle(bell).click();
+    const tile = rows(bell)[0]!.querySelector('.tile')!;
+    expect(tile.querySelector('img')!.getAttribute('src')).toBe('/api/v1/apps/calendar/icon.svg?v=1');
+    expect(tile.querySelector('.icon')).toBeNull();
+    const rule = (selector: string) => BELL_CSS.split('\n').find((line) => line.startsWith(`${selector}{`)) ?? '';
+    for (const part of ['width:100%', 'height:100%', 'border-radius:inherit'])
+      expect(rule('.tile img')).toContain(part);
+    // The dot of an unread one stands out of the tile, which therefore does not clip.
+    expect(tile.querySelector('.dot')).not.toBeNull();
+    expect(rule('.tile')).not.toContain('overflow');
+  });
+
   it('an app topic named like an object property gets the bell icon', async () => {
     const odd = {
       ...LIST,

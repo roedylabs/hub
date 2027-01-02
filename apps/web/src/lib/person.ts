@@ -83,6 +83,8 @@ export interface PersonSecurity {
   loading: boolean;
   /** They failed: the card's error with "Try again", without rows. */
   failed: boolean;
+  /** "Try again" waits for the answer. */
+  retrying: boolean;
   /** "Signed in on 2 devices · last active 5 min ago". */
   devices: string;
   mfa: boolean;
@@ -223,6 +225,7 @@ function security(p: UsersPage, u: ListedUser, isMe: boolean, name: string, now:
   return {
     loading: !data && d?.status !== 'failed',
     failed: d?.status === 'failed',
+    retrying: !!d?.retrying,
     devices,
     mfa,
     canReset: mfa && !isMe,

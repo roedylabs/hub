@@ -1,11 +1,12 @@
 // Administration › Apps: the hub and the list with an app in every status (online with entries and a newer version,
 // offline with events waiting, waiting for pairing, switched off), "Add app" filled in and with field errors, the
 // pairing code after adding and once it is copied, the question before switching off, the empty list and the failed
-// load. The page of an app: paired with its entries, roles and who has access, offline with events waiting, switched
-// off, waiting for pairing, a new pairing code, the questions before switching off and removing, without a release so
-// far, who has access still loading, that and the versions not loaded, not found and the failed load; the hub's own
-// page, also with who has access still loading. Each on the desktop, the narrow desktop (one column beside the rail)
-// and the phone; there the list and an app's page with the longest slug at 360 px instead, the copied code at 320 px.
+// load. The page of an app: paired with its entries, roles and who has access, offline with events waiting, also for so
+// long that the hub waits for the app, never online so far, not asked yet, switched off, waiting for pairing, a new
+// pairing code, the questions before switching off and removing, without a release so far, who has access still loading,
+// that and the versions not loaded, not found and the failed load; the hub's own page, also with who has access still
+// loading. Each on the desktop, the narrow desktop (one column beside the rail) and the phone; there the list and an
+// app's page with the longest slug at 360 px instead, the copied code at 320 px.
 import { ADMIN_APPS, ICONS, PAIRING } from '../apps-data.mjs';
 
 export default ({ mock, button }) => {
@@ -25,6 +26,15 @@ export default ({ mock, button }) => {
     },
   ];
   const files = list[3];
+  const silent = { health: 'offline', online_at: null, contacted_at: null };
+  const week = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  /** Notes without an answer for a week: the hub no longer tries to deliver its events. */
+  const gone = {
+    ...notes,
+    online_at: week,
+    contacted_at: week,
+    events: { ...notes.events, failing_since: week, retry_at: null, given_up: true },
+  };
   /** Mail under the longest slug (32 characters); its first entry opens the app's start. */
   const LONG = 'customer-relationship-management';
   const longest = {
@@ -252,6 +262,23 @@ export default ({ mock, button }) => {
       prepare: fits(`/${LONG}/calendar`),
     },
     { id: 'app offline', ...atApp('notes'), prepare: shows(/Events can’t be delivered/) },
+    {
+      id: 'app offline for days',
+      ...atApp('notes', { 'GET admin/apps/notes': { body: { app: gone } } }),
+      prepare: shows(/The hub waits until the app is back/),
+    },
+    {
+      id: 'app never online',
+      ...atApp('mail', { 'GET admin/apps/mail': { body: { app: { ...mail, ...silent } } } }),
+      prepare: shows('Never online yet'),
+    },
+    {
+      id: 'app not asked yet',
+      ...atApp('mail', {
+        'GET admin/apps/mail': { body: { app: { ...mail, ...silent, health: null, health_at: null } } },
+      }),
+      prepare: shows('Not checked yet'),
+    },
     { id: 'app switched off', ...atApp('files'), prepare: shows('Hidden for everyone') },
     { id: 'app waiting for pairing', ...atApp('calendar'), prepare: shows(/Lost the code\?/) },
     {

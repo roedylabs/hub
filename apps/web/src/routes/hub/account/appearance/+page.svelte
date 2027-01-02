@@ -106,7 +106,7 @@
 <svelte:document onscrollcapture={noteScroll} />
 
 {#snippet scheme()}
-  <SettingsCard id="scheme" title={m.appearance_tab_mode()} desc={m.appearance_mode_desc()} index={0} {isMobile}>
+  <SettingsCard id="scheme" title={m.appearance_tab_mode()} desc={m.appearance_mode_desc()} {isMobile}>
     <div
       class={['modes', { mob: isMobile, tight: ui.isTight && !ui.isWide }]}
       role="radiogroup"
@@ -141,7 +141,7 @@
 {/snippet}
 
 {#snippet text()}
-  <SettingsCard id="text" title={m.appearance_tab_text()} index={1} {isMobile}>
+  <SettingsCard id="text" title={m.appearance_tab_text()} {isMobile}>
     <SettingsRow
       id="size"
       first
@@ -174,7 +174,7 @@
 {/snippet}
 
 {#snippet layout()}
-  <SettingsCard id="layout" title={m.appearance_tab_layout()} index={2} {isMobile}>
+  <SettingsCard id="layout" title={m.appearance_tab_layout()} {isMobile}>
     <SettingsRow
       id="dens"
       first

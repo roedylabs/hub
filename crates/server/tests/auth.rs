@@ -657,6 +657,50 @@ async fn session_describes_user_session_and_hub() {
     assert_eq!(reply.json()["prefs"]["date_format"], "de");
 }
 
+/// With `system` the hub writes in the language a browser last named, and
+/// every page names it with its first requests.
+#[tokio::test]
+async fn language_of_the_browser_that_opens_a_page() {
+    const GERMAN: &str = "de-DE,de;q=0.9,en;q=0.8";
+    let env = env().await;
+    env.add_user("max@example.com", Role::User).await;
+    let token = env.session_for("max@example.com").await;
+    let ask = async |method: Method, path: &str, body: Option<Value>, lang: &str| {
+        let cookies = [(session::COOKIE, token.as_str())];
+        let headers = [("accept-language", lang)];
+        let reply = env
+            .send(common::CLIENT, method, path, body, &cookies, &headers)
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}: {}", reply.body);
+        reply.json()
+    };
+    let choose = async |version: i64, choice: &str, lang: &str| {
+        let body = json!({ "version": version, "settings": { "lang": choice } });
+        ask(Method::PUT, "/settings", Some(body), lang).await;
+    };
+    let locale = async |lang: &str| {
+        let session = ask(Method::GET, "/session", None, lang).await;
+        session["user"]["locale"].as_str().unwrap().to_owned()
+    };
+
+    // Chosen, the language stays; the browser's is known for later.
+    assert_eq!(locale(GERMAN).await, "en");
+    choose(0, "system", "*").await;
+    assert_eq!(locale("").await, "de");
+    // This very answer is in the new one, and so is what follows.
+    assert_eq!(locale("en-GB,en;q=0.9").await, "en");
+    assert_eq!(locale("").await, "en");
+    ask(Method::GET, "/settings", None, GERMAN).await;
+    assert_eq!(locale("").await, "de");
+    // "System" goes by the browser in which it is chosen.
+    choose(1, "en", "*").await;
+    choose(2, "system", "fr-FR").await;
+    assert_eq!(locale("").await, "en");
+    // What else a page asks for changes nothing.
+    ask(Method::GET, "/apps", None, GERMAN).await;
+    assert_eq!(locale("").await, "en");
+}
+
 #[tokio::test]
 async fn logout_ends_the_session_and_clears_site_data() {
     let env = env().await;

@@ -3,8 +3,8 @@
 
   With `logo` (`AppLogo`) the logo the app passes in: a plate in its colour
   with a mark on it, the same in light and dark. With `src` instead the icon
-  a paired app brought in its manifest, as an image on a neutral tile (no app
-  draws another one's icon itself); `null` while the app waits for pairing
+  a paired app brought in its manifest, as an image that fills the tile (no
+  app draws another one's icon itself); `null` while the app waits for pairing
   and has none yet: a plug.
 
   44 px with the plate's corners, edge and shadow, or another `size` – the
@@ -155,7 +155,7 @@
     stroke: none;
   }
 
-  /* A paired app's icon: the image on a neutral tile, about two thirds of it */
+  /* A paired app's icon: the image fills the tile, whose surface shows through where the image is see-through */
   .image {
     background: var(--surface);
     box-shadow: var(--sh1);
@@ -167,8 +167,9 @@
 
   img {
     display: block;
-    width: 66%;
-    height: 66%;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   /* Waiting for pairing: no icon yet */

@@ -41,6 +41,7 @@
     type IconName,
     type SettingsCardSlot,
   } from '@roedy/ui';
+  import { onNewLanguage } from '../../../../frame/base.ts';
   import { LOGOS } from '#lib/brand.ts';
   import PlaceSourceCredit from '#lib/components/PlaceSource.svelte';
   import {
@@ -69,6 +70,8 @@
   });
   onMount(() => void s.load());
   onMount(() => network.onReturn(() => s.reload()));
+  // The devices and places.
+  onMount(() => onNewLanguage(() => void s.load(true)));
   /** Takes what the page was opened for out of the address: neither reloading nor "Back" does it again. */
   const forgetWish = () => void goto(resolve('/hub/account/security'), { replace: true, reset: false });
   // `?change=password`: the password's form open once the page is there, also after "Try again".
@@ -1431,12 +1434,25 @@
     font-size: 13.5px;
     font-weight: 700;
     line-height: 1.45;
+    animation: suPop 300ms var(--ease-pop);
   }
 
   .msg :global(svg) {
     font-size: 16px;
+    stroke-width: 2.6;
     flex-shrink: 0;
     margin-top: 1px;
+  }
+
+  @keyframes suPop {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   .qrbox {

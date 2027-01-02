@@ -240,10 +240,15 @@ describe('Administration › Users', () => {
     await fireEvent.click(toggle);
     const roles = view.getByRole('listbox');
     await vi.waitFor(() => expect(within(roles).getAllByRole('option')[0]).toHaveFocus());
-    // Its own button keeps it.
+    // Its own button keeps it, and Escape there closes it, not the selection.
     toggle.focus();
     await tick();
     expect(view.getByRole('listbox')).toBeInTheDocument();
+    await fireEvent.keyDown(toggle, { key: 'Escape' });
+    expect(view.queryByRole('listbox')).toBeNull();
+    expect(view.getByRole('toolbar')).toBeInTheDocument();
+    await fireEvent.click(toggle);
+    await vi.waitFor(() => expect(within(view.getByRole('listbox')).getAllByRole('option')[0]).toHaveFocus());
     // Shift+Tab into the bar: the list goes, and Escape is the bar's again.
     const bar = view.getByRole('toolbar');
     within(bar).getByRole('button', { name: 'Remove' }).focus();
@@ -660,6 +665,8 @@ describe('Administration › Users › app access', () => {
     // The pending app offers no access.
     const menu = within(access).getByRole('button', { name: 'Mail User (default)' });
     expect(within(access).getAllByRole('button')).toHaveLength(1);
+    // As wide as its place, on the desktop too.
+    expect(menu.parentElement).toHaveClass('wide');
     await fireEvent.click(menu);
     const options = within(within(access).getByRole('listbox', { name: 'Mail' })).getAllByRole('option');
     expect(options.map((o) => o.textContent?.trim())).toEqual([

@@ -115,6 +115,24 @@ describe('SettingsSelectionBar', () => {
     document.body.removeEventListener('keydown', outer);
   });
 
+  it('closes an open list with Escape on the button that opened it, and keeps the selection', async () => {
+    const onclear = vi.fn();
+    const toggle = vi.fn();
+    const outer = vi.fn();
+    const view = bar({ onclear, actions: actions({ expanded: true, onclick: toggle }), above: roles });
+    document.body.addEventListener('keydown', outer);
+    onTestFinished(() => document.body.removeEventListener('keydown', outer));
+    await fireEvent.keyDown(view.getByRole('button', { name: 'Change role' }), { key: 'Escape' });
+    expect(toggle).toHaveBeenCalledOnce();
+    expect(onclear).not.toHaveBeenCalled();
+    expect(outer).not.toHaveBeenCalled();
+    // Closed: the next Escape clears the selection.
+    await view.rerender({ actions: actions({ onclick: toggle }), above: undefined });
+    await fireEvent.keyDown(view.getByRole('button', { name: 'Change role' }), { key: 'Escape' });
+    expect(toggle).toHaveBeenCalledOnce();
+    expect(onclear).toHaveBeenCalledOnce();
+  });
+
   it('runs an action', async () => {
     const list = actions();
     const view = bar({ actions: list });

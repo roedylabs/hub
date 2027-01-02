@@ -4,14 +4,19 @@ import { needsReauth, reauthError } from './reauth.ts';
 
 const err = (status: number, body: Record<string, unknown>) => new ApiError(status, body);
 const invalid = (fields: Record<string, unknown>) => err(422, { error: 'invalid', fields });
+/** What it says now, and what it clears. */
+const said = (...args: Parameters<typeof reauthError>) => {
+  const reauth = reauthError(...args);
+  return reauth && { text: reauth.say(), clear: reauth.clear };
+};
 
 describe('reauthError', () => {
   it('clears the password after a wrong password', () => {
-    expect(reauthError(err(422, { error: 'invalid_password' }))).toEqual({
+    expect(said(err(422, { error: 'invalid_password' }))).toEqual({
       text: 'The password is incorrect.',
       clear: 'password',
     });
-    expect(reauthError(invalid({ password: { code: 'too_long' } }))).toEqual({
+    expect(said(invalid({ password: { code: 'too_long' } }))).toEqual({
       text: 'The password is incorrect.',
       clear: 'password',
     });
@@ -21,26 +26,26 @@ describe('reauthError', () => {
   });
 
   it('clears the code after a wrong, used or malformed code', () => {
-    expect(reauthError(err(422, { error: 'invalid_code' }))).toEqual({
+    expect(said(err(422, { error: 'invalid_code' }))).toEqual({
       text: 'That code isn’t right. Enter the current code from your authenticator app.',
       clear: 'code',
     });
-    expect(reauthError(err(422, { error: 'invalid_code' }), true)).toEqual({
+    expect(said(err(422, { error: 'invalid_code' }), true)).toEqual({
       text: 'That code isn’t right. Enter the current code from the new app.',
       clear: 'code',
     });
-    expect(reauthError(err(422, { error: 'code_used' }))).toEqual({
+    expect(said(err(422, { error: 'code_used' }))).toEqual({
       text: 'This code has already been used. Wait for the next code in your app.',
       clear: 'code',
     });
-    expect(reauthError(invalid({ code: { code: 'invalid' } }))).toEqual({
+    expect(said(invalid({ code: { code: 'invalid' } }))).toEqual({
       text: 'The code must be 6 digits.',
       clear: 'code',
     });
   });
 
   it('keeps the inputs during a lockout', () => {
-    expect(reauthError(err(429, { error: 'rate_limited', retry_after: 30 }))).toEqual({
+    expect(said(err(429, { error: 'rate_limited', retry_after: 30 }))).toEqual({
       text: 'Too many failed attempts. Try again in 30 seconds.',
       clear: null,
     });

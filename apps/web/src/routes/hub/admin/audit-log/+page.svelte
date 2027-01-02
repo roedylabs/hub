@@ -36,6 +36,7 @@
     type SettingsCardSlot,
     type SettingsFilterChip,
   } from '@roedy/ui';
+  import { onNewLanguage } from '../../../../frame/base.ts';
   import { untilNextDay } from '#lib/audit-time.ts';
   import {
     AUDIT_CATS,
@@ -97,8 +98,10 @@
     p.open();
     ui.pageAction = () => action;
     const stopReturn = network.onReturn(() => p.reload());
+    const stopLanguage = onNewLanguage(() => void p.renew());
     return () => {
       stopReturn();
+      stopLanguage();
       ui.pageAction = null;
       p.dispose();
     };
@@ -218,7 +221,6 @@
     title={m.audit_filter()}
     desc={summary}
     tile={{ icon: 'ti-filter', bg: 'var(--acc)', fg: 'var(--accink)' }}
-    index={0}
     {isMobile}
   >
     {#snippet head()}

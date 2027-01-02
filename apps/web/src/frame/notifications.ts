@@ -12,7 +12,8 @@
  * again when a count comes while someone shows it or one that has grown
  * (something new to announce; at a full bell it need not grow for that), when
  * the tab is visible again or the connection is back with a list that is out
- * of date or older than 30 s, and on `refresh`; otherwise a count only marks
+ * of date or older than 30 s, once the hub writes in another language
+ * (`onNewLanguage`), and on `refresh`; otherwise a count only marks
  * it as out of date (`freshen`). So does a fetch that fails, which keeps the
  * list there is: while someone looks at it, one more follows by itself after
  * a moment, then it waits for the next occasion. It belongs to the account:
@@ -32,7 +33,7 @@
  * (`onReplaced`). What is read names the session of the list as well: once
  * that is another one, nothing turns read, and the list is fetched anew.
  */
-import { localPath, onReplaced, request } from './base.ts';
+import { localPath, onNewLanguage, onReplaced, request } from './base.ts';
 import { subscribe } from './live.ts';
 import { fill, type BellMessages, type Locale } from './messages.ts';
 
@@ -306,7 +307,11 @@ export class Notifications {
     const first = this.#needs.size === 0;
     this.#needs.add(need);
     if (first) {
-      this.#unsubscribe = [subscribe(this.#onCount), onReplaced(this.#onReplaced)];
+      this.#unsubscribe = [
+        subscribe(this.#onCount),
+        onReplaced(this.#onReplaced),
+        onNewLanguage(() => void this.refresh()),
+      ];
       document.addEventListener('visibilitychange', this.#onVisible);
       addEventListener('online', this.#onVisible);
     }

@@ -39,6 +39,10 @@ use crate::{
     settings::{self, Rejected, Settings, Stored},
 };
 
+/// The route of the settings, with which the hub also hears of the browser's
+/// language (`auth::extract::resolve`).
+pub const SETTINGS_ROUTE: &str = "/settings";
+
 /// Changes of the settings within this many minutes are one entry of the log.
 pub const MERGE_MINUTES: u32 = 10;
 
@@ -57,7 +61,7 @@ fn changed_keys(before: &Settings, after: &Settings) -> anyhow::Result<Vec<Strin
 }
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/settings", get(get_settings).put(put_settings))
+    Router::new().route(SETTINGS_ROUTE, get(get_settings).put(put_settings))
 }
 
 /// The settings `stored` of the account `id`, as `GET` and `PUT` answer.
@@ -98,6 +102,7 @@ async fn put_settings(
     JsonBody(body): JsonBody<PutBody>,
 ) -> Result<Json<Value>, ApiError> {
     let id = user.id.clone();
+    let gateway = state.gateway.clone();
     let outcome = db::call(&state.db, move |conn| {
         let tx = conn.transaction()?;
         // Revoked meanwhile (e.g. "Sign out all others" on another device).
@@ -161,6 +166,10 @@ async fn put_settings(
         }
         let saved = settings::load(&tx, &user.id)?;
         tx.commit()?;
+        if saved.lang != current.lang {
+            // The apps get another language with the next request.
+            gateway.sessions.forget_user(&user.id, None);
+        }
         Ok(Outcome::Saved(saved))
     })
     .await?;

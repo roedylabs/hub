@@ -14,10 +14,13 @@
   `ui.isNarrow`: a window under NARROW px, the sidebar a rail) with less room
   around it. On the phone one stack in the
   page's order, the heading for screen readers only (the bar above names the
-  page). A card that moves into another stack (another width) is built anew;
-  the control that had the focus in it takes it back. The heading's ID,
-  `st-h1`, may name a card that has no head of its own (`SettingsCard` with
-  `labelledby`: the users' list).
+  page). The cards come in one after another, in the page's order across both
+  columns (`--card-delay`, which `SettingsCard` takes). A card that moves into
+  another stack (another width) is built anew; the control that had the focus
+  in it takes it back. When the card with the focus goes for good (a failed
+  load, once "Try again" has brought the page), the heading takes the focus.
+  The heading's ID, `st-h1`, may name a card that has no head of its own
+  (`SettingsCard` with `labelledby`: the users' list).
 
   A page whose first card is a hero that carries the name (a person, an app)
   keeps its heading for screen readers on the desktop too (`titleHidden`); the
@@ -107,6 +110,9 @@
 
   const stacks = $derived(isMobile || single ? [{ span: '1 / -1', cards }] : settingsStacks(cards));
 
+  /** How long a card waits before it comes in: each a little after the one before it, from the sixth on all at once. */
+  const delayOf = (card: SettingsCardSlot) => `${Math.min(cards.indexOf(card), 5) * 40}ms`;
+
   let grid = $state<HTMLElement | undefined>();
   /** The cards' cells in the stacks, each named by its card's key (`data-key`). */
   const cellsOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(':scope > .stack > .cell')];
@@ -120,7 +126,7 @@
   // elements of its kind – an option of an open list (`SettingsSelect`, `SettingsCode`) by the list's button, since the
   // card built anew starts with its lists closed, and for the same reason without counting the options of the card's
   // open lists (another list may be open before the focused control); after the change, that place in the card built
-  // anew takes the focus back – unless the focus went on elsewhere.
+  // anew takes the focus back, or the page's heading where the card is gone – unless the focus went on elsewhere.
   $effect.pre(() => {
     void stacks;
     const focused = document.activeElement;
@@ -135,7 +141,8 @@
       const now = document.activeElement;
       if (now && now !== document.body && now.isConnected) return;
       const rebuilt = grid && cellsOf(grid).find((c) => c.dataset.key === key);
-      const again = rebuilt && kinOf(rebuilt, tag)[place];
+      if (!rebuilt) return h1?.focus({ preventScroll: true });
+      const again = kinOf(rebuilt, tag)[place];
       if (again instanceof HTMLElement) again.focus();
     });
   });
@@ -180,7 +187,7 @@
     {#each stacks as stack, i (i)}
       <div class="stack" style:grid-column={stack.span}>
         {#each stack.cards as slot (slot.key)}
-          <div class="cell" data-key={slot.key}>{@render slot.card(slot.arg)}</div>
+          <div class="cell" data-key={slot.key} style:--card-delay={delayOf(slot)}>{@render slot.card(slot.arg)}</div>
         {/each}
       </div>
     {/each}

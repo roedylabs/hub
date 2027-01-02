@@ -46,10 +46,10 @@ CREATE TABLE users (
     password_changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     last_seen_at        TEXT,
     created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    -- Language of the last sign-in (`de` for German, `en` for every other
-    -- language): for mails and texts when the user's language setting is
-    -- `system`; empty until the first sign-in.
-    sign_in_lang        TEXT CHECK (sign_in_lang IN ('de', 'en'))
+    -- The language a browser last named, at the sign-in or from a page (`de`
+    -- for German, `en` for every other language): for mails and texts when the
+    -- user's language setting is `system`; empty until the first sign-in.
+    browser_lang        TEXT CHECK (browser_lang IN ('de', 'en'))
 ) STRICT;
 
 -- The avatar per user (Account › Profile): a colour from the palette for

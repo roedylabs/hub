@@ -429,9 +429,10 @@
     font-size: 20px;
     font-weight: 700;
     transition:
-      transform 220ms,
+      transform 260ms var(--ease-spring),
       box-shadow 220ms,
-      border-color 220ms;
+      border-color 220ms,
+      background-color 300ms;
   }
 
   .mob .box {

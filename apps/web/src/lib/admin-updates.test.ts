@@ -109,6 +109,30 @@ describe('admin updates', () => {
     // Neither the update nor the failure of an app that is switched off counts.
     expect(of([HUB, MAIL_OFF]).kind).toBe('ok');
     expect(of([HUB, app('mail', { enabled: false, reason: 'unreachable' })]).kind).toBe('ok');
+    // Without a source, or without a release there, nobody knows whether an app is up to date.
+    const mute = app('x', { source: null, source_url: null, latest: null, checked_at: null });
+    const early = app('y', { latest: null });
+    for (const item of [mute, early]) {
+      expect(of([HUB, item])).toEqual({
+        kind: 'ok',
+        icon: 'ti-cloud-check',
+        title: 'No updates found',
+        sub: 'One app can’t be checked. Its page says why.',
+      });
+    }
+    expect(of([HUB, mute, early]).sub).toBe('2 apps can’t be checked. Their pages say why.');
+    // The hub is no app: without a release it says so itself.
+    const first = { ...HUB, latest: null };
+    expect(of([first])).toMatchObject({ title: 'No updates found', sub: 'The hub has no release yet.' });
+    expect(of([first, app('mail')]).sub).toBe('The hub has no release yet.');
+    expect(of([first, mute]).sub).toBe('The hub has no release yet. One app can’t be checked. Its page says why.');
+    expect(of([first, mute, early]).sub).toBe(
+      'The hub has no release yet. 2 apps can’t be checked. Their pages say why.',
+    );
+    expect(of([first, MAIL_BEHIND]).kind).toBe('avail');
+    expect(of([HUB_BEHIND, mute]).kind).toBe('avail');
+    expect(of([HUB, mute, app('mail', { reason: 'unreachable' })]).kind).toBe('failed');
+    expect(of([HUB, { ...mute, enabled: false }]).title).toBe('Everything up to date');
     expect(of([HUB], { checked_at: null })).toMatchObject({ kind: 'never', icon: 'ti-clock' });
     expect(of([HUB, MAIL_BEHIND], { enabled: false }, true)).toMatchObject({
       kind: 'off',

@@ -8,9 +8,11 @@
   card's colour. A danger card keeps the colour and gets a red outline. A
   banner (info, error, quiet) can open the box; on a small phone
   (`isSmallPhone`, without it `ui.isSmallPhone`) its buttons start under its
-  symbol and get its whole width. Under the box may stand the button that
-  loads the rest of a long list (`more`), then a credit, then a foot note;
-  the last of them closes the card.
+  symbol and get its whole width; when it goes with the button that has the
+  focus ("Try again", once what was missing is there), the card's title takes
+  the focus. Under the box may stand the button that loads the rest of a long
+  list (`more`), then a credit, then a foot note; the last of them closes the
+  card.
   `bare` drops head and box (the page's hero and banner). With `labelledby`
   the box stands alone, without a head, named by the page's heading (the
   users' list); `plain` also drops its colour and padding – a banner on its
@@ -24,6 +26,7 @@
   import AppIcon from '../AppIcon.svelte';
   import Icon from '../Icon.svelte';
   import { radiogroup, type RadioGroupOptions } from '../../actions/radiogroup.ts';
+  import { keepFocus } from '../../focus.ts';
   import type { IconName } from '../../icons.ts';
   import type { AppLogo } from '../../logo.ts';
   import { ui } from '../../state/ui.svelte.ts';
@@ -93,8 +96,6 @@
     credit?: Snippet | undefined;
     /** The box is a radio group, its rows the options; the options of the keyboard's group (`radiogroup`). */
     radio?: boolean | RadioGroupOptions | undefined;
-    /** Position on the page: the cards come in one after another. */
-    index?: number | undefined;
     isMobile: boolean;
     /** A small phone: a banner's buttons under its symbol. Without it `ui.isSmallPhone` (under `SMALL_PHONE`). */
     isSmallPhone?: boolean | undefined;
@@ -118,7 +119,6 @@
     more,
     credit,
     radio = false,
-    index = 0,
     isMobile,
     isSmallPhone,
     children,
@@ -128,19 +128,20 @@
   const small = $derived(isMobile && (isSmallPhone ?? ui.isSmallPhone));
   const headless = $derived(plain || labelledby !== undefined);
   const padding = $derived(plain || pad === 'none' ? '0' : pad === 'tiles' && !isMobile ? '6px 14px 14px' : '6px');
-  const delay = $derived(`${Math.min(index, 5) * 40}ms`);
   /** Whether the box is a radio group. Its keyboard stays while only the options change. */
   const group = $derived(!!radio);
+
+  let notice = $state<HTMLElement | undefined>();
+  $effect.pre(() => {
+    void banner;
+    keepFocus(notice, () => document.getElementById(labelledby ?? hid));
+  });
 </script>
 
 {#if bare}
   <section class="bare" aria-labelledby={hid}>{@render children?.()}</section>
 {:else}
-  <section
-    class={['card', { mob: isMobile, danger, plain }]}
-    aria-labelledby={labelledby ?? hid}
-    style:animation-delay={delay}
-  >
+  <section class={['card', { mob: isMobile, danger, plain }]} aria-labelledby={labelledby ?? hid}>
     {#if !headless}
       <div class="head">
         {#if tile?.logo}
@@ -173,6 +174,7 @@
     >
       {#if banner}
         <div
+          bind:this={notice}
           class={[
             'banner',
             banner.tone,
@@ -211,6 +213,8 @@
     background: var(--surface2);
     transition: background-color 300ms;
     animation: suPop 380ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
+    /* One card after another: `SettingsPage` knows the order. */
+    animation-delay: var(--card-delay, 0ms);
   }
 
   /* An open menu lies over the cards after its own: the entrance puts every card on a layer of its own. */

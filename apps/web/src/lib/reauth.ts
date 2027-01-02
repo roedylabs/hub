@@ -11,13 +11,14 @@
  * `needsReauth` and `reauthFields`.
  */
 import { ApiError, fieldsOf, isApiError, retryAfter, waitText } from '@roedy/ui';
+import type { Say, Says } from '#lib/field-errors.svelte.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 /** Input cleared after the response. */
 export type ReauthClear = 'password' | 'code' | null;
 
 export interface ReauthError {
-  text: string;
+  say: Say;
   clear: ReauthClear;
 }
 
@@ -31,20 +32,23 @@ export const CODE_LENGTH = 6;
  */
 export function reauthError(error: unknown, newApp = false, password = 'password'): ReauthError | null {
   if (!(error instanceof ApiError)) return null;
-  if (error.status === 429) return { text: m.reauth_locked({ wait: waitText(retryAfter(error)) }), clear: null };
+  if (error.status === 429) {
+    const wait = retryAfter(error);
+    return { say: () => m.reauth_locked({ wait: waitText(wait) }), clear: null };
+  }
   if (error.status !== 422) return null;
   switch (error.code) {
     case 'invalid_password':
-      return { text: m.reauth_password(), clear: 'password' };
+      return { say: m.reauth_password, clear: 'password' };
     case 'invalid_code':
-      return { text: newApp ? m.reauth_code_new() : m.reauth_code(), clear: 'code' };
+      return { say: newApp ? m.reauth_code_new : m.reauth_code, clear: 'code' };
     case 'code_used':
-      return { text: m.reauth_code_used(), clear: 'code' };
+      return { say: m.reauth_code_used, clear: 'code' };
     case 'invalid': {
       // Checked beforehand; only a password that is too long or a malformed code remains.
       const fields = fieldsOf(error);
-      if (fields[password]) return { text: m.reauth_password(), clear: 'password' };
-      if (fields.code) return { text: m.reauth_code_short(), clear: 'code' };
+      if (fields[password]) return { say: m.reauth_password, clear: 'password' };
+      if (fields.code) return { say: m.reauth_code_short, clear: 'code' };
       return null;
     }
     default:
@@ -58,20 +62,14 @@ export function reauthError(error: unknown, newApp = false, password = 'password
  * but none sent (an app set up in another tab, unknown to the page) under the code; a wrong code naming the app it was
  * checked against (`appName`); a lockout under the code, without multi-factor under the password.
  */
-export function reauthFields(
-  reauth: ReauthError,
-  error: unknown,
-  mfa: boolean,
-  appName: string,
-): { pw?: string; code?: string } {
-  if (reauth.clear === 'password') return { pw: m.sec_pw_wrong() };
-  if (!mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) return { code: m.sec_code_empty() };
+export function reauthFields(reauth: ReauthError, error: unknown, mfa: boolean, appName: string): Says<'pw' | 'code'> {
+  if (reauth.clear === 'password') return { pw: m.sec_pw_wrong };
+  if (!mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) return { code: m.sec_code_empty };
   if (reauth.clear === 'code') {
-    return {
-      code: isApiError(error, 422, 'invalid_code') && appName ? m.sec_code_wrong_app({ name: appName }) : reauth.text,
-    };
+    const named = isApiError(error, 422, 'invalid_code') && appName;
+    return { code: named ? () => m.sec_code_wrong_app({ name: appName }) : reauth.say };
   }
-  return mfa ? { code: reauth.text } : { pw: reauth.text };
+  return mfa ? { code: reauth.say } : { pw: reauth.say };
 }
 
 /** The server asks for a fresh sign-in (`reauth_required`, docs/app-contract.md › Fresh sign-in). */

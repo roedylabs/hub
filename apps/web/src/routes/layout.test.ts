@@ -2969,6 +2969,18 @@ describe('header of the home page', () => {
     expect(view.queryByRole('combobox', { name: 'Search' })).toBeNull();
   });
 
+  it('keeps the focus in the phone’s search when the account is read again, as after a change in another tab', async () => {
+    const { view } = await homeAt(true, { 'GET session': [{ body: SESSION }, { body: SESSION }] });
+    hubSearch.screen = true;
+    const field = await view.findByRole('combobox', { name: 'Search' });
+    await vi.waitFor(() => expect(field).toHaveFocus());
+    const scope = view.getByRole('radio', { name: 'Start' });
+    scope.focus();
+    await session.refreshUser();
+    await tick();
+    expect(scope).toHaveFocus();
+  });
+
   it('opens the areas on their lists of pages on the phone, on their first pages on the desktop', async () => {
     const admin = { body: sessionOf({ id: '01J', email: 'alex@example.com', name: 'Alex Example', role: 'admin' }) };
     const { view } = await homeAt(true, { 'GET session': [admin] });

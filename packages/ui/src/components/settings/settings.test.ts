@@ -938,6 +938,43 @@ describe('SettingsPage', () => {
     expect(document.activeElement).toBe(outside);
   });
 
+  it('brings the cards in one after another, in the page’s order across the columns', async () => {
+    const view = page({ cards: [...cards, slot('e', 'R'), slot('f', 'L'), slot('g', 'R')] });
+    const delays = () =>
+      [...view.container.querySelectorAll<HTMLElement>('.cell')]
+        .map((cell) => `${cell.dataset.key} ${cell.style.getPropertyValue('--card-delay')}`)
+        .sort();
+    const inOrder = ['a 0ms', 'b 40ms', 'c 80ms', 'd 120ms', 'e 160ms', 'f 200ms', 'g 200ms'];
+    expect(delays()).toEqual(inOrder);
+    await view.rerender({ isMobile: true });
+    expect(delays()).toEqual(inOrder);
+    expect(styleOf('SettingsCard.svelte', '.card')).toMatch(
+      /animation: suPop [^;]+ both;[^}]+animation-delay: var\(--card-delay, 0ms\);/,
+    );
+  });
+
+  it('gives the focus to the heading when the card with it goes: a failed load that came after all', async () => {
+    const failed = createRawSnippet(() => ({ render: () => '<section><button>Try again</button></section>' }));
+    const view = page({ cards: [{ key: 'err', col: 'full', card: failed }] });
+    view.getByRole('button', { name: 'Try again' }).focus();
+    await view.rerender({ cards });
+    expect(view.queryByRole('button', { name: 'Try again' })).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('heading', { level: 1 })));
+    // On the phone as well, where only screen readers have the heading.
+    await view.rerender({ isMobile: true, cards: [{ key: 'err', col: 'full', card: failed }] });
+    view.getByRole('button', { name: 'Try again' }).focus();
+    await view.rerender({ cards });
+    await vi.waitFor(() => expect(document.activeElement).toBe(view.getByRole('heading', { level: 1 })));
+    // What has the focus by then keeps it.
+    await view.rerender({ isMobile: false, cards: [{ key: 'err', col: 'full', card: failed }], action: invite() });
+    view.getByRole('button', { name: 'Try again' }).focus();
+    const loaded = view.rerender({ cards });
+    view.getByRole('button', { name: 'Invite' }).focus();
+    await loaded;
+    await tick();
+    expect(document.activeElement).toBe(view.getByRole('button', { name: 'Invite' }));
+  });
+
   it('gives the focus to the button of an open list when its focused option goes with the card', async () => {
     // A select as `SettingsSelect` draws it: the button, its list while open, then the card's next control.
     let listOpen = true;
@@ -1268,6 +1305,14 @@ describe('SettingsRow', () => {
     await view.rerender({ label: 'Two-step sign-in', labelStyle: 'plain' });
     expect(label().querySelector('wbr')).toBeNull();
   });
+
+  it('as a card is a control of its own: gives way under a press, its ring with a gap, symbol and mark smaller', () => {
+    const style = (selector: string) => styleOf('SettingsRow.svelte', `.row.card${selector}`);
+    expect(style(':not(.locked):active')).toContain('transform: scale(0.98);');
+    expect(style(' .hit:focus-visible')).toMatch(/outline-width: var\(--ring-w\);\s+outline-offset: 2px;/);
+    expect(style(' .tile :global(svg)')).toContain('font-size: 19px;');
+    expect(style(' .mark')).toContain('font-size: 14px;');
+  });
 });
 
 describe('SettingsHero’s title', () => {
@@ -1422,6 +1467,32 @@ describe('SettingsCard’s banner', () => {
     expect(buttons(view)).toHaveClass('under');
     setWidth(430);
     await vi.waitFor(() => expect(buttons(view)).not.toHaveClass('under'));
+  });
+
+  it('gives the focus to the card’s title when it goes with the button that had it', async () => {
+    const again = createRawSnippet(() => ({ render: () => '<button type="button">Try again</button>' }));
+    const failed = {
+      tone: 'err',
+      icon: 'ti-cloud-off',
+      title: 'Not loaded',
+      text: 'Please try again.',
+      actions: again,
+    } as const;
+    const view = card({ banner: failed });
+    const title = view.getByRole('heading', { level: 2 });
+    view.getByRole('button', { name: 'Try again' }).focus();
+    // While it stays, such as with its button busy, so does the focus.
+    await view.rerender({ banner: { ...failed, text: 'It failed again.' } });
+    await tick();
+    expect(document.activeElement).toBe(view.getByRole('button', { name: 'Try again' }));
+    await view.rerender({ banner: null });
+    await vi.waitFor(() => expect(document.activeElement).toBe(title));
+    // The focus elsewhere stays there.
+    title.blur();
+    await view.rerender({ banner: failed });
+    await view.rerender({ banner: null });
+    await tick();
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

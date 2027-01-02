@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SETTINGS_URL } from './account.ts';
 import { TAG as MENU } from './account-menu.ts';
 import { APPS_URL, TAG as SWITCHER } from './app-switcher.ts';
 import { AccountMismatch, onReplaced, replaced, request, SESSION_URL } from './base.ts';
@@ -9,11 +10,14 @@ const BELL = 'roedy-notification-bell';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
+/** What the hub writes for Alex once their language is German. */
+const GERMAN = { app: 'Post', title: 'Für Alex', locale: 'de' };
+
 /** A hub in which one of two people is signed in, or nobody; `asked` lists the requests with the account they name. */
 function mockHub() {
   const people = {
-    alex: { id: '01J', name: 'Alex Example', app: 'Mail', title: 'For Alex' },
-    robin: { id: '02K', name: 'Robin Example', app: 'Contacts', title: 'For Robin' },
+    alex: { id: '01J', name: 'Alex Example', app: 'Mail', title: 'For Alex', locale: 'en' },
+    robin: { id: '02K', name: 'Robin Example', app: 'Contacts', title: 'For Robin', locale: 'de' },
   };
   type Person = (typeof people)['alex'];
   const hub = {
@@ -23,8 +27,9 @@ function mockHub() {
     /** Until when the answer to the next request for a path is on its way: whose it is, is decided before. */
     late: {} as Record<string, Promise<void> | undefined>,
   };
-  const answer = (path: string, { id, name, app, title }: Person): unknown => {
-    if (path === SESSION_URL) return { user: { id, name, email: 'x@example.com' }, prefs: {}, hub: {} };
+  const answer = (path: string, { id, name, app, title, locale }: Person): unknown => {
+    if (path === SESSION_URL) return { user: { id, name, email: 'x@example.com', locale }, prefs: {}, hub: {} };
+    if (path === SETTINGS_URL) return { id, version: 1, settings: {} };
     if (path === APPS_URL) return { apps: [{ slug: 'x', name: app, url: '/x/', icon: '/x.svg' }] };
     const row = { id: `n-${id}`, title, topic: 'security', created_at: new Date().toISOString(), read: false };
     return { notifications: [row], unread: 1, more: false, session: `s-${id}`, account: id };
@@ -35,6 +40,7 @@ function mockHub() {
     hub.asked.push([`${init.method ?? 'GET'} ${path}`, account]);
     if (!hub.now) return Promise.resolve(json({ error: 'unauthorized' }, 401));
     const refused = account !== undefined && account !== hub.now.id && path !== SESSION_URL;
+    if (init.method === 'PUT' && /"lang":"de"/.test(init.body as string)) Object.assign(hub.now, GERMAN);
     const reply = refused ? json({ error: 'account_mismatch' }, 409) : json(answer(path, hub.now));
     const late = hub.late[path] ?? Promise.resolve();
     delete hub.late[path];
@@ -100,8 +106,8 @@ describe('the frame of a page', () => {
     const text = (tag: string, selector: string) => root(tag).querySelector(selector)?.textContent ?? null;
     return [
       text(MENU, '.name'),
-      root(SWITCHER).querySelector('[data-label="Mail"], [data-label="Contacts"]')?.getAttribute('data-label') ?? null,
-      /For (Alex|Robin)/.exec(root(BELL).textContent)?.[0] ?? null,
+      root(SWITCHER).querySelector('[href="/x/"]')?.getAttribute('data-label') ?? null,
+      /(For|Für) (Alex|Robin)/.exec(root(BELL).textContent)?.[0] ?? null,
     ];
   };
 
@@ -213,5 +219,101 @@ describe('the frame of a page', () => {
     await settle();
     open();
     expect(shown()).toEqual(['Robin Example', 'Contacts', 'For Robin']);
+  });
+
+  describe('in another language', () => {
+    /** The three in the page, as they are after a while. */
+    async function frame() {
+      const hub = mockHub();
+      notifications.reset();
+      document.body.append(...[MENU, SWITCHER, BELL].map((tag) => document.createElement(tag)));
+      await settle();
+      hub.asked.length = 0;
+      return hub;
+    }
+    const choose = (option: string) =>
+      element(MENU).shadowRoot!.querySelector<HTMLElement>(`[role="radio"]${option}`)!.click();
+    /** What was asked for of what the hub writes, and how often. */
+    const asked = (hub: ReturnType<typeof mockHub>) =>
+      [APPS_URL, LIST_URL].map((url) => hub.asked.filter(([what]) => what === `GET ${url}`).length);
+
+    it('has names and notifications in the one chosen in the menu, once it is stored', async () => {
+      const hub = await frame();
+      const stored = Promise.withResolvers<void>();
+      hub.late[SETTINGS_URL] = stored.promise;
+      choose('[lang="de"]');
+      await settle();
+      expect(asked(hub)).toEqual([0, 0]);
+      stored.resolve();
+      await settle();
+      expect(asked(hub)).toEqual([1, 1]);
+      open();
+      expect(shown()).toEqual(['Alex Example', 'Post', 'Für Alex']);
+    });
+
+    it('follows the browser once the hub has heard of its language, which the account goes by', async () => {
+      const hub = await frame();
+      // Chosen, it stays as it is: the hub says so, and nothing else is asked for.
+      dispatchEvent(new Event('languagechange'));
+      await settle();
+      expect(hub.asked.map(([what]) => what)).toEqual([`GET ${SESSION_URL}`]);
+
+      const heard = Promise.withResolvers<void>();
+      hub.late[SESSION_URL] = heard.promise;
+      Object.assign(hub.alex, GERMAN);
+      dispatchEvent(new Event('languagechange'));
+      await settle();
+      expect(asked(hub)).toEqual([0, 0]);
+      heard.resolve();
+      await settle();
+      expect(asked(hub)).toEqual([1, 1]);
+      open();
+      expect(shown()).toEqual(['Alex Example', 'Post', 'Für Alex']);
+
+      element(MENU).remove();
+      hub.asked.length = 0;
+      dispatchEvent(new Event('languagechange'));
+      expect(hub.asked).toEqual([]);
+    });
+
+    it('asks for nothing after a choice of the colour scheme, nor for the language there is', async () => {
+      const hub = await frame();
+      choose('[aria-label="Dark"]');
+      await settle();
+      choose('[lang="en"]');
+      await settle();
+      expect(hub.asked.filter(([what]) => what.startsWith('PUT'))).not.toHaveLength(0);
+      expect(asked(hub)).toEqual([0, 0]);
+    });
+
+    it('follows a choice made elsewhere, in place of what is on its way from before', async () => {
+      const hub = await frame();
+      const answered = Promise.withResolvers<void>();
+      for (const [tag, url] of [
+        [SWITCHER, APPS_URL],
+        [BELL, LIST_URL],
+      ] as const) {
+        hub.late[url] = answered.promise;
+        element(tag).refresh();
+      }
+      Object.assign(hub.alex, GERMAN);
+      element(MENU).refresh();
+      await settle();
+      answered.resolve();
+      await settle();
+      expect(asked(hub)).toEqual([2, 2]);
+      open();
+      expect(shown()).toEqual(['Alex Example', 'Post', 'Für Alex']);
+    });
+
+    it('asks only once for someone else whose language that is', async () => {
+      const hub = await frame();
+      hub.now = hub.robin;
+      element(MENU).refresh();
+      await settle();
+      expect(asked(hub)).toEqual([1, 1]);
+      open();
+      expect(shown()).toEqual(['Robin Example', 'Contacts', 'For Robin']);
+    });
   });
 });

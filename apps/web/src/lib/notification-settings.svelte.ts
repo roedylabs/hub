@@ -84,7 +84,10 @@ export class NotificationSettings {
    * meanwhile.
    */
   #read: { again: boolean } | null = null;
-  /** What shows may not be what the server has: a change failed, or the tab showed again, and nothing was read since. */
+  /**
+   * What shows may not be what the server has, and nothing was read since: a change failed, the tab showed again, or the
+   * hub writes in another language.
+   */
   #due = false;
   #disposed = false;
 
@@ -135,6 +138,16 @@ export class NotificationSettings {
   follow(): void {
     if (!this.#open.length) this.#due = true;
     this.reload();
+  }
+
+  /**
+   * The hub writes in another language by now: reads the topics once more, in place of a read on its way. After the
+   * changes on their way, as the answer to one of them may still have the names from before.
+   */
+  async renew(): Promise<void> {
+    await this.#queue;
+    this.#due = true;
+    await this.load();
   }
 
   /**

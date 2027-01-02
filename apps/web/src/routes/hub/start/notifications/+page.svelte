@@ -224,7 +224,7 @@
   {const source = $derived(sourceOf(n, t))}
   <span class={['tile', { danger: !n.app && n.topic === 'security' }]} aria-hidden="true">
     {#if n.app?.icon}
-      <img src={n.app.icon} alt="" width="28" height="28" decoding="async" />
+      <img src={n.app.icon} alt="" width="42" height="42" decoding="async" />
     {:else}
       <Icon name={(!n.app && TOPIC_ICONS[n.topic]) || 'ti-bell'} />
     {/if}
@@ -672,10 +672,13 @@
     color: var(--danger);
   }
 
+  /* An app's icon fills the tile; the corners are its own, as the dot stands out of them */
   .tile img {
     display: block;
-    width: 28px;
-    height: 28px;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
   }
 
   .dot {

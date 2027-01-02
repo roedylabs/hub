@@ -610,6 +610,78 @@ async fn the_app_verifies_the_identity() {
     assert!(after.contains(&new_kid), "JWKS refreshed");
 }
 
+/// An app's page is in the browser's language from its first request on, also
+/// while the gateway still knows the session from one before. The requests of
+/// the page itself change nothing.
+#[tokio::test]
+async fn an_apps_page_opens_in_the_browsers_language() {
+    let hub = hub().await;
+    let system = json!({ "version": 0, "settings": { "lang": "system" } });
+    let saved = hub
+        .env
+        .as_user(&hub.max, Method::PUT, "/settings", Some(system))
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    for (mode, lang, locale) in [
+        ("navigate", "en-US", "en"),
+        ("cors", "de-DE", "en"),
+        ("navigate", "de-DE", "de"),
+        ("cors", "en-US", "de"),
+    ] {
+        let headers = [("sec-fetch-mode", mode), ("accept-language", lang)];
+        let path = "/example/whoami";
+        let reply = hub.send(Method::GET, path, Some(&hub.max), &headers, empty());
+        let (status, _, me) = json_of(reply.await).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        assert_eq!(me["locale"], locale, "{mode} {lang}");
+    }
+}
+
+/// Another language of the user reaches the apps with the next request, even
+/// though the session was checked a moment ago: chosen in the settings, or
+/// told by a browser – this one or another of theirs.
+#[tokio::test]
+async fn another_language_reaches_the_gateway_at_once() {
+    let hub = hub().await;
+    let elsewhere = hub.env.session_for("max@example.com").await;
+    let locale = async || {
+        let (status, _, me) = hub.json("/example/whoami", Some(&hub.max)).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        me["locale"].as_str().unwrap().to_owned()
+    };
+    let ask = async |session: &str, method: Method, path: &str, body: Option<Value>, lang: &str| {
+        let cookies = [(COOKIE, session)];
+        let headers = [("accept-language", lang)];
+        let reply = hub
+            .env
+            .send(common::CLIENT, method, path, body, &cookies, &headers)
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}: {}", reply.body);
+    };
+    let choose = async |version: i64, choice: &str, lang: &str| {
+        let body = json!({ "version": version, "settings": { "lang": choice } });
+        ask(&hub.max, Method::PUT, "/settings", Some(body), lang).await;
+    };
+
+    assert_eq!(locale().await, "en");
+    choose(0, "de", "*").await;
+    assert_eq!(locale().await, "de", "chosen");
+    choose(1, "system", "en-US").await;
+    assert_eq!(locale().await, "en", "the browser's, chosen");
+    ask(&hub.max, Method::GET, "/session", None, "de-DE").await;
+    assert_eq!(locale().await, "de", "an open page asks again");
+    ask(&elsewhere, Method::GET, "/settings", None, "en-US").await;
+    assert_eq!(locale().await, "en", "a page in another browser");
+    let headers = [("sec-fetch-mode", "navigate"), ("accept-language", "de-DE")];
+    let path = "/example/whoami";
+    let reply = hub.send(Method::GET, path, Some(&elsewhere), &headers, empty());
+    assert_eq!(reply.await.status(), StatusCode::OK);
+    assert_eq!(locale().await, "de", "an app's page in another browser");
+    let body = json!({ "login": "max@example.com", "password": common::PASSWORD });
+    ask("", Method::POST, "/auth/login", Some(body), "en-US").await;
+    assert_eq!(locale().await, "en", "a sign-in in another browser");
+}
+
 #[tokio::test]
 async fn permissions() {
     let hub = hub().await;

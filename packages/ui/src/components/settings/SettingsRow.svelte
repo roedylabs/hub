@@ -367,7 +367,7 @@
     }
   }
 
-  .row.nav:not(.locked):active {
+  .row.nav:not(.locked, .card):active {
     background: var(--hov);
   }
 
@@ -637,8 +637,19 @@
     background: var(--surface2);
     box-shadow: none;
     transition:
+      transform 260ms var(--ease-spring),
       background-color 200ms,
       box-shadow 200ms;
+  }
+
+  .row.card:not(.locked):active {
+    transform: scale(0.98);
+  }
+
+  /* A control of its own, not a row that is one link: the ring around it, with a gap */
+  .row.card .hit:focus-visible {
+    outline-width: var(--ring-w);
+    outline-offset: 2px;
   }
 
   .row.card.on {
@@ -680,9 +691,14 @@
     color: var(--softmfg);
   }
 
+  .row.card .tile :global(svg) {
+    font-size: 19px;
+  }
+
   .row.card .mark {
     width: 22px;
     height: 22px;
+    font-size: 14px;
   }
 
   @keyframes suPop {

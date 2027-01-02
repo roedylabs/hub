@@ -16,7 +16,8 @@
  * area or search change, the previous list with its counts stays until the response. If that fails, the card stands in
  * the entries' place and the counts are unknown; filters and retention stay. A failure stays on show until a list
  * comes, "Try again" busy meanwhile (`retrying`). Further pages are loaded only by the button below the last day. The
- * retention is loaded on its own (`Aside`): a failure shows on its card alone.
+ * retention is loaded on its own (`Aside`): a failure shows on its card alone. Once the hub writes in another language,
+ * the entries shown are loaded again in place (`renew`).
  *
  * Taken over from Roedy Mail (`apps/web/src/lib/audit.svelte.ts`) with the area `apps`, several areas at once, the
  * year on days of another year, and the hub's errors (429 `rate_limited`, 422 `export_too_large`).
@@ -97,12 +98,22 @@ const LIST = 'admin/audit';
 const EXPORT = 'admin/audit/export';
 const RETENTION = 'admin/audit/retention';
 
+/** Entries per page, as the server sends them unless it is asked for a number. */
+const PAGE = 100;
+
 /** Path of the request; empty values are left out, several areas are separated by commas. */
-export function auditPath(base: string, cats: readonly AuditCat[], q: string, before: number | null = null): string {
+export function auditPath(
+  base: string,
+  cats: readonly AuditCat[],
+  q: string,
+  before: number | null = null,
+  limit = PAGE,
+): string {
   const query: string[] = [];
   if (cats.length) query.push(`cat=${cats.join(',')}`);
   if (q) query.push(`q=${encodeURIComponent(q)}`);
   if (before !== null) query.push(`before=${before}`);
+  if (limit !== PAGE) query.push(`limit=${limit}`);
   return query.length ? `${base}?${query.join('&')}` : base;
 }
 
@@ -183,6 +194,12 @@ export class AuditPage {
   #abort: AbortController | null = null;
   /** The running `load()`, for the export that waits for it. */
   #current: Promise<void> = Promise.resolve();
+  /** The latest load is that of `renew`. */
+  #renewing = false;
+  /** It has failed: the entries shown are still from before. */
+  #due = false;
+  /** The latest further page (`more`). */
+  #paging: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** The list shows more than its first page. */
   #further = false;
@@ -227,6 +244,43 @@ export class AuditPage {
 
   /** Loads the first page of the current selection; a later request supersedes a running one. */
   load(): Promise<void> {
+    return this.#load(false);
+  }
+
+  /**
+   * The hub writes in another language by now: loads the entries shown once more, along with a further page that is on
+   * its way. They stay until the answer, or if none comes. A list on its way loads anew.
+   */
+  async renew(): Promise<void> {
+    if (this.loading && !this.#renewing) return this.load();
+    await this.#paging;
+    // A search that is still to go out, or has gone out since, brings the new language by itself.
+    const asked = this.#timer !== undefined || (this.loading && !this.#renewing);
+    if (this.ready && this.error === null && !asked) return this.#load(true);
+  }
+
+  /**
+   * The entries shown as the hub writes them now, without newer ones, which would move them. A search goes by what the
+   * hub writes: it may find others in another language, and brings the newest of those, no fewer than there were.
+   */
+  async #again(signal: AbortSignal): Promise<AuditData> {
+    const [first] = this.entries;
+    const wanted = Math.max(this.entries.length, PAGE);
+    const entries: AuditEntry[] = [];
+    let sources: PlaceSource[] = [];
+    let before = first && !this.#sent ? first.id + 1 : null;
+    for (;;) {
+      const path = auditPath(LIST, this.cats, this.#sent, before, wanted - entries.length);
+      const data = await api<AuditData>('GET', path, undefined, { signal });
+      entries.push(...data.entries);
+      sources = placeSources(data.place_sources, sources);
+      before = data.next;
+      // The server cuts a page that is too long.
+      if (before === null || entries.length >= wanted) return { ...data, entries, place_sources: sources };
+    }
+  }
+
+  #load(renew: boolean): Promise<void> {
     if (this.#disposed) return Promise.resolve();
     this.#stopTimer();
     const seq = ++this.#seq;
@@ -235,10 +289,14 @@ export class AuditPage {
     const q = (this.#sent = this.q.trim());
     const cats = this.cats;
     this.loading = true;
+    this.#renewing = renew;
+    this.#due = false;
     this.loadingMore = false;
     const run = (async () => {
       try {
-        const data = await this.pace.run(api<AuditData>('GET', auditPath(LIST, cats, q), undefined, { signal }));
+        const data = await (renew
+          ? this.#again(signal)
+          : this.pace.run(api<AuditData>('GET', auditPath(LIST, cats, q), undefined, { signal })));
         if (seq !== this.#seq || this.#disposed) return;
         this.entries = data.entries;
         this.#shown = cats;
@@ -246,12 +304,16 @@ export class AuditPage {
         this.total = data.total;
         this.next = data.next;
         this.placeSources = placeSources(data.place_sources);
-        this.#further = false;
+        this.#further &&= renew;
         this.#failure.error = null;
         this.ready = true;
       } catch (error) {
         if (seq !== this.#seq || this.#disposed) return;
         lostAccess(error);
+        if (renew) {
+          this.#due = true;
+          return;
+        }
         this.#failure.error = error;
         // The previous list no longer applies.
         this.entries = [];
@@ -278,21 +340,26 @@ export class AuditPage {
    * The connection is back (`network.onReturn`): list and retention load again; what is on its way with nothing to show
    * yet is not dropped for that. A list with further pages stays as it is: only its first one would come back, under
    * the eyes of who reads further down. So does a list whose next page is on its way: that very answer may be what
-   * brought the connection back.
+   * brought the connection back. Only if `renew` has failed do the entries shown load once more.
    */
   reload(): void {
     if (this.#disposed) return;
     if (this.#retry.running) this.#retry.again();
     else if (this.error !== null) void this.retry();
-    else if (this.loading || !(this.#further || this.loadingMore)) void this.load();
+    else if ((this.loading && !this.#renewing) || !(this.#further || this.loadingMore)) void this.load();
+    else if (this.#due) void this.renew();
     // While a new period is being saved, the old one could still come back.
     if (!this.#saving) void this.keep.load(true);
   }
 
   /** Appends the next page; if a `load()` comes in between, the response is dropped. */
-  async more(): Promise<void> {
+  more(): Promise<void> {
     const before = this.next;
-    if (before === null || this.loading || this.loadingMore || this.#disposed) return;
+    if (before === null || this.loading || this.loadingMore || this.#disposed) return Promise.resolve();
+    return (this.#paging = this.#more(before));
+  }
+
+  async #more(before: number): Promise<void> {
     const seq = this.#seq;
     const signal = this.#abort?.signal;
     this.loadingMore = true;

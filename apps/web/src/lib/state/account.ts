@@ -25,7 +25,7 @@ import { forgetRecent } from '#lib/search.svelte.ts';
 import { inbox } from '#lib/state/inbox.svelte.ts';
 import { myApps } from '#lib/state/my-apps.svelte.ts';
 import { hubSearch } from '#lib/state/search.svelte.ts';
-import { onReplaced } from '../../frame/base.ts';
+import { newLanguage, onNewLanguage, onReplaced } from '../../frame/base.ts';
 
 /** So often in a row `resync` reads: when someone else has signed in once more meanwhile, or the settings did not come. */
 const MAX_ROUNDS = 3;
@@ -171,6 +171,13 @@ session.onAnnounced(() => {
   void prefs.follow();
   // A failure leaves the account as it was here.
   void session.refreshUser().catch(() => {});
+});
+// The hub writes in the language that is stored. Once that is another one, whoever shows something in its words asks for
+// it once more: the bell, the pages, and for all of them the apps and the search.
+prefs.onNewLanguage(newLanguage);
+onNewLanguage(() => {
+  myApps.renew();
+  hubSearch.renew();
 });
 // That someone else has signed in shows here also without a message: from a tab that is closed by then, say, or one that
 // had not read the account yet.

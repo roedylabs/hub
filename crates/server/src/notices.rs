@@ -1093,7 +1093,7 @@ mod tests {
     fn mails_in_the_users_language() {
         let conn = conn();
         let id = add(&conn, "max@example.com", Role::User);
-        users::set_sign_in_lang(&conn, &id, settings::Language::German).unwrap();
+        users::set_browser_lang(&conn, &id, settings::Language::German).unwrap();
         let settings = settings::Settings {
             lang: settings::Language::German,
             ..settings::Settings::default()

@@ -35,6 +35,7 @@ import { api, failText, fieldsOf, isApiError, Loading, retryAfter, ui, waitText 
 import { AccessTokens, type TokenList } from '#lib/access-tokens.svelte.ts';
 import { copyText } from '#lib/clipboard.svelte.ts';
 import { downloadCodes } from '#lib/download.ts';
+import { FieldErrors, type Say, type Says } from '#lib/field-errors.svelte.ts';
 import { Aside, Failure, Retry } from '#lib/load.svelte.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { badDeviceName } from '#lib/name.ts';
@@ -105,17 +106,6 @@ interface Enrollment {
 /** Add or remove an app. */
 export type TotpMode = 'setup' | 'off';
 
-/** Errors of a form, by field. */
-export interface FieldErrors {
-  /** New password, its repetition, current password, code, an app's name, a password field. */
-  nw?: string | undefined;
-  nw2?: string | undefined;
-  cur?: string | undefined;
-  code?: string | undefined;
-  name?: string | undefined;
-  pw?: string | undefined;
-}
-
 /** Maximum length of an app's name as in the backend (`MAX_NAME` in `api::mfa`). */
 export const MAX_APP_NAME = 64;
 /** "Add authenticator app": the focus goes there when an app's tile closes with the app gone, or the setup of one. */
@@ -166,7 +156,9 @@ export class SecurityPage {
   pwOtp = $state('');
   pwNew = $state('');
   pwConf = $state('');
-  pwErr = $state<FieldErrors>({});
+  readonly #pwErr = new FieldErrors<'cur' | 'nw' | 'nw2' | 'code'>();
+  /** Errors by field: `cur` the current password, `nw` the new one, `nw2` its repetition. */
+  readonly pwErr = $derived(this.#pwErr.texts);
   pwBusy = $state(false);
 
   // Add or remove an authenticator app
@@ -176,8 +168,9 @@ export class SecurityPage {
   tName = $state('');
   tPw = $state('');
   tCode = $state('');
-  /** Errors by field: `name`, `pw`, `code`. */
-  tErr = $state<FieldErrors>({});
+  readonly #tErr = new FieldErrors<'name' | 'pw' | 'code'>();
+  /** Errors by field. */
+  readonly tErr = $derived(this.#tErr.texts);
   /** Enrolment restarted in another window or expired: "Start over". */
   tStale = $state(false);
   tBusy = $state(false);
@@ -189,16 +182,20 @@ export class SecurityPage {
   rcForm = $state(false);
   rcPw = $state('');
   rcCode = $state('');
-  rcErr = $state<FieldErrors>({});
+  readonly #rcErr = new FieldErrors<'pw' | 'code'>();
+  readonly rcErr = $derived(this.#rcErr.texts);
   rcBusy = $state(false);
+  #rcLocked = $state.raw<Say | null>(null);
   /** Too many wrong codes (429): "Generate" stays greyed out with the wait in its sentence. */
-  rcLocked = $state<string | null>(null);
+  readonly rcLocked = $derived(this.#rcLocked?.() ?? null);
 
   /** "Sign out all other devices": the confirmation is open. */
   outAsk = $state(false);
   outBusy = $state(false);
 
   #seq = 0;
+  /** Loading what shows once more has failed. */
+  #due = false;
   #enrollSeq = 0;
   #rcSeq = 0;
   /**
@@ -260,16 +257,17 @@ export class SecurityPage {
   }
 
   /** A wrong code names the app it was checked against (`name`: the app chosen when the request started). */
-  #codeText(reauth: ReauthError, error: unknown, name: string): string {
-    return isApiError(error, 422, 'invalid_code') && name ? m.sec_code_wrong_app({ name }) : reauth.text;
+  #sayCode(reauth: ReauthError, error: unknown, name: string): Say {
+    return isApiError(error, 422, 'invalid_code') && name ? () => m.sec_code_wrong_app({ name }) : reauth.say;
   }
 
   /**
    * Loads apps, codes, devices, the last password change, passkeys and access tokens; after the first load the page
-   * stays as it is on an error.
+   * stays as it is on an error, and with `quiet` nothing says so.
    */
-  async load(): Promise<void> {
+  async load(quiet = false): Promise<void> {
     const seq = ++this.#seq;
+    this.#due = false;
     const changes = this.#changes;
     const keysMark = this.passkeys.mark();
     const tokensMark = this.tokens.mark();
@@ -286,7 +284,7 @@ export class SecurityPage {
       if (seq !== this.#seq || this.#disposed) return;
       // Changed in the meantime: the response is older, so load again.
       if (changes !== this.#changes) {
-        void this.load();
+        void this.load(quiet);
         return;
       }
       this.devices = mfa.devices;
@@ -309,9 +307,10 @@ export class SecurityPage {
       if (this.status !== 'ready') {
         this.#failure.error = error;
         this.status = 'failed';
-      } else if (!isApiError(error, 401)) {
-        ui.toasts.error(failText(error, m.security_list_failed()));
+        return;
       }
+      this.#due = true;
+      if (!quiet && !isApiError(error, 401)) ui.toasts.error(failText(error, m.security_list_failed()));
     }
   }
 
@@ -328,9 +327,13 @@ export class SecurityPage {
     );
   }
 
-  /** The connection is back (`network.onReturn`): what failed to load does so by itself, the page or beside it. */
+  /**
+   * The connection is back (`network.onReturn`): what failed to load does so by itself, the page, also once more, or
+   * beside it.
+   */
   reload(): void {
     if (this.status === 'failed') void this.retry();
+    else if (this.#due) void this.load(true);
     else this.#activity.again();
   }
 
@@ -354,39 +357,39 @@ export class SecurityPage {
   openPassword(): void {
     this.#pwForm++;
     this.pwOpen = true;
-    this.pwErr = {};
+    this.#pwErr.show({});
   }
 
   cancelPassword(): void {
     this.#pwForm++;
     this.pwOpen = false;
     this.pwCur = this.pwNew = this.pwConf = this.pwOtp = '';
-    this.pwErr = {};
+    this.#pwErr.show({});
   }
 
   setPw(field: 'pwCur' | 'pwNew' | 'pwConf', value: string): void {
     this[field] = value;
     const key = ({ pwCur: 'cur', pwNew: 'nw', pwConf: 'nw2' } as const)[field];
-    if (this.pwErr[key]) this.pwErr = { ...this.pwErr, [key]: undefined };
+    this.#pwErr.clear(key);
   }
 
   setPwOtp(value: string): void {
     this.pwOtp = formatOtp(value);
-    if (this.pwErr.code) this.pwErr = { ...this.pwErr, code: undefined };
+    this.#pwErr.clear('code');
   }
 
   async changePassword(): Promise<void> {
     if (this.pwBusy) return;
-    const errors: FieldErrors = {};
+    const errors: Says<'cur' | 'nw' | 'nw2' | 'code'> = {};
     const broken = PW_RULES.find((rule) => !rule.test(this.pwNew));
-    if (broken) errors.nw = m.sec_pw_rules();
-    else if (tooLong(this.pwNew)) errors.nw = m.password_too_long();
-    else if (this.pwNew !== this.pwConf) errors.nw2 = m.sec_pw_mismatch();
-    if (!this.pwCur) errors.cur = m.sec_pw_empty();
+    if (broken) errors.nw = m.sec_pw_rules;
+    else if (tooLong(this.pwNew)) errors.nw = m.password_too_long;
+    else if (this.pwNew !== this.pwConf) errors.nw2 = m.sec_pw_mismatch;
+    if (!this.pwCur) errors.cur = m.sec_pw_empty;
     const mfa = this.mfa;
-    if (mfa && this.pwOtp.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
+    if (mfa && this.pwOtp.length !== CODE_LENGTH) errors.code = m.sec_code_empty;
     if (Object.keys(errors).length) {
-      this.pwErr = errors;
+      this.#pwErr.show(errors);
       return;
     }
     this.pwBusy = true;
@@ -424,12 +427,12 @@ export class SecurityPage {
     if (reauth) {
       if (reauth.clear === 'password') {
         this.pwCur = '';
-        this.pwErr = { cur: m.sec_pw_wrong() };
+        this.#pwErr.show({ cur: m.sec_pw_wrong });
       } else if (reauth.clear === 'code') {
         this.pwOtp = '';
-        this.pwErr = { code: this.#codeText(reauth, error, appName) };
+        this.#pwErr.show({ code: this.#sayCode(reauth, error, appName) });
         // Too many attempts: under the code field, or without multi-factor under the password.
-      } else this.pwErr = this.mfa ? { code: reauth.text } : { cur: reauth.text };
+      } else this.#pwErr.show(this.mfa ? { code: reauth.say } : { cur: reauth.say });
       // Multi-factor switched on in the meantime (another tab): reload, then the code field appears.
       if (!this.mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) void this.load();
       return;
@@ -437,12 +440,12 @@ export class SecurityPage {
     if (isApiError(error, 422, 'invalid')) {
       const field = fieldsOf(error).new_password;
       if (field?.code === 'too_long') {
-        this.pwErr = { nw: m.password_too_long() };
+        this.#pwErr.show({ nw: m.password_too_long });
         return;
       }
       const rules = Array.isArray(field?.rules) ? (field.rules as PasswordRuleId[]) : [];
       if (PW_RULES.some((rule) => rules.includes(rule.id))) {
-        this.pwErr = { nw: m.sec_pw_rules() };
+        this.#pwErr.show({ nw: m.sec_pw_rules });
         return;
       }
     }
@@ -491,37 +494,37 @@ export class SecurityPage {
     this.tName = '';
     this.tPw = '';
     this.tCode = '';
-    this.tErr = {};
+    this.#tErr.show({});
     this.tStale = false;
   }
 
   setTName(value: string): void {
     this.tName = value;
-    if (this.tErr.name) this.tErr = { ...this.tErr, name: undefined };
+    this.#tErr.clear('name');
   }
 
   setTPw(value: string): void {
     this.tPw = value;
-    if (this.tErr.pw) this.tErr = { ...this.tErr, pw: undefined };
+    this.#tErr.clear('pw');
   }
 
   setTCode(value: string): void {
     this.tCode = formatOtp(value);
-    if (this.tErr.code) this.tErr = { ...this.tErr, code: undefined };
+    this.#tErr.clear('code');
   }
 
   /** "Add" or "Remove". */
   async confirmTotp(): Promise<void> {
     const mode = this.totpMode;
     if (!mode || this.tBusy || this.tStale) return;
-    const errors: FieldErrors = {};
+    const errors: Says<'name' | 'pw' | 'code'> = {};
     // The name comes first, before password and code; nothing is sent.
-    if (mode === 'setup' && !this.tName.trim()) errors.name = m.sec_add_name_err();
-    else if (mode === 'setup' && badDeviceName(this.tName)) errors.name = m.error_name_invalid();
-    if (!this.tPw) errors.pw = m.sec_pw_empty();
-    if (this.tCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
+    if (mode === 'setup' && !this.tName.trim()) errors.name = m.sec_add_name_err;
+    else if (mode === 'setup' && badDeviceName(this.tName)) errors.name = m.error_name_invalid;
+    if (!this.tPw) errors.pw = m.sec_pw_empty;
+    if (this.tCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty;
     if (Object.keys(errors).length) {
-      this.tErr = errors;
+      this.#tErr.show(errors);
       return;
     }
     if (mode === 'setup') await this.#confirmApp();
@@ -562,10 +565,11 @@ export class SecurityPage {
       if (reauth) {
         if (reauth.clear === 'password') this.tPw = '';
         if (reauth.clear === 'code') this.tCode = '';
-        this.tErr =
+        this.#tErr.show(
           reauth.clear === 'password'
-            ? { pw: m.sec_pw_wrong() }
-            : { code: isApiError(error, 422, 'invalid_code') ? m.sec_code_wrong_new() : reauth.text };
+            ? { pw: m.sec_pw_wrong }
+            : { code: isApiError(error, 422, 'invalid_code') ? m.sec_code_wrong_new : reauth.say },
+        );
         return;
       }
       // Enrolment replaced in the meantime (second tab) or expired: "Start over"; the code is moot.
@@ -576,7 +580,7 @@ export class SecurityPage {
       }
       const field = isApiError(error, 422, 'invalid') ? fieldsOf(error).name : undefined;
       if (field) {
-        this.tErr = { name: field.code === 'too_long' ? m.error_name_long() : m.error_name_invalid() };
+        this.#tErr.show({ name: field.code === 'too_long' ? m.error_name_long : m.error_name_invalid });
         return;
       }
       this.#unexpected(error);
@@ -612,8 +616,9 @@ export class SecurityPage {
       if (reauth) {
         if (reauth.clear === 'password') this.tPw = '';
         if (reauth.clear === 'code') this.tCode = '';
-        this.tErr =
-          reauth.clear === 'password' ? { pw: m.sec_pw_wrong() } : { code: this.#codeText(reauth, error, appName) };
+        this.#tErr.show(
+          reauth.clear === 'password' ? { pw: m.sec_pw_wrong } : { code: this.#sayCode(reauth, error, appName) },
+        );
         return;
       }
       if (isApiError(error, 404)) {
@@ -654,17 +659,17 @@ export class SecurityPage {
     this.rcForm = false;
     this.rcPw = '';
     this.rcCode = '';
-    this.rcErr = {};
+    this.#rcErr.show({});
   }
 
   setRcPw(value: string): void {
     this.rcPw = value;
-    if (this.rcErr.pw) this.rcErr = { ...this.rcErr, pw: undefined };
+    this.#rcErr.clear('pw');
   }
 
   setRcCode(value: string): void {
     this.rcCode = formatOtp(value);
-    if (this.rcErr.code) this.rcErr = { ...this.rcErr, code: undefined };
+    this.#rcErr.clear('code');
   }
 
   /**
@@ -675,11 +680,11 @@ export class SecurityPage {
    */
   async regenerate(): Promise<void> {
     if (!this.rcForm || this.rcBusy || this.rcLocked) return;
-    const errors: FieldErrors = {};
-    if (!this.rcPw) errors.pw = m.sec_pw_empty();
-    if (this.rcCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
+    const errors: Says<'pw' | 'code'> = {};
+    if (!this.rcPw) errors.pw = m.sec_pw_empty;
+    if (this.rcCode.length !== CODE_LENGTH) errors.code = m.sec_code_empty;
     if (Object.keys(errors).length) {
-      this.rcErr = errors;
+      this.#rcErr.show(errors);
       return;
     }
     const seq = this.#rcSeq;
@@ -711,18 +716,19 @@ export class SecurityPage {
       if (isApiError(error, 429)) {
         // Too many wrong codes: "Generate" waits, the sentence names how long.
         const wait = retryAfter(error, 900);
-        this.rcLocked = m.sec_codes_locked({ wait: waitText(wait) });
+        this.#rcLocked = () => m.sec_codes_locked({ wait: waitText(wait) });
         // When the wait is over, "Generate" works again.
         clearTimeout(this.#rcUnlock);
-        this.#rcUnlock = setTimeout(() => (this.rcLocked = null), wait * 1000);
+        this.#rcUnlock = setTimeout(() => (this.#rcLocked = null), wait * 1000);
         return;
       }
       const reauth = reauthError(error);
       if (reauth) {
         if (reauth.clear === 'password') this.rcPw = '';
         if (reauth.clear === 'code') this.rcCode = '';
-        this.rcErr =
-          reauth.clear === 'password' ? { pw: m.sec_pw_wrong() } : { code: this.#codeText(reauth, error, appName) };
+        this.#rcErr.show(
+          reauth.clear === 'password' ? { pw: m.sec_pw_wrong } : { code: this.#sayCode(reauth, error, appName) },
+        );
         return;
       }
       if (isApiError(error, 409, 'mfa_disabled')) {

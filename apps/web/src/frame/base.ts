@@ -60,6 +60,23 @@ export function replaced(account: string): void {
   for (const listener of [...replacedListeners]) listener(account);
 }
 
+const languageListeners = new Set<() => void>();
+
+/**
+ * Calls `listener` whenever the hub starts to write in another language for the one who is signed in: names,
+ * notifications and the like that came from it are in the one before. Who shows some asks for them once more, also in
+ * place of a request on its way, and leaves them as they are until the answer, or if none comes. Returns how to stop.
+ */
+export function onNewLanguage(listener: () => void): () => void {
+  languageListeners.add(listener);
+  return () => void languageListeners.delete(listener);
+}
+
+/** Tells everyone that the hub writes in another language from now on: once for each time it does, not earlier. */
+export function newLanguage(): void {
+  for (const listener of [...languageListeners]) listener();
+}
+
 /**
  * A request to the hub with the session cookie, never from the browser's cache. With `account`, the one that is shown,
  * it is for that one alone (contract § 4.6): if someone else is signed in by now, the hub refuses it, everyone who shows

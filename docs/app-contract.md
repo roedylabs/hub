@@ -657,8 +657,8 @@ be reached, a retry; both with Start, the link to the home page.
 - **Script interface:** the property `open` (whether the menu is open), the
   methods `show(opener?)` (see above), `close()` and `refresh()` (fetch the apps
   again; the switcher does so by itself when the menu opens and its data is
-  older than 30 s), and the event `toggle` (does not bubble) when the menu opens
-  or closes.
+  older than 30 s, and for [another language](#account-menu-roedy-account-menu)),
+  and the event `toggle` (does not bubble) when the menu opens or closes.
 - **Parts:** `button` and `menu`.
 - **Behaviour:** the menu button pattern of WAI-ARIA: Enter, Space or ↓ open
   the menu on its first item (Start), ↑ on its last; in the menu the
@@ -712,7 +712,10 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
 
   The apps in other tabs hear of it from the `storage` event of
   `roedy.hub.prefs` ([§ 3.6](#36-namespaces-in-the-browser)), the pages of the
-  hub by themselves.
+  hub by themselves. What the hub writes is in the user's language, too: beside
+  the menu the app switcher and the notification bell fetch the apps' names and
+  the notifications again by themselves once another one is stored, here or in
+  another tab, or the browser prefers another one and the setting follows it.
 - **Signing out** goes as in [§ 5.3](#53-signing-out), once the hub has
   answered a choice still on its way, whether it takes it or not; then the menu
   leads to `/login`. If someone else has signed in since the menu showed the
@@ -880,7 +883,11 @@ This endpoint alone takes no notice of `X-Roedy-Account`
 lead there), `hub.account` is `"/hub/account"`, the address of Account (the
 user's own settings), and `hub.admin` is `"/hub/admin"` for administrators,
 else `null` ([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the
-hub writes in (as in the identity); `prefs` are the user's shared settings
+hub writes in (as in the identity): the chosen one, or the browser's while the
+setting follows it. The hub takes that from the `Accept-Language` of sign-ins
+that start a session, page loads and requests for the session or the settings,
+so of several browsers the last to send one counts, say as a page opens, after a
+lost connection or to store a setting. `prefs` are the user's shared settings
 ([§ 6.1](#61-shared-settings)). `user.avatar` is how the hub shows the user:
 `photo` the address of the profile picture (a square PNG, JPEG or WebP image
 for signed-in users of the hub, cached for good – a new picture gets a new
@@ -1777,8 +1784,9 @@ it: the app may hold data from earlier access.
   time; each change gives `access.changed` to that app alone – removal with
   `"access": false, "app_role": null`.
 - `user.updated` follows a change of any of its fields, `locale` included
-  (the user's language, or the language of their last sign-in while the
-  setting follows the browser), and of `prefs` (time zone, region, formats).
+  (the user's language, or while the setting follows the browser the language
+  of the one that counts, see [`GET /api/v1/session`](#get-apiv1session)), and
+  of `prefs` (time zone, region, formats).
   Settings the backend does not get (appearance, behaviour) give none.
 - `session.revoked` with `reason` `expired` follows when the hub cleans up
   expired sessions, up to an hour after the expiry; `revoked` also covers the

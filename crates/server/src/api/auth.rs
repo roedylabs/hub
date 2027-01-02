@@ -660,6 +660,11 @@ async fn sign_in(
         {
             worker.end_session(previous);
         }
+        // A new session may have told another language (`session::start`):
+        // the apps get it with the next request of the user's other sessions.
+        if let Started::Done(user, Some(_), _) = &started {
+            worker.gateway.sessions.forget_user(&user.id, None);
+        }
         // The intermediate step comes into being in the same job as the
         // checks of account and second factor: a lock, removal or reset runs
         // before it (then no step) or after it (then its discard ends the

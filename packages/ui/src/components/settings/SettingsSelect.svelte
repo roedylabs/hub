@@ -292,6 +292,7 @@
     padding: 6px 12px 6px 14px;
     border-radius: 16px;
     text-align: left;
+    transition: background-color 160ms;
   }
 
   .opt.on,

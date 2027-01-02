@@ -6,7 +6,7 @@
   Flow and values in `#lib/search.svelte.ts`.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { Icon } from '@roedy/ui';
   import SearchBody from './SearchBody.svelte';
   import {
@@ -49,7 +49,8 @@
     untrack(() => s.accessChanged());
   });
 
-  $effect(() => {
+  // Once, as it opens: the account read again, as after a change in another tab, must not take the focus back here.
+  onMount(() => {
     s.loadRecent();
     void myApps.load();
     input?.focus();

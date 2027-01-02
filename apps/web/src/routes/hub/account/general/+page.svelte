@@ -65,7 +65,7 @@
 </script>
 
 {#snippet behavior()}
-  <SettingsCard id="beh" title={m.general_tab_behavior()} desc={m.general_behavior_desc()} index={0} {isMobile}>
+  <SettingsCard id="beh" title={m.general_tab_behavior()} desc={m.general_behavior_desc()} {isMobile}>
     <SettingsRow id="confirm" first label={m.general_confirm()} desc={m.general_confirm_desc()} {isMobile}>
       {#snippet controls()}
         <SettingsSwitch
@@ -101,7 +101,7 @@
 {/snippet}
 
 {#snippet developer()}
-  <SettingsCard id="dev" title={m.general_tab_developer()} desc={m.general_developer_desc()} index={1} {isMobile}>
+  <SettingsCard id="dev" title={m.general_tab_developer()} desc={m.general_developer_desc()} {isMobile}>
     <SettingsRow id="devm" first label={m.general_developer()} desc={m.general_developer_row_desc()} {isMobile}>
       {#snippet controls()}
         <SettingsSwitch
@@ -116,7 +116,7 @@
 {/snippet}
 
 {#snippet source()}
-  <SettingsCard id="src" title={m.general_source()} desc={m.general_source_desc()} index={2} {isMobile}>
+  <SettingsCard id="src" title={m.general_source()} desc={m.general_source_desc()} {isMobile}>
     {#if session.config?.source}
       <SourceRow
         id="src-hub"

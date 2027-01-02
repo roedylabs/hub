@@ -156,11 +156,15 @@ describe('home page', () => {
     const alert = await view.findByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t load your apps');
     expect(names(view)).toEqual(['Account']);
+    view.getByRole('button', { name: 'Try again' }).focus();
     await fireEvent.click(view.getByRole('button', { name: 'Try again' }));
     // The card stays while it runs, its button busy.
     expect(view.getByRole('button', { name: 'Loading …' })).toHaveAttribute('aria-busy', 'true');
+    expect(view.getByRole('button', { name: 'Loading …' })).toHaveFocus();
     expect(await view.findByRole('link', { name: 'Mail' })).toBeInTheDocument();
     expect(view.queryByRole('alert')).toBeNull();
+    // The focus goes on at the heading, not at nothing.
+    await vi.waitFor(() => expect(view.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
   test('says when to try again after too many requests', async () => {
