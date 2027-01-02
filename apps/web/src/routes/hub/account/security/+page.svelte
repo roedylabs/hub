@@ -410,7 +410,7 @@
     >
       {#snippet editor()}
         <p class="note">{mfaOn ? m.sec_pw_note() : m.sec_pw_note_nomfa()}</p>
-        <div class="grid" class:one={isMobile}>
+        <div class={['grid', { one: isMobile }]}>
           <SettingsField
             id="st-f-pwnew"
             label={m.sec_pw_new()}
@@ -507,9 +507,9 @@
     {isMobile}
   >
     {#each s.devices as a, i (a.id)}
-      {@const rm = s.totpMode === 'off' && s.totpTarget === a.id}
-      {@const last = s.devices.length === 1}
-      {@const kept = s.mfaRequired && last}
+      {const rm = $derived(s.totpMode === 'off' && s.totpTarget === a.id)}
+      {const last = $derived(s.devices.length === 1)}
+      {const kept = $derived(s.mfaRequired && last)}
       {#snippet trash()}
         <!-- One control, so a change of `kept` keeps its focus. The organization requires multi-factor: the last
              app stays (greyed out, its label says why; the control blocks the click). -->
@@ -542,7 +542,7 @@
       >
         {#snippet editor()}
           <p class="note">{last ? m.sec_rm_note_last() : m.sec_rm_note()}</p>
-          <div class="grid" class:one={isMobile}>
+          <div class={['grid', { one: isMobile }]}>
             <SettingsField
               id="st-f-rmpw"
               label={m.sec_cur_pw()}
@@ -597,7 +597,7 @@
         {isMobile}
       >
         {#snippet editor()}
-          <div class="qrbox" class:col={isMobile}>
+          <div class={['qrbox', { col: isMobile }]}>
             <span class="qr">
               {#if s.qr}
                 <svg
@@ -630,7 +630,7 @@
               <span class="qx">{m.sec_qr2_text()}</span>
             </div>
           </div>
-          <div class="grid" class:one={isMobile}>
+          <div class={['grid', { one: isMobile }]}>
             <SettingsField
               id="st-f-addname"
               label={m.sec_add_name()}
@@ -729,7 +729,7 @@
 {/snippet}
 
 {#snippet passkeys()}
-  {@const have = pk.list.length > 0}
+  {const have = $derived(pk.list.length > 0)}
   <SettingsCard
     id="pk"
     title={m.pk_title()}
@@ -739,8 +739,8 @@
     {isMobile}
   >
     {#each pk.list as p, i (p.id)}
-      {@const rm = pk.rm === p.id}
-      {@const fresh = pk.fresh.has(p.id)}
+      {const rm = $derived(pk.rm === p.id)}
+      {const fresh = $derived(pk.fresh.has(p.id))}
       {#snippet trash()}
         <SettingsButton
           id="st-b-pk-{p.id}"
@@ -771,7 +771,7 @@
       >
         {#snippet editor()}
           <p class="note">{mfaOn ? m.pk_rm_note() : m.pk_rm_note_nomfa()}</p>
-          <div class="grid" class:one={isMobile}>
+          <div class={['grid', { one: isMobile }]}>
             <SettingsField
               id="st-f-pkrmpw"
               label={m.sec_cur_pw()}
@@ -829,7 +829,7 @@
       >
         {#snippet editor()}
           <p class="note">{mfaOn ? m.pk_note() : m.pk_note_nomfa()}</p>
-          <div class="grid" class:one={isMobile}>
+          <div class={['grid', { one: isMobile }]}>
             <SettingsField
               id={NAME_ID}
               label={m.sec_add_name()}
@@ -955,8 +955,8 @@
 {/snippet}
 
 {#snippet codes()}
-  {@const none = codesLeft === null}
-  {@const label = none ? m.sec_codes_none() : m.sec_codes_left({ n: codesLeft ?? 0 })}
+  {const none = $derived(codesLeft === null)}
+  {const label = $derived(none ? m.sec_codes_none() : m.sec_codes_left({ n: codesLeft ?? 0 }))}
   <SettingsCard
     id="codes"
     title={m.sec_codes()}
@@ -999,8 +999,7 @@
           </div>
           <ol
             id="st-codes"
-            class="codes"
-            class:mob={isMobile}
+            class={['codes', { mob: isMobile }]}
             aria-label={m.sec_codes_list()}
             aria-describedby="st-codes-save"
             tabindex="-1"
@@ -1016,7 +1015,7 @@
           </div>
         {:else}
           <p class="note">{m.sec_codes_confirm()}</p>
-          <div class="grid" class:one={isMobile}>
+          <div class={['grid', { one: isMobile }]}>
             <SettingsField
               id="st-f-cdpw"
               label={m.sec_cur_pw()}
@@ -1088,7 +1087,7 @@
     {isMobile}
   >
     {#each sessions as d, i (d.id)}
-      {@const n = days(d.last_seen_at)}
+      {const n = $derived(days(d.last_seen_at))}
       {#snippet out()}
         <SettingsButton
           label={m.sec_out_dev({ name: d.device })}
@@ -1150,7 +1149,7 @@
       />
     {/snippet}
     {#each s.activity ?? [] as e, i (e.id)}
-      {@const v = shown(e)}
+      {const v = $derived(shown(e))}
       <SettingsRow
         id="ev-{e.id}"
         first={i === 0}
@@ -1174,7 +1173,7 @@
 {/snippet}
 
 {#snippet tokens()}
-  {@const have = tk.rows.length > 0}
+  {const have = $derived(tk.rows.length > 0)}
   <SettingsCard
     id="tok"
     title={m.tk_title()}
@@ -1184,9 +1183,9 @@
     {isMobile}
   >
     {#each tk.rows as t, i (t.id)}
-      {@const rm = tk.rm === t.id}
-      {@const shown = tk.shown.get(t.id)}
-      {@const fresh = tk.fresh.has(t.id)}
+      {const rm = $derived(tk.rm === t.id)}
+      {const shown = $derived(tk.shown.get(t.id))}
+      {const fresh = $derived(tk.fresh.has(t.id))}
       {#snippet trash()}
         <SettingsButton
           id="st-b-tk-{t.id}"
@@ -1290,7 +1289,7 @@
       >
         {#snippet editor()}
           <p class="note">{mfaOn ? m.tk_note() : m.tk_note_nomfa()}</p>
-          <div class="grid" class:one={isMobile}>
+          <div class={['grid', { one: isMobile }]}>
             <SettingsField
               id={TOKEN_NAME_ID}
               label={m.sec_add_name()}

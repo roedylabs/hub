@@ -39,7 +39,7 @@
 </script>
 
 {#snippet tile(r: SearchRow)}
-  <span class="ico" class:quiet={r.kind === 'page'} aria-hidden="true">
+  <span class={['ico', { quiet: r.kind === 'page' }]} aria-hidden="true">
     {#if r.logo}<AppIcon logo={LOGOS[r.logo]} fill />{:else if r.appIcon}<img
         src={r.appIcon}
         alt=""
@@ -49,7 +49,7 @@
   </span>
 {/snippet}
 
-<div class="body" class:mobile>
+<div class={['body', { mobile }]}>
   <div
     class="scopes"
     role="radiogroup"
@@ -59,9 +59,7 @@
     {#each v.scopes as sc (sc.key)}
       <button
         type="button"
-        class="chip"
-        class:on={sc.on}
-        class:has-ico={sc.logo || sc.icon}
+        class={['chip', { on: sc.on, 'has-ico': sc.logo || sc.icon }]}
         role="radio"
         aria-checked={sc.on}
         onclick={() => pickScope(sc.key)}
@@ -91,8 +89,7 @@
                 role="option"
                 tabindex="-1"
                 aria-selected={r.selected}
-                class="opt recent"
-                class:sel={r.selected}
+                class={['opt recent', { sel: r.selected }]}
                 aria-keyshortcuts="Delete"
                 href="#{idBase}"
                 onclick={(e) => activate(r, e)}
@@ -133,8 +130,7 @@
             tabindex="-1"
             aria-selected={r.selected}
             aria-current={r.here ? 'page' : undefined}
-            class="opt hit"
-            class:sel={r.selected}
+            class={['opt hit', { sel: r.selected }]}
             href={r.href}
             onclick={(e) => activate(r, e)}
             onpointermove={() => hover(r)}

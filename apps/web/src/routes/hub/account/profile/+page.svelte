@@ -469,11 +469,10 @@
           <!-- One tab stop; the arrow keys move and choose, as in a radio group. -->
           <div class="swatches" role="radiogroup" aria-labelledby="st-l-avcol" tabindex="-1" onkeydown={colorKey}>
             {#each AVATAR_COLORS as c, i (c)}
-              {@const on = colorNow === c}
+              {const on = $derived(colorNow === c)}
               <button
                 type="button"
-                class="sw"
-                class:on
+                class={['sw', { on }]}
                 role="radio"
                 aria-checked={on}
                 tabindex={i === colorAt ? 0 : -1}
@@ -611,7 +610,7 @@
           </div>
         {:else if p.em}
           <p class="note">{emailNote}</p>
-          <div class="grid" class:one={isMobile}>
+          <div class={['grid', { one: isMobile }]}>
             <SettingsField
               id="st-f-em"
               label={m.prof_em_new()}
@@ -814,8 +813,10 @@
               aria-label={`${s.label}: ${s.val}${s.ok ? '' : ` – ${m.prof_st_warn()}`} – ${m.prof_st_open()}`}
             >
               <span class="srow" aria-hidden="true">
-                <span class="stile" class:bad={!s.ok} style:transform="rotate({s.rot}deg)"><Icon name={s.icon} /></span>
-                <span class="sstate" class:bad={!s.ok}>
+                <span class={['stile', { bad: !s.ok }]} style:transform="rotate({s.rot}deg)">
+                  <Icon name={s.icon} />
+                </span>
+                <span class={['sstate', { bad: !s.ok }]}>
                   <Icon name={s.ok ? 'ti-circle-check' : 'ti-alert-circle'} /><span class="go">
                     <Icon name="ti-arrow-up-right" />
                   </span>
@@ -845,7 +846,7 @@
 {/snippet}
 
 {#snippet data()}
-  {@const busy = dataExport.busy}
+  {const busy = $derived(dataExport.busy)}
   <SettingsCard
     id="data"
     title={m.prof_data_title()}

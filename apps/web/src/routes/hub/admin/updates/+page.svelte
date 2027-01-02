@@ -171,7 +171,7 @@
 
 {#snippet statusCard()}
   {#if st}
-    {@const tone = TONES[st.kind]}
+    {const tone = $derived(TONES[st.kind])}
     <SettingsCard
       id="ustatus"
       title={m.up_status_title()}

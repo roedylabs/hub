@@ -46,7 +46,7 @@
   reg={targets.reg}
 >
   {#snippet fields(look: SetupLook, level: number)}
-    {@const lv = (look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!}
+    {const lv = $derived((look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!)}
     <RecoveryCodes
       codes={flow.codes}
       email={flow.email.trim()}

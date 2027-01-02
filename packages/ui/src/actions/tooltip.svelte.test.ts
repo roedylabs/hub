@@ -305,6 +305,30 @@ describe('tooltip', () => {
     expect(ui.tip).toMatchObject({ text: 'Edit' });
   });
 
+  it('leaves an effect alone that moves the focus to the element or away from it', async () => {
+    const focus = vi.fn(() => button.focus());
+    const blur = vi.fn(() => button.blur());
+    let away = $state(false);
+    const stop = $effect.root(() => {
+      $effect(() => (away ? blur() : focus()));
+    });
+    flushSync();
+    expect(ui.tip).toMatchObject({ text: 'Edit', phase: 'measure' });
+    ui.tip = { ...ui.tip!, phase: 'show' };
+    flushSync();
+    expect(focus).toHaveBeenCalledTimes(1);
+    away = true;
+    flushSync();
+    await Promise.resolve();
+    flushSync();
+    expect(ui.tip).toMatchObject({ phase: 'hide' });
+    vi.advanceTimersByTime(TIP_FADE);
+    flushSync();
+    expect(ui.tip).toBeNull();
+    expect(blur).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it('goes with its element', async () => {
     await hover(button);
     vi.advanceTimersByTime(TIP_DELAY);

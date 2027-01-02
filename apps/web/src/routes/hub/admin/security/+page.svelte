@@ -110,7 +110,7 @@
     {isMobile}
   >
     {#each MFA_REQUIRED as value, i (value)}
-      {@const o = OPTIONS[value]}
+      {const o = $derived(OPTIONS[value])}
       <SettingsRow
         id="mfa-{value}"
         first={i === 0}

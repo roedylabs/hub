@@ -104,8 +104,7 @@
 <label for={id}>{label}</label>
 <div class="code-ctl">
   <div
-    class="boxes"
-    class:narrow
+    class={['boxes', { narrow }]}
     aria-hidden="true"
     style:opacity={locked ? lockedOpacity : 1}
     style:grid-template-columns={columns}
@@ -119,7 +118,7 @@
   >
     {#each cells as cell, i (i)}
       {#if breaks.includes(i)}<span class="sep"></span>{/if}
-      <span class="box" class:active={cell.active} class:has={!!cell.d} class:bad={red}>
+      <span class={['box', { active: cell.active, has: !!cell.d, bad: red }]}>
         {#if cell.d}<span class="digit">{cell.d}</span>{/if}
         {#if cell.caret}<span class="caret"></span>{/if}
       </span>

@@ -188,9 +188,9 @@
     <SettingsRow id="mtmsg" bare label={m.mt_msg_title()} {editorPad} {isMobile}>
       {#snippet editor()}
         <p class="note">{m.mt_msg_desc()}</p>
-        <div class="fields" class:two={!isMobile}>
+        <div class={['fields', { two: !isMobile }]}>
           {#each MT_LANGS as lang (lang)}
-            {@const err = p.errors[lang]}
+            {const err = $derived(p.errors[lang])}
             <SettingsField
               id="mt-{lang}"
               multiline
@@ -317,11 +317,11 @@
         download
         {isMobile}
       />
-      {@const restore = {
+      {const restore = $derived({
         disabled: !on || p.backingUp || (p.restoring && p.restoringId !== backup.id),
         busy: p.restoringId === backup.id,
         onclick: () => p.restore(backup, at),
-      }}
+      })}
       {#if isMobile}
         <SettingsButton
           label={m.mt_bk_restore_label({ at })}
@@ -379,7 +379,7 @@
         {/snippet}
       </SettingsRow>
     {:else if schedule}
-      {@const off = !schedule.auto}
+      {const off = $derived(!schedule.auto)}
       <SettingsRow
         id="bkauto"
         first

@@ -111,7 +111,7 @@
     aria-label={m.search_label()}
     aria-keyshortcuts="/"
     placeholder={v.placeholder}
-    class:has-q={!!s.q}
+    class={{ 'has-q': !!s.q }}
     value={s.q}
     oninput={onInput}
     onfocus={openPop}
@@ -135,8 +135,7 @@
   {/if}
   <button
     type="button"
-    class="scope"
-    class:on={v.scoped || s.open}
+    class={['scope', { on: v.scoped || s.open }]}
     aria-label={v.scopeLabel}
     aria-expanded={s.open}
     title={m.search_scope_title()}

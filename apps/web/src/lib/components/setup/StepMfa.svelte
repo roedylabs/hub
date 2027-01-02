@@ -96,8 +96,8 @@
   reg={targets.reg}
 >
   {#snippet fields(look: SetupLook, level: number)}
-    {@const lv = (look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!}
-    {@const narrow = look.mobile}
+    {const lv = $derived((look.mobile ? mob : desk)[Math.min(level, (look.mobile ? mob : desk).length - 1)]!)}
+    {const narrow = $derived(look.mobile)}
     <AuthenticatorBox
       uri={flow.keyNow?.uri ?? ''}
       secret={flow.keyNow?.secret ?? ''}

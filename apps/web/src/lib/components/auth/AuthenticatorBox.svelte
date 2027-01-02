@@ -75,7 +75,7 @@
   other two states lie over it in the same grid cell.
 -->
 <div class="auth" style:padding={size >= 120 ? '16px 18px' : '12px 14px'}>
-  <div class="layer ready" class:off={state !== 'ready'} aria-hidden={state === 'ready' ? undefined : 'true'}>
+  <div class={['layer ready', { off: state !== 'ready' }]} aria-hidden={state === 'ready' ? undefined : 'true'}>
     {#if qr}
       <div
         class="qr"
@@ -99,8 +99,7 @@
       </span>
       <button
         type="button"
-        class="copy"
-        class:done={copied.key === 'key'}
+        class={['copy', { done: copied.key === 'key' }]}
         aria-label={copyLabel}
         onclick={() => void copyKey()}
       >
@@ -126,7 +125,7 @@
           <Icon name="ti-key-off" />
         </div>
       {/if}
-      <div class="fail-text" class:wide={narrow}>
+      <div class={['fail-text', { wide: narrow }]}>
         {#if locked}
           <FieldMessage strong text={lockText ?? ''} sr={lockSr} />
         {:else}
@@ -135,8 +134,7 @@
         {/if}
         <button
           type="button"
-          class="retry"
-          class:off={locked}
+          class={['retry', { off: locked }]}
           aria-disabled={locked ? 'true' : undefined}
           bind:this={retryEl}
           onclick={() => {

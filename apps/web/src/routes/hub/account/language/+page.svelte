@@ -124,8 +124,7 @@
 {#snippet language()}
   <SettingsCard id="lang" title={m.region_tab_lang()} desc={m.region_lang_desc()} index={0} {isMobile}>
     <div
-      class="langs"
-      class:mob={isMobile}
+      class={['langs', { mob: isMobile }]}
       role="radiogroup"
       aria-labelledby="st-g-lang"
       {@attach radiogroup(() => ({ select: false }))}
@@ -133,8 +132,7 @@
       {#each langs as l (l.id)}
         <button
           type="button"
-          class="lang"
-          class:on={l.on}
+          class={['lang', { on: l.on }]}
           role="radio"
           aria-checked={l.on}
           tabindex={l.on ? 0 : -1}
@@ -195,7 +193,7 @@
     index={2}
     {isMobile}
   >
-    <dl class="preview" class:mob={isMobile} class:small={ui.isSmallPhone} class:tight={ui.isTight}>
+    <dl class={['preview', { mob: isMobile, small: ui.isSmallPhone, tight: ui.isTight }]}>
       {#each v.preview as p (p.icon)}
         <div>
           <dt><Icon name={p.icon} /><span>{p.label}</span></dt>

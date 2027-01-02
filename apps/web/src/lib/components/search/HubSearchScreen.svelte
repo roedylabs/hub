@@ -91,7 +91,7 @@
         aria-label={m.search_label()}
         placeholder={v.placeholder}
         enterkeyhint="search"
-        class:has-q={!!s.q}
+        class={{ 'has-q': !!s.q }}
         value={s.q}
         oninput={onInput}
         onkeydown={(e) => searchKey(e, s, v, idBase, true)}

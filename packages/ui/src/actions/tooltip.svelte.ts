@@ -389,7 +389,8 @@ export function tooltip(param: TooltipParam | (() => TooltipParam)): Attachment<
     const up = () => tooltips.up();
     const click = (e: MouseEvent) => tooltips.click(node, e);
     const menu = (e: Event) => tooltips.contextMenu(e);
-    const focus = () => tooltips.focus(node);
+    // Untracked: an effect that moves the focus here would otherwise depend on `ui.tip` and run once more.
+    const focus = () => untrack(() => tooltips.focus(node));
     const blur = () => tooltips.blur(node);
     node.addEventListener('pointerenter', enter);
     node.addEventListener('pointerleave', leave);

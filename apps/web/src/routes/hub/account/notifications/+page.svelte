@@ -722,7 +722,9 @@
 {/snippet}
 
 {#snippet tableCard(t: Table)}
-  {@const none = t.topics.length > 0 && t.topics.every((x) => x.locked.length === 0 && x.channels.length === 0)}
+  {const none = $derived(
+    t.topics.length > 0 && t.topics.every((x) => x.locked.length === 0 && x.channels.length === 0),
+  )}
   <SettingsCard
     id={t.key}
     title={t.title}
@@ -735,14 +737,14 @@
         : null}
     {isMobile}
   >
-    <div class="mxhead" class:mob={isMobile} class:small={isSmallPhone} aria-hidden="true">
+    <div class={['mxhead', { mob: isMobile, small: isSmallPhone }]} aria-hidden="true">
       {#each COLS as c (c.ch)}
         <span class="mxcol"><Icon name={c.icon()} />{c.label()}</span>
       {/each}
     </div>
     {#each t.topics as topic, i (topic.id)}
-      {@const locked = topic.locked.length > 0}
-      {@const icon = t.slug === null ? HUB_ICONS[topic.id] : undefined}
+      {const locked = $derived(topic.locked.length > 0)}
+      {const icon = $derived(t.slug === null ? HUB_ICONS[topic.id] : undefined)}
       <SettingsRow
         id="{t.key}-{topic.id}"
         first={i === 0}
@@ -765,22 +767,18 @@
       >
         {#snippet controls()}
           <div
-            class="cells"
-            class:mob={isMobile}
-            class:small={isSmallPhone}
+            class={['cells', { mob: isMobile, small: isSmallPhone }]}
             role="group"
             aria-labelledby="st-l-{t.key}-{topic.id}"
           >
             {#each COLS as c (c.ch)}
-              {@const lock = topic.locked.includes(c.ch)}
-              {@const dis = lock || (c.ch === 'app' && !bellOn)}
-              {@const on = lock ? !(c.ch === 'app' && !bellOn) : topic.channels.includes(c.ch)}
+              {const lock = $derived(topic.locked.includes(c.ch))}
+              {const dis = $derived(lock || (c.ch === 'app' && !bellOn))}
+              {const on = $derived(lock ? !(c.ch === 'app' && !bellOn) : topic.channels.includes(c.ch))}
               <span class="cell">
                 <button
                   type="button"
-                  class="chk"
-                  class:on
-                  class:dis
+                  class={['chk', { on, dis }]}
                   role="checkbox"
                   aria-checked={on}
                   aria-disabled={dis}
