@@ -3,8 +3,8 @@
 //! [`resolve`] sits as middleware in front of the whole API: it reads the
 //! session cookie, checks the session, puts the [`AuthUser`] into the
 //! request extensions and renews or deletes the cookie in the response. With
-//! the requests of a page that opens it also notes the browser's language
-//! ([`session::note_language`]).
+//! the requests that every page opens with it also notes the browser's
+//! language ([`session::note_language`]).
 //! Handlers then require [`CurrentUser`] (else 401) or [`AdminUser`]
 //! (else 401 or 403); `Option<CurrentUser>` for endpoints that work with and
 //! without sign-in.
@@ -117,10 +117,12 @@ pub async fn resolve(State(state): State<AppState>, mut request: Request, next: 
 
 /// The language of the browser, if this request tells it: every page of the
 /// hub and every frame in an app asks for the session or the settings as it
-/// opens, and again once the browser prefers another language. Storing the
-/// settings tells it too, as `system` may just have been chosen. Other
-/// requests do not: two browsers with different languages, open at the same
-/// time, would change it all the time.
+/// opens, and again once the browser prefers another language. So does a page
+/// whose lost connection is back: what it loads anew then has to be in its
+/// language, whichever browser opened a page meanwhile. Storing the settings
+/// tells it too, as `system` may just have been chosen. Other requests do
+/// not: two browsers with different languages, open at the same time, would
+/// change it all the time.
 fn tells_language(request: &Request) -> Option<Language> {
     match api::matched_route(request) {
         Some(SESSION_ROUTE | SETTINGS_ROUTE) => session::accept_language(request.headers()),

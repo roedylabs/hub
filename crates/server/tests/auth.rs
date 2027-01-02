@@ -657,8 +657,8 @@ async fn session_describes_user_session_and_hub() {
     assert_eq!(reply.json()["prefs"]["date_format"], "de");
 }
 
-/// With `system` the hub writes in the language of the browser that last
-/// opened a page: every page tells it with its first requests.
+/// With `system` the hub writes in the language a browser last named, and
+/// every page names it with its first requests.
 #[tokio::test]
 async fn language_of_the_browser_that_opens_a_page() {
     const GERMAN: &str = "de-DE,de;q=0.9,en;q=0.8";

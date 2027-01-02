@@ -885,8 +885,9 @@ user's own settings), and `hub.admin` is `"/hub/admin"` for administrators,
 else `null` ([§ 5.4](#54-links-to-the-hub)). `user.locale` is the language the
 hub writes in (as in the identity): the chosen one, or the browser's while the
 setting follows it. The hub takes that from the `Accept-Language` of this
-request and of every page load, so of several browsers the one counts in which
-a page was opened last. `prefs` are the user's shared settings
+request and of every page load, so of several browsers the one counts that
+sent one of them last: as a page opened, or as an open one asked again, say
+after a lost connection. `prefs` are the user's shared settings
 ([§ 6.1](#61-shared-settings)). `user.avatar` is how the hub shows the user:
 `photo` the address of the profile picture (a square PNG, JPEG or WebP image
 for signed-in users of the hub, cached for good – a new picture gets a new
@@ -1784,8 +1785,8 @@ it: the app may hold data from earlier access.
   `"access": false, "app_role": null`.
 - `user.updated` follows a change of any of its fields, `locale` included
   (the user's language, or while the setting follows the browser the language
-  of the one they last opened a page in), and of `prefs` (time zone, region,
-  formats).
+  of the one that counts, see [`GET /api/v1/session`](#get-apiv1session)), and
+  of `prefs` (time zone, region, formats).
   Settings the backend does not get (appearance, behaviour) give none.
 - `session.revoked` with `reason` `expired` follows when the hub cleans up
   expired sessions, up to an hour after the expiry; `revoked` also covers the

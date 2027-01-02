@@ -210,7 +210,7 @@ pub fn accept_language(headers: &HeaderMap) -> Option<Language> {
         .and_then(Language::from_accept_language)
 }
 
-/// Notes which language the browser prefers in which a page opens: while the
+/// Notes which language the browser prefers that a page is open in: while the
 /// user's setting follows the browser (`system`), the hub writes in that one
 /// from now on. Not with unconfirmed recovery codes, as nobody is signed in
 /// yet. If only this fails (say because another process is writing), the

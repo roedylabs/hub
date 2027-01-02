@@ -52,7 +52,7 @@ choice!(
 choice!(
     /// Language of the web app and the server's texts; English unless chosen
     /// otherwise. `System` follows the browser: the web app asks it, server
-    /// texts use the language of the one that last signed in or opened a page
+    /// texts use the language one last named, at the sign-in or from a page
     /// ([`Language::or_browser`]).
     #[derive(Default)]
     Language {
@@ -84,7 +84,7 @@ impl Language {
     }
 
     /// The language texts are written in: `System` becomes `browser`, the
-    /// language of the one that last opened a page, without one English.
+    /// language one last named; English if none has.
     pub fn or_browser(self, browser: Option<Self>) -> Self {
         match self {
             Self::System => match browser {
@@ -619,8 +619,8 @@ pub struct Stored {
     /// `PUT` rewrites it, even if nothing changes.
     pub rewrite: bool,
     /// Language of the server's texts and of the apps (`locale`):
-    /// `settings.lang`, for `system` the language of the browser that last
-    /// signed in or opened a page.
+    /// `settings.lang`, for `system` the language a browser last named, at
+    /// the sign-in or from a page.
     pub lang: Language,
 }
 

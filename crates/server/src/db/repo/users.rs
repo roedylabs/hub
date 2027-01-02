@@ -294,7 +294,7 @@ pub fn set_display_name(conn: &Connection, id: &str, display_name: &str) -> rusq
     })
 }
 
-/// Stores the language of the browser that signs in or opens a page
+/// Stores the language a browser names, at the sign-in or from a page
 /// (`German` or `English`; `System` is none and leaves the stored one as it
 /// is). If the user's language follows it and changes, the apps get
 /// `user.updated`.
@@ -311,8 +311,7 @@ pub fn set_browser_lang(conn: &Connection, id: &str, lang: Language) -> rusqlite
     })
 }
 
-/// Language of the browser that last signed in or opened a page, of those
-/// that named one.
+/// The language a browser last named, at the sign-in or from a page.
 pub fn browser_lang(conn: &Connection, id: &str) -> rusqlite::Result<Option<Language>> {
     let code: Option<String> = conn
         .query_row(
