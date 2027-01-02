@@ -10,12 +10,13 @@ Roedy Hub gives every Roedy app the same address, sign-in, search and bell.
 
 [Quick start](#quick-start) · [What it does](#what-it-does) · [Documentation](#documentation) · [Build an app](#build-an-app)
 
+<!-- With a fixed dark theme GitHub ignores the width in dark sources and takes the first: keep the wide film first. -->
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/overview.webp">
+  <source media="(min-width: 641px) and (prefers-color-scheme: dark)" srcset="docs/images/tour-desktop-dark.webp">
   <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset="docs/images/tour-phone-dark.webp">
   <source media="(max-width: 640px)" srcset="docs/images/tour-phone-light.webp">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tour-desktop-dark.webp">
   <img src="docs/images/tour-desktop-light.webp" width="960" alt="A tour of Roedy Hub: signing in with a passkey, the home page with the apps Mail, Calendar and Contacts, a new email arriving at the notification bell, the app switcher leading to the calendar, and a search for “design” that finds emails, an event and a person.">
 </picture>
 </p>
