@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { render } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import AppIcon from './AppIcon.svelte';
@@ -100,6 +102,13 @@ describe('AppIcon', () => {
     expect(img).toHaveAttribute('alt', '');
     expect(tile).toHaveAttribute('aria-hidden', 'true');
     expect(tile.querySelector('svg')).toBeNull();
+  });
+
+  it('fills its tile with that image, cut to its corners', () => {
+    const source = readFileSync(join(import.meta.dirname, 'AppIcon.svelte'), 'utf8');
+    const rule = (selector: string) => source.split(`\n  ${selector} {\n`)[1]?.split('}')[0];
+    expect(rule('img')).toMatch(/ width: 100%;\n +height: 100%;\n +object-fit: cover;/);
+    expect(rule('.app-icon')).toContain(' overflow: hidden;');
   });
 
   it('shows a plug while the app has no icon yet', () => {
