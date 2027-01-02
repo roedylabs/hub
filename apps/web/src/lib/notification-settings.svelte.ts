@@ -138,6 +138,15 @@ export class NotificationSettings {
   }
 
   /**
+   * The hub writes in another language by now: reads the topics once more, in place of a read on its way. After the
+   * changes on their way, as the answer to one of them may still have the names from before.
+   */
+  async renew(): Promise<void> {
+    await this.#queue;
+    await this.load();
+  }
+
+  /**
    * Switches `channel` for a topic of `app` (`null`: the hub); locked channels stay. Resolves `true` once the
    * server saved it.
    */

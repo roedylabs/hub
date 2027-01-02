@@ -48,7 +48,17 @@
  * closes. Parts: `button`, `menu`.
  */
 import { LOGOS, type HubEntryKey, type LogoKey } from '#lib/brand.ts';
-import { adoptStyles, localPath, onReplaced, plainClick, request, SESSION_URL, signInPath, STALE_MS } from './base.ts';
+import {
+  adoptStyles,
+  localPath,
+  onNewLanguage,
+  onReplaced,
+  plainClick,
+  request,
+  SESSION_URL,
+  signInPath,
+  STALE_MS,
+} from './base.ts';
 import { icon, type IconName } from './icons.ts';
 import { Layer } from './layer.ts';
 import { MESSAGES, localeOf, type Locale, type Messages } from './messages.ts';
@@ -244,12 +254,12 @@ export class RoedyAppSwitcher extends HTMLElement {
   #view: View = { kind: 'loading' };
   #loadedAt = 0;
   #loading: Promise<void> | null = null;
-  /** Counts how often someone else has turned up: what was asked for before that is dropped. */
+  /** Counts how often someone else has turned up, or another language: what was asked for before that is dropped. */
   #generation = 0;
   /** After "Try again": focus on the first item once the result is there. */
   #retried = false;
   #scheme: MediaQueryList | null = null;
-  #stop: (() => void) | null = null;
+  #stops: (() => void)[] = [];
 
   constructor() {
     super();
@@ -315,25 +325,30 @@ export class RoedyAppSwitcher extends HTMLElement {
     this.#applyTheme();
     this.#layer.connect();
     this.#label();
-    // Unless it shows them already. Also when it shows nobody, as someone is signed in after all, or not yet: an answer
-    // that is still on its way may be from before.
-    this.#stop = onReplaced((account) => {
-      const view = this.#view;
-      if (view.kind === 'ready') {
-        if (view.account !== null && view.account !== account) return;
-        this.#view = { ...view, account: null };
-      }
+    // An answer that is still on its way is from before.
+    const anew = () => {
       this.#generation++;
       this.#loading = null;
       void this.refresh();
-    });
+    };
+    this.#stops = [
+      // Unless it shows them already. Also when it shows nobody, as someone is signed in after all, or not yet.
+      onReplaced((account) => {
+        const view = this.#view;
+        if (view.kind === 'ready') {
+          if (view.account !== null && view.account !== account) return;
+          this.#view = { ...view, account: null };
+        }
+        anew();
+      }),
+      onNewLanguage(anew),
+    ];
     if (!this.#loadedAt) void this.refresh();
   }
 
   disconnectedCallback() {
     this.#scheme?.removeEventListener('change', this.#applyTheme);
-    this.#stop?.();
-    this.#stop = null;
+    for (const stop of this.#stops.splice(0)) stop();
     // Outside the page it does not hear of anyone else: back in it, it asks again, whatever still arrives until then.
     this.#generation++;
     this.#loading = null;
@@ -355,7 +370,7 @@ export class RoedyAppSwitcher extends HTMLElement {
     const account = this.#view.kind === 'ready' ? this.#view.account : null;
     const generation = this.#generation;
     this.#loading ??= loadView(account).then((view) => {
-      // Someone else has turned up meanwhile: what they can open is asked for already.
+      // Someone else has turned up meanwhile, or another language: what applies is asked for already.
       if (generation !== this.#generation) return this.#loading ?? undefined;
       // A failed refresh keeps the apps already shown.
       if (view.kind !== 'failed' || this.#view.kind !== 'ready') this.#view = view;

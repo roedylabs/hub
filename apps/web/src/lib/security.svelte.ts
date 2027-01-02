@@ -261,9 +261,9 @@ export class SecurityPage {
 
   /**
    * Loads apps, codes, devices, the last password change, passkeys and access tokens; after the first load the page
-   * stays as it is on an error.
+   * stays as it is on an error, and with `quiet` nothing says so.
    */
-  async load(): Promise<void> {
+  async load(quiet = false): Promise<void> {
     const seq = ++this.#seq;
     const changes = this.#changes;
     const keysMark = this.passkeys.mark();
@@ -281,7 +281,7 @@ export class SecurityPage {
       if (seq !== this.#seq || this.#disposed) return;
       // Changed in the meantime: the response is older, so load again.
       if (changes !== this.#changes) {
-        void this.load();
+        void this.load(quiet);
         return;
       }
       this.devices = mfa.devices;
@@ -304,7 +304,7 @@ export class SecurityPage {
       if (this.status !== 'ready') {
         this.#failure.error = error;
         this.status = 'failed';
-      } else if (!isApiError(error, 401)) {
+      } else if (!quiet && !isApiError(error, 401)) {
         ui.toasts.error(failText(error, m.security_list_failed()));
       }
     }

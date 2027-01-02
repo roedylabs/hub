@@ -41,6 +41,7 @@
     type IconName,
     type SettingsCardSlot,
   } from '@roedy/ui';
+  import { onNewLanguage } from '../../../../frame/base.ts';
   import { subscribe } from '../../../../frame/live.ts';
   import { BELL_MESSAGES } from '../../../../frame/messages.ts';
   import { sourceOf, when } from '../../../../frame/notifications.ts';
@@ -73,9 +74,14 @@
     // the newest notices again.
     // Every event, the first too: a stream the header opened before does not repeat its count for this page.
     const stopLive = subscribe(() => void p.recent.load());
+    const stopLanguage = onNewLanguage(() => {
+      void topics.renew();
+      void p.recent.load();
+    });
     return () => {
       stopReturn();
       stopLive();
+      stopLanguage();
     };
   });
   onDestroy(() => p.dispose());

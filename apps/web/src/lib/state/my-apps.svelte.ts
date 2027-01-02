@@ -4,6 +4,8 @@
  * than {@link STALE_MS}; the home page hands over what it loaded itself
  * (`set`). A failed load keeps what there was. Discarded with the account:
  * an answer to a request from before `reset` (or older than a `set`) is dropped.
+ * Names and descriptions are in the user's language: once the hub writes in
+ * another one, the apps load again (`renew`).
  */
 import { api } from '@roedy/ui';
 import type { HomeApp } from '#lib/apps.ts';
@@ -15,8 +17,10 @@ class MyApps {
   apps = $state<HomeApp[]>([]);
   #at = 0;
   #pending: Promise<void> | null = null;
-  /** Counts `set` and `reset`: a request answers only the generation it started in. */
+  /** Counts `set`, `reset` and `renew`: a request answers only the generation it started in. */
   #gen = 0;
+  /** How the home page loads them, while it is open. */
+  #home: (() => void) | null = null;
 
   /** Loads the apps unless they are fresh; one request at a time. */
   load(): Promise<void> {
@@ -33,6 +37,24 @@ class MyApps {
       });
     this.#pending = pending;
     return pending;
+  }
+
+  /** The hub writes in another language by now: loads them again, if there are any or they are on their way. */
+  renew(): void {
+    const some = this.apps.length > 0 || this.#pending !== null;
+    this.#gen++;
+    this.#pending = null;
+    this.#at = 0;
+    if (this.#home) this.#home();
+    else if (some) void this.load();
+  }
+
+  /** The home page is open: it loads them itself, with `load` for `renew` too, and hands them over. Returns its end. */
+  loadedBy(load: () => void): () => void {
+    this.#home = load;
+    return () => {
+      if (this.#home === load) this.#home = null;
+    };
   }
 
   set(apps: HomeApp[]): void {

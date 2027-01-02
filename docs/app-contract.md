@@ -657,8 +657,8 @@ be reached, a retry; both with Start, the link to the home page.
 - **Script interface:** the property `open` (whether the menu is open), the
   methods `show(opener?)` (see above), `close()` and `refresh()` (fetch the apps
   again; the switcher does so by itself when the menu opens and its data is
-  older than 30 s), and the event `toggle` (does not bubble) when the menu opens
-  or closes.
+  older than 30 s, and for [another language](#account-menu-roedy-account-menu)),
+  and the event `toggle` (does not bubble) when the menu opens or closes.
 - **Parts:** `button` and `menu`.
 - **Behaviour:** the menu button pattern of WAI-ARIA: Enter, Space or ↓ open
   the menu on its first item (Start), ↑ on its last; in the menu the
@@ -712,7 +712,10 @@ dark), the language (German, English) and "Sign out". Signed out, it offers
 
   The apps in other tabs hear of it from the `storage` event of
   `roedy.hub.prefs` ([§ 3.6](#36-namespaces-in-the-browser)), the pages of the
-  hub by themselves.
+  hub by themselves. What the hub writes is in the user's language, too: beside
+  the menu the app switcher and the notification bell fetch the apps' names and
+  the notifications again by themselves once another one is stored, here or in
+  another tab.
 - **Signing out** goes as in [§ 5.3](#53-signing-out), once the hub has
   answered a choice still on its way, whether it takes it or not; then the menu
   leads to `/login`. If someone else has signed in since the menu showed the

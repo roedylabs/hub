@@ -9,10 +9,21 @@
  *
  * What is sent names the account the menu shows. Once someone else is signed in, the hub refuses it, and the menu reads
  * who that is – as it does when another part of the frame finds out (`onReplaced`), which hears of it from here, too.
+ * The other parts also hear from here that the hub writes in another language by now (`newLanguage`): after a choice of
+ * this menu, or of another tab or device.
  */
 import { AVATAR_DEFAULT, PALETTE, type PaletteName } from '@roedy/tokens';
 import { initialsOf } from '#lib/initials.ts';
-import { AccountMismatch, localPath, onReplaced, replaced, request, SESSION_URL, STALE_MS } from './base.ts';
+import {
+  AccountMismatch,
+  localPath,
+  newLanguage,
+  onReplaced,
+  replaced,
+  request,
+  SESSION_URL,
+  STALE_MS,
+} from './base.ts';
 import { BACKOFF_MS } from './live.ts';
 import { PREFS_KEY, setTimeFormat } from './time.ts';
 
@@ -104,6 +115,8 @@ export class AccountState {
   #kind: 'loading' | 'failed' | 'signed-out' = 'loading';
   /** As the server has it. */
   #account: Account | null = null;
+  /** The language the hub writes in for them (`user.locale`): with `system` the settings do not tell. */
+  #locale: unknown;
   #loadedAt = 0;
   #loading: Promise<void> | null = null;
   /** Asked for while it is being read: it is read once more afterwards. */
@@ -213,11 +226,14 @@ export class AccountState {
       if (ended !== this.#ended) break;
       const account = parseAccount(body);
       const before = this.#who;
+      const { locale } = record(record(body).user);
+      const reworded = account !== null && account.id === before && locale !== this.#locale;
       this.#missed = account || status === 401 ? 0 : this.#missed + 1;
       if (account) {
         // What someone else chose before them is not theirs, nor is it for them to hear that it is lost.
         if (account.id !== before) this.#drop();
         this.#account = account;
+        this.#locale = locale;
         this.#loadedAt = Date.now();
       } else if (status === 401) this.#end();
       else this.#kind = 'failed';
@@ -227,6 +243,7 @@ export class AccountState {
         this.#told = stored;
         this.#tell(record(record(body).prefs));
       }
+      if (reworded) newLanguage();
       clearTimeout(this.#pause);
       if (this.#missed && this.#told !== stored) {
         this.#pause = setTimeout(this.#read, BACKOFF_MS[Math.min(this.#missed, BACKOFF_MS.length) - 1]);

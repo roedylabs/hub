@@ -20,6 +20,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { probe } from '#lib/probe.ts';
   import { sectionEntry } from '#lib/settings-nav.ts';
+  import { myApps } from '#lib/state/my-apps.svelte.ts';
 
   // The apps themselves load after an attempt with an answer, once.
   const net = new Reconnect({ probe, answered: () => void p.load() });
@@ -67,6 +68,8 @@
       net.close();
     };
   });
+  // In another language they load again here, for the header and the search as well.
+  onMount(() => myApps.loadedBy(() => void p.load()));
 </script>
 
 <svelte:window onoffline={() => net.show()} ononline={() => net.online()} />

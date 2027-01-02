@@ -34,6 +34,7 @@
     type SettingsCardSlot,
     type SettingsFilterChip,
   } from '@roedy/ui';
+  import { onNewLanguage } from '../../../../frame/base.ts';
   import { m } from '#lib/paraglide/messages.js';
   import { OtherDevices } from '#lib/other-devices.svelte.ts';
   import {
@@ -96,6 +97,8 @@
       if (devices.failed) void devices.load();
     });
   });
+  // The devices and places in the entries.
+  onMount(() => onNewLanguage(() => void log.load()));
 
   const set = (patch: Partial<LogFilter>) => (filter = { ...filter, ...patch });
   /** "Reset filters" disappears with the filters: the focus goes on to the categories, where "All" is on now. */

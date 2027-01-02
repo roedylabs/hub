@@ -295,6 +295,18 @@ export class HubSearch {
     if (this.#asking().key !== this.#asked) this.#schedule();
   }
 
+  /**
+   * The hub, and with it every app, writes in another language by now: asks them once more for the current text. Their
+   * hits stay until the new ones are there, or if none come.
+   */
+  renew(): void {
+    // They are still to be asked.
+    if (this.#timer) return;
+    this.#abort?.abort();
+    const { q, apps } = this.#asking();
+    this.#run(q, apps);
+  }
+
   /** The chosen scope is still there: Admin for an administrator, an app the user can open and search. */
   #offered(): boolean {
     switch (this.scope) {
@@ -323,6 +335,7 @@ export class HubSearch {
 
   #schedule(): void {
     if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
     this.#abort?.abort();
     this.#abort = null;
     const { q, apps, key } = this.#asking();
@@ -333,6 +346,7 @@ export class HubSearch {
   }
 
   #run(q: string, apps: ShownEntry[]): void {
+    this.#timer = null;
     const abort = new AbortController();
     this.#abort = abort;
     for (const app of apps) {
@@ -349,10 +363,9 @@ export class HubSearch {
         .catch((error: unknown) => {
           if (abort.signal.aborted) return;
           // An app (entry) the user can no longer open (404) is left out quietly.
-          this.results[app.key] =
-            error instanceof ApiError && error.status === 404
-              ? { state: 'done', hits: [], total: 0 }
-              : { state: 'late' };
+          if (error instanceof ApiError && error.status === 404)
+            this.results[app.key] = { state: 'done', hits: [], total: 0 };
+          else if (this.results[app.key]?.state !== 'done') this.results[app.key] = { state: 'late' };
         });
     }
   }

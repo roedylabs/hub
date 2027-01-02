@@ -57,6 +57,7 @@ export class OwnLog {
   retrying = $state(false);
   #seq = 0;
 
+  /** Loads the entries, also once more: what is there stays until the answer, or if none comes. */
   async load(): Promise<void> {
     const seq = ++this.#seq;
     try {
@@ -67,7 +68,7 @@ export class OwnLog {
       this.more = res.more;
       this.status = 'ready';
     } catch {
-      if (seq === this.#seq) this.status = 'failed';
+      if (seq === this.#seq && this.status !== 'ready') this.status = 'failed';
     } finally {
       if (seq === this.#seq) this.retrying = false;
     }
@@ -273,7 +274,10 @@ export function logTime(at: number, now: number, tz = prefs.timeZone, lang = pre
   return m.log_on({ date: dateFormat('day', lang, tz).format(at), time });
 }
 
-/** The card an entry belongs to: the last seven days, otherwise its month in the same time zone as `logTime`. */
+/**
+ * The card an entry belongs to: the last seven days, otherwise its month in the same time zone as `logTime`. The key is
+ * the same across languages, so that a card stays when its title is another one.
+ */
 export function periodOf(
   at: number,
   now: number,
@@ -281,8 +285,7 @@ export function periodOf(
   tz = prefs.timeZone,
 ): { key: string; title: string } {
   if (now - at < 7 * DAY) return { key: 'w', title: m.log_last_7() };
-  const title = dateFormat('month', lang, tz).format(at);
-  return { key: title, title };
+  return { key: dateFormat('month', 'en', tz).format(at), title: dateFormat('month', lang, tz).format(at) };
 }
 
 /** The filters of the log page. */

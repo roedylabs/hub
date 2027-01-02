@@ -41,6 +41,7 @@
     type IconName,
     type SettingsCardSlot,
   } from '@roedy/ui';
+  import { onNewLanguage } from '../../../../frame/base.ts';
   import { LOGOS } from '#lib/brand.ts';
   import PlaceSourceCredit from '#lib/components/PlaceSource.svelte';
   import {
@@ -69,6 +70,8 @@
   });
   onMount(() => void s.load());
   onMount(() => network.onReturn(() => s.reload()));
+  // The devices and places.
+  onMount(() => onNewLanguage(() => void s.load(true)));
   /** Takes what the page was opened for out of the address: neither reloading nor "Back" does it again. */
   const forgetWish = () => void goto(resolve('/hub/account/security'), { replace: true, reset: false });
   // `?change=password`: the password's form open once the page is there, also after "Try again".

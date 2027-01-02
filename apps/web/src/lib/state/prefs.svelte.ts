@@ -30,7 +30,10 @@
  *
  * The hub's other open tabs take over what one of them saves: `onSaved()`
  * tells of every change the server stored, and a tab that hears of one reads
- * the settings again (`follow()`). `account.ts` connects the two.
+ * the settings again (`follow()`). `account.ts` connects the two. What the
+ * hub itself writes – names, notifications, logs – comes in the language that
+ * is stored: `onNewLanguage()` tells once that is another one, wherever it was
+ * chosen.
  *
  * What is changed here belongs to the account whose settings these are, and
  * goes out in its name only. If another tab has signed in someone else by
@@ -290,6 +293,7 @@ export class Prefs {
   constructor() {
     globalThis.addEventListener?.('languagechange', () => {
       this.#browserLang = browserLang();
+      this.#hear();
     });
     globalThis.document?.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
@@ -341,6 +345,11 @@ export class Prefs {
   #zoneReported = false;
   /** Counts the values that went back because saving them failed; `error` only lasts until the next save (`save()`). */
   #reverts = 0;
+  /** The language the hub writes in for this account, as far as it is known here; `null` until its settings are there. */
+  #hubLang: Lang | null = null;
+  /** That is another one by now, and nobody has been told (`onNewLanguage`). */
+  #reworded = false;
+  #newLanguage: (() => void) | null = null;
 
   /**
    * Loads the settings of the signed-in account. `signal` ends the request early (the setup's sign-in does not wait
@@ -401,6 +410,7 @@ export class Prefs {
       this.#refuse();
       return;
     }
+    this.#hear();
     // Only read, for another tab (`follow`). What was changed here meanwhile went out by itself: `remote` was set.
     if (!this.#reports) return;
     const patch: Partial<Settings> = {};
@@ -493,6 +503,29 @@ export class Prefs {
   }
 
   /**
+   * Callback once the hub writes in another language than before, by the settings it has: after a choice made here, not
+   * before it is stored, and when another tab or device has made one that shows here now. Not for the first language of
+   * an account, nor for any other setting.
+   */
+  onNewLanguage(handler: () => void): void {
+    this.#newLanguage = handler;
+  }
+
+  /** The language that is stored may be another one than before. */
+  #hear(): void {
+    if (!this.remote) return;
+    const { lang } = this.#confirmed;
+    const now = lang === 'system' ? this.#browserLang : lang;
+    this.#hubLang ??= now;
+    this.#reworded ||= now !== this.#hubLang;
+    this.#hubLang = now;
+    // One chosen here is still on its way: it tells once it is stored, or not.
+    if (!this.#reworded || now !== this.lang) return;
+    this.#reworded = false;
+    this.#newLanguage?.();
+  }
+
+  /**
    * `shown` names the account the page shows, once there is one. `handler` runs when these settings are another one's:
    * the time to read both again.
    */
@@ -533,6 +566,8 @@ export class Prefs {
     this.#idle = Promise.resolve();
     this.#pending = {};
     this.#zoneFailures = 0;
+    this.#hubLang = null;
+    this.#reworded = false;
     this.error = null;
   }
 
@@ -669,6 +704,7 @@ export class Prefs {
     // Not before: an error in the handler would take back in this tab what the server has stored.
     if (saved) this.#saved?.();
     if (refused) this.#refuse();
+    this.#hear();
     if (generation === this.#generation && Object.keys(this.#pending).length > 0) await this.#flush();
   }
 
