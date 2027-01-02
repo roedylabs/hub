@@ -63,7 +63,6 @@ describe('licenses (plugin)', () => {
       '@fontsource/young-serif',
       '@inlang/paraglide-js',
       '@tabler/icons-svelte-runes',
-      'clsx',
       'dijkstrajs',
       'qrcode',
       'rolldown',
