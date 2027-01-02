@@ -750,15 +750,31 @@ describe('Administration › Users › a person', () => {
 
   it('shows the devices loading, then their error with "Try again"', async () => {
     const first = held({ status: 500, body: { error: 'internal' } });
-    const view = open('u1', { 'GET users/u1': [first.reply, details(ALICE, { sessions: [] })] });
+    const second = held({ status: 500, body: { error: 'internal' } });
+    const third = held(details(ALICE, { sessions: [] }));
+    const view = open('u1', { 'GET users/u1': [first.reply, second.reply, third.reply] });
     const sec = await view.findByRole('region', { name: 'Sign-in & security' });
     expect(within(sec).getByText('Loading devices…')).toBeInTheDocument();
     first.release();
     const alert = await within(sec).findByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t load devices and recovery codes.');
     expect(within(sec).queryByText('Devices')).toBeNull();
-    await fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    const retry = within(alert).getByRole('button', { name: 'Try again' });
+    retry.focus();
+    for (const answer of [second, third]) {
+      await fireEvent.click(retry);
+      // The error stays until the answer, its button busy: not a second request, and the focus stays on it.
+      expect(retry).toHaveTextContent('Loading …');
+      expect(retry).toHaveAttribute('aria-busy', 'true');
+      await fireEvent.click(retry);
+      expect(within(sec).getByRole('alert')).toBe(alert);
+      expect(within(sec).queryByText('Loading devices…')).toBeNull();
+      expect(retry).toHaveFocus();
+      answer.release();
+      if (answer === second) await vi.waitFor(() => expect(retry).toHaveTextContent('Try again'));
+    }
     expect(await within(sec).findByText('Not signed in on any device')).toBeInTheDocument();
+    expect(within(sec).queryByRole('alert')).toBeNull();
   });
 
   it('changes the role and an app’s access at once', async () => {

@@ -150,6 +150,8 @@ export interface DetailsState {
   id: string;
   status: 'loading' | 'ready' | 'failed';
   data: UserDetails | null;
+  /** Failed, and loading again: the error stays until the answer. */
+  retrying?: boolean;
 }
 
 /** Response of `POST invites`. */
@@ -685,12 +687,14 @@ export class UsersPage {
 
   /**
    * Details of the person's account: devices and recovery codes. Only the latest request writes, and only on
-   * its page; known details stay visible while they load again.
+   * its page; known details stay visible while they load again, and so does an error.
    */
   async loadDetails(id: string): Promise<void> {
     const seq = ++this.#detailSeq;
-    const known = this.details?.id === id ? this.details.data : null;
-    this.details = { id, status: 'loading', data: known };
+    const before = this.details?.id === id ? this.details : null;
+    const known = before?.data ?? null;
+    const retrying = before?.status === 'failed';
+    this.details = { id, status: retrying ? 'failed' : 'loading', data: known, retrying };
     try {
       const res = await api<{ user: ListedUser & UserDetails }>('GET', `users/${id}`);
       if (seq !== this.#detailSeq || this.#disposed || this.#pinned !== id) return;
