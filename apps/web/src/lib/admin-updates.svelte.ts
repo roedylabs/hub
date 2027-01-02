@@ -159,7 +159,8 @@ export interface StatusValues {
 
 /**
  * The status: off, checking, not checked yet, updates, a source that did not answer, nothing found, up to date. Nobody
- * knows whether an app is up to date that cannot be checked, so with one it only says that no updates were found.
+ * knows whether an app is up to date that cannot be checked, so with one it only says that no updates were found, and
+ * how many apps cannot be checked. The hub does not count as one: it names a source, so all it can lack is a release.
  */
 export function statusOf(view: UpdatesView, busy: boolean): StatusValues {
   if (!view.enabled) return { kind: 'off', icon: 'ti-cloud-off', title: m.up_st_off(), sub: m.up_st_off_sub() };
@@ -177,13 +178,18 @@ export function statusOf(view: UpdatesView, busy: boolean): StatusValues {
   if (withoutAnswer(view).length) {
     return { kind: 'failed', icon: 'ti-alert-circle', title: m.up_st_failed(), sub: m.up_st_failed_sub() };
   }
-  const unknown = uncheckable(view).length;
-  if (unknown) {
+  const unknown = uncheckable(view);
+  if (unknown.length) {
+    const apps = unknown.filter((i) => i.kind === 'app').length;
+    const sentences = [
+      apps < unknown.length ? m.up_st_none_hub() : '',
+      !apps ? '' : apps === 1 ? m.up_st_none_one() : m.up_st_none_many({ n: apps }),
+    ];
     return {
       kind: 'ok',
       icon: 'ti-cloud-check',
       title: m.up_st_none(),
-      sub: unknown === 1 ? m.up_st_none_one() : m.up_st_none_many({ n: unknown }),
+      sub: sentences.filter(Boolean).join(' '),
     };
   }
   return { kind: 'ok', icon: 'ti-cloud-check', title: m.up_st_ok(), sub: m.up_st_ok_sub() };

@@ -121,6 +121,15 @@ describe('admin updates', () => {
       });
     }
     expect(of([HUB, mute, early]).sub).toBe('2 apps can’t be checked. Their pages say why.');
+    // The hub is no app: without a release it says so itself.
+    const first = { ...HUB, latest: null };
+    expect(of([first])).toMatchObject({ title: 'No updates found', sub: 'The hub has no release yet.' });
+    expect(of([first, app('mail')]).sub).toBe('The hub has no release yet.');
+    expect(of([first, mute]).sub).toBe('The hub has no release yet. One app can’t be checked. Its page says why.');
+    expect(of([first, mute, early]).sub).toBe(
+      'The hub has no release yet. 2 apps can’t be checked. Their pages say why.',
+    );
+    expect(of([first, MAIL_BEHIND]).kind).toBe('avail');
     expect(of([HUB_BEHIND, mute]).kind).toBe('avail');
     expect(of([HUB, mute, app('mail', { reason: 'unreachable' })]).kind).toBe('failed');
     expect(of([HUB, { ...mute, enabled: false }]).title).toBe('Everything up to date');

@@ -617,6 +617,7 @@
   "up_st_ok": "Everything up to date",
   "up_st_ok_sub": "The hub and its apps run the newest versions.",
   "up_st_none": "No updates found",
+  "up_st_none_hub": "The hub has no release yet.",
   "up_st_none_one": "One app can’t be checked. Its page says why.",
   "up_st_none_many": "{n} apps can’t be checked. Their pages say why.",
   "up_check": "Check now",

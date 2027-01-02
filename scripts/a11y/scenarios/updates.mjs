@@ -1,8 +1,8 @@
 // Administration › Updates: an update of the hub and an app, of the hub alone, of an app alone (reached from the app's
-// page: "How to update" at the top, its title in focus), up to date, nothing found beside an app that cannot be checked,
-// an app's source without an answer, also beside an update, several after "Check now", not checked yet, while checking,
-// "Check now" failed, the check switched off, and the first load: slow, and failed. Each on the desktop, the narrow
-// desktop (one column beside the rail) and the phone.
+// page: "How to update" at the top, its title in focus), up to date, nothing found with the hub still without a release
+// and an app that cannot be checked, an app's source without an answer, also beside an update, several after "Check
+// now", not checked yet, while checking, "Check now" failed, the check switched off, and the first load: slow, and
+// failed. Each on the desktop, the narrow desktop (one column beside the rail) and the phone.
 export default ({ mock, button }) => {
   const hoursFromNow = (n) => new Date(Date.now() + n * 3_600_000).toISOString();
   const CHECKED = hoursFromNow(-2);
@@ -71,7 +71,7 @@ export default ({ mock, button }) => {
     { id: 'updates current', ...at({ body: view([HUB, MAIL]) }), prepare: ready },
     {
       id: 'updates nothing found',
-      ...at({ body: view([HUB, MAIL, WIKI]) }),
+      ...at({ body: view([{ ...HUB, latest: null }, MAIL, WIKI]) }),
       prepare: (page) => page.getByText('No updates found').waitFor(),
     },
     { id: 'updates source silent', ...at({ body: view([HUB, silent(MAIL, 'unreachable')]) }), prepare: ready },
