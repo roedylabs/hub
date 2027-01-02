@@ -24,7 +24,7 @@ own still works with `ROEDY_TLS=off` ([Behind your own proxy](#behind-your-own-p
 ## Requirements
 
 - **Host:** Linux with Docker and Compose v2, `linux/amd64` or `linux/arm64`. The hub needs about 15 MB of memory when
-  idle (budget: 40 MB); the image is about 12 MB (budget: 25 MB), see [Budgets](#budgets).
+  idle (budget: 40 MB); the image is about 14 MB (budget: 25 MB), see [Budgets](#budgets).
 - **Own host name**, such as `app.example.com`, whose DNS (`A`, and `AAAA` if the host has IPv6) points at the host,
   and port 443 open to the internet – port 80 as well for the redirect from `http://` and as a fallback for the
   certificate ([TLS](#tls)). Nothing else may use these ports on the host. The hub needs the root `/` of its origin;

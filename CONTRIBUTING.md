@@ -117,6 +117,22 @@ scripts/dev/browser.sh install   # once: Playwright, Chromium and axe-core, outs
 scripts/dev/browser.sh run scripts/a11y/audit.mjs <output-dir> --no-shots --only users,profile
 ```
 
+### Pictures of the README
+
+[`scripts/readme/images.mjs`](scripts/readme/images.mjs) makes the animation and the pictures in `docs/images` from the
+built web app, with made-up data in place of the server and a clock that stands still: the same source gives the same
+files. Make them anew when what they show has changed, and check them in once, at the end of that change, as every
+version stays in the history. The script needs the browser of the [end-to-end suite](#end-to-end-suite).
+
+```sh
+pnpm build
+node scripts/readme/images.mjs        # all of them, in about a minute
+node scripts/readme/images.mjs tour   # only those with "tour" in their name
+```
+
+It also writes `target/readme/social-preview.png`, the picture that links to the repository show. GitHub takes it only
+by hand: a maintainer uploads it under Settings › General › Social preview.
+
 ## Releases
 
 The hub and the [npm packages](#packages-and-crates) each have a version and releases of their own. A release of one
@@ -213,10 +229,10 @@ A maintainer sets up, once (no workflow creates any of this):
 | `apps/e2e` | End-to-end suite (Playwright with axe) against the hub and the example app, and the Compose setup it shares with the smoke test: `compose.test.yml` on top of `deploy/compose.yml`, the example app's image |
 | `packages/tokens` | `@roedy/tokens`: design tokens as CSS and TypeScript constants, the source for all Roedy apps ([README](packages/tokens/README.md)) |
 | `packages/ui` | `@roedy/ui`: Svelte 5 components, attachments and helpers that every Roedy app shares, with their own English and German texts ([README](packages/ui/README.md)) |
-| `docs/` | App contract, operator documentation ([`ops.md`](docs/ops.md)) |
+| `docs/` | App contract, operator documentation ([`ops.md`](docs/ops.md)), the pictures of the README (`images`) |
 | `deploy/` | What an operator needs to run the hub with Docker Compose, nothing else: `compose.yml`, `.env.example` and `restore.sh` for backups. Every app brings a Compose file of its own |
 | `Dockerfile` | The image: packages `dist/<arch>/roedy-hub` on `scratch` |
-| `scripts/` | Git hooks, smoke tests of the image and the Compose setup, release and package scripts (`packages/consumer`: the app that checks the packed packages) and developer tooling |
+| `scripts/` | Git hooks, smoke tests of the image and the Compose setup, release and package scripts (`packages/consumer`: the app that checks the packed packages), the script for the [pictures of the README](#pictures-of-the-readme) (`readme`) and developer tooling |
 
 ## Conventions
 
