@@ -47,7 +47,7 @@ export interface LogResponse {
 
 export type LoadStatus = 'loading' | 'ready' | 'failed';
 
-/** Loads the log; `retry` after a failure. */
+/** Loads the log; `retry` after a failure, by itself once the connection is back (`reload`). */
 export class OwnLog {
   status = $state<LoadStatus>('loading');
   entries = $state<LogEntry[]>([]);
@@ -55,11 +55,14 @@ export class OwnLog {
   more = $state(false);
   /** "Try again" is running. */
   retrying = $state(false);
+  /** Loading what shows once more has failed. */
+  #due = false;
   #seq = 0;
 
   /** Loads the entries, also once more: what is there stays until the answer, or if none comes. */
   async load(): Promise<void> {
     const seq = ++this.#seq;
+    this.#due = false;
     try {
       const res = await api<LogResponse>('GET', 'auth/log');
       if (seq !== this.#seq) return;
@@ -68,7 +71,9 @@ export class OwnLog {
       this.more = res.more;
       this.status = 'ready';
     } catch {
-      if (seq === this.#seq && this.status !== 'ready') this.status = 'failed';
+      if (seq !== this.#seq) return;
+      if (this.status === 'ready') this.#due = true;
+      else this.status = 'failed';
     } finally {
       if (seq === this.#seq) this.retrying = false;
     }
@@ -78,6 +83,12 @@ export class OwnLog {
     if (this.retrying) return;
     this.retrying = true;
     void this.load();
+  }
+
+  /** The connection is back (`network.onReturn`): what could not be loaded, or not once more. */
+  reload(): void {
+    if (this.status === 'failed') this.retry();
+    else if (this.#due) void this.load();
   }
 }
 

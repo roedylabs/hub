@@ -196,6 +196,8 @@ export class AuditPage {
   #current: Promise<void> = Promise.resolve();
   /** The latest load is that of `renew`. */
   #renewing = false;
+  /** It has failed: the entries shown are still from before. */
+  #due = false;
   /** The latest further page (`more`). */
   #paging: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -288,6 +290,7 @@ export class AuditPage {
     const cats = this.cats;
     this.loading = true;
     this.#renewing = renew;
+    this.#due = false;
     this.loadingMore = false;
     const run = (async () => {
       try {
@@ -307,7 +310,10 @@ export class AuditPage {
       } catch (error) {
         if (seq !== this.#seq || this.#disposed) return;
         lostAccess(error);
-        if (renew) return;
+        if (renew) {
+          this.#due = true;
+          return;
+        }
         this.#failure.error = error;
         // The previous list no longer applies.
         this.entries = [];
@@ -334,13 +340,14 @@ export class AuditPage {
    * The connection is back (`network.onReturn`): list and retention load again; what is on its way with nothing to show
    * yet is not dropped for that. A list with further pages stays as it is: only its first one would come back, under
    * the eyes of who reads further down. So does a list whose next page is on its way: that very answer may be what
-   * brought the connection back.
+   * brought the connection back. Only if `renew` has failed do the entries shown load once more.
    */
   reload(): void {
     if (this.#disposed) return;
     if (this.#retry.running) this.#retry.again();
     else if (this.error !== null) void this.retry();
     else if ((this.loading && !this.#renewing) || !(this.#further || this.loadingMore)) void this.load();
+    else if (this.#due) void this.renew();
     // While a new period is being saved, the old one could still come back.
     if (!this.#saving) void this.keep.load(true);
   }

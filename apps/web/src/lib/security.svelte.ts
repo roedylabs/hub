@@ -194,6 +194,8 @@ export class SecurityPage {
   outBusy = $state(false);
 
   #seq = 0;
+  /** Loading what shows once more has failed. */
+  #due = false;
   #enrollSeq = 0;
   #rcSeq = 0;
   /**
@@ -265,6 +267,7 @@ export class SecurityPage {
    */
   async load(quiet = false): Promise<void> {
     const seq = ++this.#seq;
+    this.#due = false;
     const changes = this.#changes;
     const keysMark = this.passkeys.mark();
     const tokensMark = this.tokens.mark();
@@ -304,9 +307,10 @@ export class SecurityPage {
       if (this.status !== 'ready') {
         this.#failure.error = error;
         this.status = 'failed';
-      } else if (!quiet && !isApiError(error, 401)) {
-        ui.toasts.error(failText(error, m.security_list_failed()));
+        return;
       }
+      this.#due = true;
+      if (!quiet && !isApiError(error, 401)) ui.toasts.error(failText(error, m.security_list_failed()));
     }
   }
 
@@ -323,9 +327,13 @@ export class SecurityPage {
     );
   }
 
-  /** The connection is back (`network.onReturn`): what failed to load does so by itself, the page or beside it. */
+  /**
+   * The connection is back (`network.onReturn`): what failed to load does so by itself, the page, also once more, or
+   * beside it.
+   */
   reload(): void {
     if (this.status === 'failed') void this.retry();
+    else if (this.#due) void this.load(true);
     else this.#activity.again();
   }
 

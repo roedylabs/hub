@@ -84,7 +84,10 @@ export class NotificationSettings {
    * meanwhile.
    */
   #read: { again: boolean } | null = null;
-  /** What shows may not be what the server has: a change failed, or the tab showed again, and nothing was read since. */
+  /**
+   * What shows may not be what the server has, and nothing was read since: a change failed, the tab showed again, or the
+   * hub writes in another language.
+   */
   #due = false;
   #disposed = false;
 
@@ -143,6 +146,7 @@ export class NotificationSettings {
    */
   async renew(): Promise<void> {
     await this.#queue;
+    this.#due = true;
     await this.load();
   }
 

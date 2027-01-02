@@ -2,7 +2,7 @@
 // choice to what every page shows. The frame of an app goes it in `frame/base.test.ts`.
 import { render } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { ui } from '@roedy/ui';
+import { network, ui } from '@roedy/ui';
 import { onNewLanguage } from '../../frame/base.ts';
 import { notifications, PAGE } from '../../frame/notifications.ts';
 import { AuditPage, type AuditEntry } from '#lib/audit.svelte.ts';
@@ -447,6 +447,36 @@ describe('what the hub has written', () => {
     expect([ui.toast, alert()]).toEqual([null, null]);
   });
 
+  it.each(PAGES)('follows on %s once the connection is back, if that failed', async (_, page, role) => {
+    const hub = mockHub();
+    const { texts } = show(page, role);
+    await prefs.load();
+    await rest();
+    const many = texts().length;
+    onTestFinished(() => network.forget());
+    /** The connection goes and returns: what the page asks for then. */
+    const outage = async () => {
+      network.record(location.origin, false);
+      dispatchEvent(new Event('offline'));
+      await rest();
+      hub.fails = () => 0;
+      hub.asked.length = 0;
+      network.record(location.origin, true);
+      dispatchEvent(new Event('online'));
+      await rest();
+      return hub.asked.toSorted();
+    };
+    const usual = await outage();
+    hub.fails = (what) => (what.endsWith(' settings') || what === 'GET session' ? 0 : 500);
+    await prefs.save({ lang: 'de' });
+    await rest();
+    expect(new Set(texts())).toEqual(new Set(['en']));
+    const asked = await outage();
+    expect(texts()).toEqual(Array.from({ length: many }, () => 'de'));
+    expect(asked).toEqual([...new Set(asked)]);
+    expect(await outage()).toEqual(usual);
+  });
+
   it.each(PAGES)('is in the new one on %s that was still loading', async (_, page, role) => {
     const hub = mockHub();
     const answer = hold(hub);
@@ -570,6 +600,23 @@ describe('the audit log in another language', () => {
     expect(hub.asked).toEqual(['GET admin/audit/retention']);
     await p.more();
     expect(ids(p)).toEqual([800, 1000, 201]);
+  });
+
+  it('has them once the connection is back, if that failed', async () => {
+    const { hub, p } = await opened(250);
+    await p.more();
+    hub.change({ lang: 'de' });
+    hub.fails = () => 500;
+    await p.renew();
+    expect([ids(p), languages(p), p.error]).toEqual([[200, 250, 51], ['en'], null]);
+    hub.fails = () => 0;
+    for (const asks of [['GET admin/audit?before=251&limit=200'], []]) {
+      hub.asked.length = 0;
+      p.reload();
+      await rest();
+      expect(hub.asked.toSorted()).toEqual([...asks, 'GET admin/audit/retention'].toSorted());
+      expect([ids(p), languages(p)]).toEqual([[200, 250, 51], ['de']]);
+    }
   });
 
   it('has a further page that was on its way as well', async () => {

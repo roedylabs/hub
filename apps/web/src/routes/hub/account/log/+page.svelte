@@ -93,7 +93,7 @@
     void devices.load();
     // The connection is back: what could not be loaded.
     return network.onReturn(() => {
-      if (log.status === 'failed') log.retry();
+      log.reload();
       if (devices.failed) void devices.load();
     });
   });
