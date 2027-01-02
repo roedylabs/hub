@@ -88,6 +88,12 @@ export function withoutAnswer(view: UpdatesView): UpdateItem[] {
   return view.enabled ? view.items.filter((i) => i.reason && i.source && i.enabled) : [];
 }
 
+/** The hub and the apps the check can say nothing about: without a source of releases, or without a release there. */
+export function uncheckable(view: UpdatesView): UpdateItem[] {
+  const kinds: ItemKind[] = ['none', 'no_release'];
+  return view.enabled ? view.items.filter((i) => i.enabled && kinds.includes(itemState(i).kind)) : [];
+}
+
 export const itemName = (item: UpdateItem) => textIn(item.name, item.slug ?? '');
 
 /** Leads to the card "How to update" of the page. */
@@ -151,7 +157,10 @@ export interface StatusValues {
   sub: string;
 }
 
-/** The status: off, checking, not checked yet, updates, a source that did not answer, up to date. */
+/**
+ * The status: off, checking, not checked yet, updates, a source that did not answer, nothing found, up to date. Nobody
+ * knows whether an app is up to date that cannot be checked, so with one it only says that no updates were found.
+ */
 export function statusOf(view: UpdatesView, busy: boolean): StatusValues {
   if (!view.enabled) return { kind: 'off', icon: 'ti-cloud-off', title: m.up_st_off(), sub: m.up_st_off_sub() };
   if (busy) return { kind: 'busy', icon: 'ti-refresh', title: m.up_st_busy(), sub: m.up_st_busy_sub() };
@@ -167,6 +176,15 @@ export function statusOf(view: UpdatesView, busy: boolean): StatusValues {
   }
   if (withoutAnswer(view).length) {
     return { kind: 'failed', icon: 'ti-alert-circle', title: m.up_st_failed(), sub: m.up_st_failed_sub() };
+  }
+  const unknown = uncheckable(view).length;
+  if (unknown) {
+    return {
+      kind: 'ok',
+      icon: 'ti-cloud-check',
+      title: m.up_st_none(),
+      sub: unknown === 1 ? m.up_st_none_one() : m.up_st_none_many({ n: unknown }),
+    };
   }
   return { kind: 'ok', icon: 'ti-cloud-check', title: m.up_st_ok(), sub: m.up_st_ok_sub() };
 }

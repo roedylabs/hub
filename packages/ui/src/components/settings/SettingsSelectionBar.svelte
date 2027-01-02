@@ -10,9 +10,9 @@
   (a narrow window, a tablet; canvas note "Selection bar · narrow desktop"),
   the bar takes the phone's form there too, 10 px inside the panel's edges as
   on the phone, and becomes the pill again as soon as that fits. An action
-  can open a list above the bar (`above`: the roles); Escape in the bar
-  clears the selection unless such a list is open. Toasts move up while it
-  shows (`bottomBar`).
+  can open a list above the bar (`above`: the roles); Escape in the bar closes
+  such a list, and without one it clears the selection. Toasts move up while
+  it shows (`bottomBar`).
 
   The page renders it while something is selected, right after its
   `SettingsPage` (with `bar="selection"`, which leaves the room): like the
@@ -91,9 +91,13 @@
     action.label.toLocaleLowerCase().includes(short.toLocaleLowerCase()) ? action.label : `${short}: ${action.label}`;
 
   function keydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || above) return;
+    if (event.key !== 'Escape') return;
+    // The list takes Escape while the focus is in it; on the button that opened it, the bar does.
+    const opener = above && row?.querySelector<HTMLElement>('[aria-expanded="true"]');
+    if (above && !opener) return;
     event.stopPropagation();
-    onclear();
+    if (opener) opener.click();
+    else onclear();
   }
 </script>
 

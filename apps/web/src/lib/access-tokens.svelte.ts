@@ -17,12 +17,12 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { api, fieldsOf, isApiError, ui } from '@roedy/ui';
 import { copyText } from '#lib/clipboard.svelte.ts';
+import { FieldErrors, type Say, type Says } from '#lib/field-errors.svelte.ts';
 import { formatOtp } from '#lib/login.svelte.ts';
 import { badDeviceName } from '#lib/name.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { PasskeyHost } from '#lib/passkeys.svelte.ts';
 import { CODE_LENGTH, reauthError, reauthFields } from '#lib/reauth.ts';
-import type { FieldErrors } from '#lib/security.svelte.ts';
 
 /** A token from `GET auth/tokens`. */
 export interface AccessToken {
@@ -76,10 +76,12 @@ export class AccessTokens {
   name = $state('');
   pw = $state('');
   code = $state('');
-  /** Errors by field: `name`, `pw`, `code`. */
-  err = $state<FieldErrors>({});
+  readonly #err = new FieldErrors<'name' | 'pw' | 'code'>();
+  /** Errors by field. */
+  readonly err = $derived(this.#err.texts);
+  #msg = $state.raw<Say | null>(null);
   /** The server's refusal under the fields (the most tokens allowed). */
-  msg = $state<string | null>(null);
+  readonly msg = $derived(this.#msg?.() ?? null);
   busy = $state(false);
 
   // Revoke or remove
@@ -123,45 +125,45 @@ export class AccessTokens {
     this.open = false;
     this.busy = false;
     this.name = this.pw = this.code = '';
-    this.err = {};
-    this.msg = null;
+    this.#err.show({});
+    this.#msg = null;
   }
 
   setName(value: string): void {
     this.name = value;
-    this.msg = null;
-    if (this.err.name) this.err = { ...this.err, name: undefined };
+    this.#msg = null;
+    this.#err.clear('name');
   }
 
   setPw(value: string): void {
     this.pw = value;
-    if (this.err.pw) this.err = { ...this.err, pw: undefined };
+    this.#err.clear('pw');
   }
 
   setCode(value: string): void {
     this.code = formatOtp(value);
-    if (this.err.code) this.err = { ...this.err, code: undefined };
+    this.#err.clear('code');
   }
 
   /** "Create token": the new token shows in its tile. */
   async add(): Promise<void> {
     if (!this.open || this.busy) return;
     const mfa = this.#host.mfa();
-    const errors: FieldErrors = {};
+    const errors: Says<'name' | 'pw' | 'code'> = {};
     // Missing fields first, as the server checks; nothing is sent.
-    if (!this.name.trim()) errors.name = m.sec_add_name_err();
-    else if (badDeviceName(this.name)) errors.name = m.error_name_invalid();
-    if (!this.pw) errors.pw = m.sec_pw_empty();
-    if (mfa && this.code.length !== CODE_LENGTH) errors.code = m.sec_code_empty();
+    if (!this.name.trim()) errors.name = m.sec_add_name_err;
+    else if (badDeviceName(this.name)) errors.name = m.error_name_invalid;
+    if (!this.pw) errors.pw = m.sec_pw_empty;
+    if (mfa && this.code.length !== CODE_LENGTH) errors.code = m.sec_code_empty;
     if (Object.keys(errors).length) {
-      this.err = errors;
+      this.#err.show(errors);
       return;
     }
     const form = this.#form;
     const name = this.name.trim();
     const appName = this.#host.codeAppName();
     this.busy = true;
-    this.msg = null;
+    this.#msg = null;
     try {
       const body = { name, password: this.pw, ...(mfa ? { code: this.code, ...this.#host.codeAppBody() } : {}) };
       const { res, overlapped } = await this.#change(() => api<TokenList>('POST', 'auth/tokens', body));
@@ -248,20 +250,20 @@ export class AccessTokens {
 
   #addFailed(error: unknown, mfa: boolean, appName: string): void {
     if (isApiError(error, 409, 'too_many_tokens')) {
-      this.msg = m.tk_too_many();
+      this.#msg = m.tk_too_many;
       return;
     }
     // The name is checked with password and code, and its count and uniqueness before them: its field shows it.
     const name = isApiError(error, 422, 'invalid') ? fieldsOf(error).name : undefined;
     if (name) {
-      this.err = { name: nameText(name.code) };
+      this.#err.show({ name: sayName(name.code) });
       return;
     }
     const reauth = reauthError(error);
     if (reauth) {
       if (reauth.clear === 'password') this.pw = '';
       if (reauth.clear === 'code') this.code = '';
-      this.err = reauthFields(reauth, error, mfa, appName);
+      this.#err.show(reauthFields(reauth, error, mfa, appName));
       // An app set up in the meantime (another tab) asks for its code: the page loads again, then the field shows.
       if (!mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) this.#host.reload();
       return;
@@ -320,16 +322,16 @@ export class AccessTokens {
   }
 }
 
-/** The text of a name refused by the server. */
-function nameText(code: string): string {
+/** What says why the server refused a name. */
+function sayName(code: string): Say {
   switch (code) {
     case 'required':
-      return m.sec_add_name_err();
+      return m.sec_add_name_err;
     case 'too_long':
-      return m.error_name_long();
+      return m.error_name_long;
     case 'taken':
-      return m.tk_taken();
+      return m.tk_taken;
     default:
-      return m.error_name_invalid();
+      return m.error_name_invalid;
   }
 }

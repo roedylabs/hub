@@ -1431,12 +1431,25 @@
     font-size: 13.5px;
     font-weight: 700;
     line-height: 1.45;
+    animation: suPop 300ms var(--ease-pop);
   }
 
   .msg :global(svg) {
     font-size: 16px;
+    stroke-width: 2.6;
     flex-shrink: 0;
     margin-top: 1px;
+  }
+
+  @keyframes suPop {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   .qrbox {

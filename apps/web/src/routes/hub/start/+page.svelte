@@ -14,7 +14,7 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { AppIcon, Icon, LoadCard, NoConnection, plainClick, Reconnect, ui } from '@roedy/ui';
+  import { AppIcon, Icon, keepFocus, LoadCard, NoConnection, plainClick, Reconnect, ui } from '@roedy/ui';
   import { LOGOS } from '#lib/brand.ts';
   import { HomePage, homeValues } from '#lib/home.svelte.ts';
   import { m } from '#lib/paraglide/messages.js';
@@ -47,6 +47,14 @@
     })),
   );
 
+  let heading = $state<HTMLElement | undefined>();
+  let failed = $state<HTMLElement | undefined>();
+  // The card goes once the apps are there, with "Try again" on it.
+  $effect.pre(() => {
+    void p.status;
+    keepFocus(failed, () => heading);
+  });
+
   onMount(() => {
     void p.load();
     const visible = () => {
@@ -64,7 +72,7 @@
 <svelte:window onoffline={() => net.show()} ononline={() => net.online()} />
 
 <div class={['page', { mobile: isMobile, tight: isMobile && ui.isTight }]}>
-  <h1>{v.greeting}</h1>
+  <h1 bind:this={heading}>{v.greeting}</h1>
   <p class="lead">{v.lead}</p>
 
   {#if v.pendingHint}
@@ -109,7 +117,7 @@
   {#if placeholders}<p class="sr-only" role="status">{m.loading_data()}</p>{/if}
 
   {#if p.status === 'failed'}
-    <div class="card-space">
+    <div bind:this={failed} class="card-space">
       <LoadCard title={m.home_load_failed()} text={p.failure} onRetry={() => void p.retry()} busy={p.retrying} />
     </div>
   {:else if v.empty}

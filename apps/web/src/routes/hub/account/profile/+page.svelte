@@ -41,6 +41,7 @@
     SettingsPage,
     SettingsRow,
     Icon,
+    keepFocus,
     ui,
     type IconName,
     type SettingsCardSlot,
@@ -102,15 +103,6 @@
       forgetWish();
     });
   });
-  // The failure card goes once the profile is there: the heading takes the focus of its "Try again".
-  $effect.pre(() => {
-    void p.status;
-    if (!document.activeElement?.closest('[data-key="err"]')) return;
-    void tick().then(() => {
-      const at = document.activeElement;
-      if (!at || at === document.body) document.getElementById('st-h1')?.focus({ preventScroll: true });
-    });
-  });
   // Another tab changed something: the session was read again. The page looks whether it was the name, photo or colour.
   $effect(() => {
     void session.user;
@@ -149,9 +141,9 @@
         : m.prof_em_note_pw_no_mail(),
   );
   // The button with the focus goes when the form is sent or closed, the change is discarded or no link can go out
-  // anymore (`SettingsPage` only looks after cards that it builds anew). Then "Change email address" takes the focus
-  // or, while a change is open, the text that says where it stands – not "Discard change": a second Enter would drop
-  // the change.
+  // anymore (`SettingsPage` looks after cards that are built anew or go, not after what changes in one). Then "Change
+  // email address" takes the focus or, while a change is open, the text that says where it stands – not "Discard
+  // change": a second Enter would drop the change.
   $effect.pre(() => {
     void [me, pending, canMail];
     const text = document.getElementById('st-d-email');
@@ -196,16 +188,7 @@
   // where it is scrolled to.
   $effect.pre(() => {
     void [copyState, copyFailed];
-    const card = document.getElementById('st-g-data')?.closest('section');
-    if (!card?.contains(document.activeElement)) return;
-    void tick().then(() => {
-      const at = document.activeElement;
-      if (at && at !== document.body) return;
-      const text = document.getElementById('st-d-exp');
-      if (!text) return;
-      text.tabIndex = -1;
-      text.focus({ preventScroll: true });
-    });
+    keepFocus(document.getElementById('st-g-data')?.closest('section'), () => document.getElementById('st-d-exp'));
   });
 
   let fileInput = $state<HTMLInputElement | undefined>();
@@ -1071,7 +1054,7 @@
     height: 38px;
     border-radius: 13px;
     box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
-    transition: transform 220ms;
+    transition: transform 260ms var(--ease-spring);
   }
 
   .sw.on {

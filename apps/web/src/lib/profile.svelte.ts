@@ -58,6 +58,7 @@ import {
   waitText,
 } from '@roedy/ui';
 import { isEmail } from '#lib/email.ts';
+import { FieldErrors, type Say, type Says } from '#lib/field-errors.svelte.ts';
 import { Failure } from '#lib/load.svelte.ts';
 import { nameError, nameErrorText, normalizeName } from '#lib/name.ts';
 import { loginHref } from '#lib/next.ts';
@@ -135,14 +136,6 @@ export type AvatarColor = (typeof AVATAR_COLORS)[number];
 
 export type LoadStatus = 'loading' | 'ready' | 'failed';
 
-/** Errors of the email form, by field. */
-export interface EmailErrors {
-  addr?: string;
-  addr2?: string;
-  pw?: string;
-  code?: string;
-}
-
 /** Result of reading `auth/me` again (`#reread`). */
 type Read = { me: ProfileMe } | { error: unknown } | null;
 
@@ -194,17 +187,21 @@ export class ProfilePage {
 
   /** The display name's field while it is open. */
   nameDraft = $state<string | null>(null);
-  nameErr = $state<string | null>(null);
+  #nameErr = $state.raw<Say | null>(null);
+  readonly nameErr = $derived(this.#nameErr?.() ?? null);
   saving = $state(false);
 
   /** The email form while it is open. */
   em = $state<{ email: string; email2: string; pw: string; code: string } | null>(null);
   /** The app the code comes from (ID); `null`: the one used last. */
   codeApp = $state<string | null>(null);
-  emErr = $state<EmailErrors>({});
+  readonly #emErr = new FieldErrors<'addr' | 'addr2' | 'pw' | 'code'>();
+  /** Errors of the email form, by field. */
+  readonly emErr = $derived(this.#emErr.texts);
   sending = $state(false);
+  #pendErr = $state.raw<Say | null>(null);
   /** The change of address not confirmed yet: the error of sending its link, above the buttons. */
-  pendErr = $state<string | null>(null);
+  readonly pendErr = $derived(this.#pendErr?.() ?? null);
   resending = $state(false);
   /** "Discard change" is checking the server's state first. */
   checking = $state(false);
@@ -379,17 +376,17 @@ export class ProfilePage {
 
   editName(): void {
     this.nameDraft = this.me?.display_name ?? '';
-    this.nameErr = null;
+    this.#nameErr = null;
   }
 
   setName(value: string): void {
     this.nameDraft = value;
-    this.nameErr = null;
+    this.#nameErr = null;
   }
 
   cancelName(): void {
     this.nameDraft = null;
-    this.nameErr = null;
+    this.#nameErr = null;
   }
 
   /** Save (or Enter): checks like the backend, then saves at once. */
@@ -398,12 +395,12 @@ export class ProfilePage {
     if (!user || this.saving || this.nameDraft === null) return;
     const name = normalizeName(this.nameDraft);
     if (!name) {
-      this.nameErr = m.prof_name_err();
+      this.#nameErr = m.prof_name_err;
       return;
     }
     const bad = nameError(name);
     if (bad) {
-      this.nameErr = nameErrorText(bad);
+      this.#nameErr = () => nameErrorText(bad);
       return;
     }
     if (name === user.display_name) {
@@ -425,7 +422,7 @@ export class ProfilePage {
       if (isApiError(error, 422, 'invalid')) {
         const code = fieldsOf(error).display_name?.code;
         if (code === 'too_long' || code === 'invalid') {
-          this.nameErr = nameErrorText(code);
+          this.#nameErr = () => nameErrorText(code);
           return;
         }
       }
@@ -439,19 +436,19 @@ export class ProfilePage {
 
   openEmail(): void {
     this.em = { email: '', email2: '', pw: '', code: '' };
-    this.emErr = {};
+    this.#emErr.show({});
   }
 
   closeEmail(): void {
     this.em = null;
-    this.emErr = {};
+    this.#emErr.show({});
   }
 
   setEm(field: 'email' | 'email2' | 'pw' | 'code', value: string): void {
     if (!this.em) return;
     this.em = { ...this.em, [field]: field === 'code' ? value.replace(/\D/g, '').slice(0, CODE_LENGTH) : value };
     const key = ({ email: 'addr', email2: 'addr2', pw: 'pw', code: 'code' } as const)[field];
-    if (this.emErr[key]) this.emErr = { ...this.emErr, [key]: undefined };
+    this.#emErr.clear(key);
   }
 
   /**
@@ -464,15 +461,15 @@ export class ProfilePage {
     const me = this.me;
     if (!em || !me || this.sending || this.resending || this.checking) return;
     const mfa = this.mfa;
-    const errors: EmailErrors = {};
+    const errors: Says<'addr' | 'addr2' | 'pw' | 'code'> = {};
     const email = em.email.trim();
-    if (!isEmail(email)) errors.addr = m.prof_em_bad();
-    else if (email.toLowerCase() === me.email.toLowerCase()) errors.addr = m.prof_em_same();
-    else if (em.email2.trim().toLowerCase() !== email.toLowerCase()) errors.addr2 = m.prof_em_mismatch();
-    if (!em.pw) errors.pw = m.prof_pw_empty();
-    if (mfa && em.code.length !== CODE_LENGTH) errors.code = m.prof_code_empty();
+    if (!isEmail(email)) errors.addr = m.prof_em_bad;
+    else if (email.toLowerCase() === me.email.toLowerCase()) errors.addr = m.prof_em_same;
+    else if (em.email2.trim().toLowerCase() !== email.toLowerCase()) errors.addr2 = m.prof_em_mismatch;
+    if (!em.pw) errors.pw = m.prof_pw_empty;
+    if (mfa && em.code.length !== CODE_LENGTH) errors.code = m.prof_code_empty;
     if (Object.keys(errors).length) {
-      this.emErr = errors;
+      this.#emErr.show(errors);
       return;
     }
     this.sending = true;
@@ -488,7 +485,7 @@ export class ProfilePage {
       const res = await api<ProfileResponse>('PATCH', 'auth/me', body);
       // A form opened again in the meantime stays with its inputs.
       if (this.em === em) this.closeEmail();
-      this.pendErr = null;
+      this.#pendErr = null;
       if (res.status === 'email_sent' || res.status === 'email_unconfirmed') {
         const sent = res.status === 'email_sent';
         session.setSystemMail(sent, asked);
@@ -521,30 +518,28 @@ export class ProfilePage {
       const appName = this.apps?.find((a) => a.id === this.codeAppId)?.name;
       if (reauth.clear === 'password') {
         this.em = { ...this.em, pw: '' };
-        this.emErr = { pw: m.prof_pw_wrong() };
+        this.#emErr.show({ pw: m.prof_pw_wrong });
       } else if (reauth.clear === 'code') {
         this.em = { ...this.em, code: '' };
-        this.emErr = {
-          code:
-            isApiError(error, 422, 'invalid_code') && appName ? m.prof_code_wrong_app({ name: appName }) : reauth.text,
-        };
-      } else this.emErr = mfa ? { code: reauth.text } : { pw: reauth.text };
+        const named = isApiError(error, 422, 'invalid_code') && appName;
+        this.#emErr.show({ code: named ? () => m.prof_code_wrong_app({ name: appName }) : reauth.say });
+      } else this.#emErr.show(mfa ? { code: reauth.say } : { pw: reauth.say });
       // Multi-factor turned on in the meantime (another tab): reload the account, then the code fields appear.
       if (!mfa && isApiError(error, 422, 'invalid') && fieldsOf(error).code) void this.load();
       return;
     }
     if (isApiError(error, 502, 'mail_failed') && this.em) {
       // The code is used up; the password stays.
-      this.emErr = { addr: mfa ? m.profile_mail_failed_code() : m.profile_mail_failed() };
+      this.#emErr.show({ addr: mfa ? m.profile_mail_failed_code : m.profile_mail_failed });
       this.em = { ...this.em, code: '' };
       return;
     }
     if (isApiError(error, 422, 'email_taken')) {
-      this.emErr = { addr: m.profile_email_taken() };
+      this.#emErr.show({ addr: m.profile_email_taken });
       return;
     }
     if (isApiError(error, 422, 'invalid') && fieldsOf(error).email) {
-      this.emErr = { addr: m.prof_em_bad() };
+      this.#emErr.show({ addr: m.prof_em_bad });
       return;
     }
     this.#unexpected(error);
@@ -562,7 +557,7 @@ export class ProfilePage {
     const first = before.email_change.expires_at === null;
     const asked = session.askSystemMail();
     this.resending = true;
-    this.pendErr = null;
+    this.#pendErr = null;
     try {
       const open = await api<EmailChange>('POST', 'auth/me/email/resend', undefined, {
         signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
@@ -575,15 +570,16 @@ export class ProfilePage {
     } catch (error) {
       if (this.#disposed || !this.#unchanged(before)) return this.#askAgain();
       if (isApiError(error, 502, 'mail_failed')) {
-        this.pendErr =
-          error.body.previous_link_valid === true ? m.profile_resend_failed_valid() : m.profile_resend_failed();
+        this.#pendErr =
+          error.body.previous_link_valid === true ? m.profile_resend_failed_valid : m.profile_resend_failed;
         // Perhaps there is no system mail anymore: then the tile says so and offers no link. Not awaited, the buttons
         // stay usable meanwhile.
         void this.#reread(before);
       } else if (isApiError(error, 422, 'email_taken')) {
-        this.pendErr = m.profile_email_taken();
+        this.#pendErr = m.profile_email_taken;
       } else if (isApiError(error, 429)) {
-        this.pendErr = m.error_limit({ wait: waitText(retryAfter(error)) });
+        const wait = retryAfter(error);
+        this.#pendErr = () => m.error_limit({ wait: waitText(wait) });
       } else if (isApiError(error, 404) || isApiError(error, 409, 'email_change_discarded')) {
         await this.#gone(before);
       } else {
@@ -627,7 +623,7 @@ export class ProfilePage {
           return;
         }
       }
-      this.pendErr = null;
+      this.#pendErr = null;
       const now = this.me;
       if (now && this.#unchanged(shown)) this.#write({ ...now, email_change: null });
       else this.#askAgain();
@@ -914,7 +910,7 @@ export class ProfilePage {
 
   /** Discarded elsewhere: the toast; confirmed elsewhere (the address applies): none. */
   #reportGone(open: EmailChange | null | undefined, user: ProfileMe): void {
-    this.pendErr = null;
+    this.#pendErr = null;
     if (open && user.email === open.email) return;
     ui.toasts.show(m.profile_email_gone());
   }

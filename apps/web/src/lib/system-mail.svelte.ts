@@ -56,6 +56,7 @@ import {
   waitText,
 } from '@roedy/ui';
 import { isEmail } from '#lib/email.ts';
+import type { Say } from '#lib/field-errors.svelte.ts';
 import { Failure } from '#lib/load.svelte.ts';
 import { hostOf, serverOrigin } from '#lib/server-url.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -407,7 +408,9 @@ export class SystemMailPage {
 
   /** Result of the last check of the stored account; `none` without one, `unchecked` = stored but never checked. */
   result = $state<SystemMail['status']>('none');
-  errText = $state('');
+  /** What says why the last check failed: kept rather than its text, which goes along when the language changes. */
+  #why = $state.raw<Say | null>(null);
+  readonly errText = $derived(this.#why?.() ?? '');
   /** "Last checked" in ms. */
   checkedAt = $state<number | null>(null);
   /** Identities of the stored account, as its last check found them. */
@@ -478,7 +481,7 @@ export class SystemMailPage {
     if (before !== '' && originOf(this.draft.url) !== before) this.edits = { ...this.edits, pass: '' };
     this.result = view.status;
     // The stored status knows no wait time; without `role` "Drafts" applies.
-    this.errText = view.status === 'err' ? reasonText(view.reason, { role: view.role ?? null }) : '';
+    this.#why = view.status === 'err' ? () => reasonText(view.reason, { role: view.role ?? null }) : null;
     this.checkedAt = view.checked_at ? Date.parse(view.checked_at) : null;
     this.identities = view.identities;
   }
@@ -521,9 +524,9 @@ export class SystemMailPage {
    * Check failed: status "No connection" with reason and error toast
    * ("Connection failed", or the reason when sending a test email).
    */
-  #fail(text: string, toast: string = m.email_test_failed()): void {
+  #fail(why: Say, toast: string = m.email_test_failed()): void {
     this.result = 'err';
-    this.errText = text;
+    this.#why = why;
     this.checkedAt = Date.now();
     ui.toasts.error(toast);
   }
@@ -541,7 +544,7 @@ export class SystemMailPage {
       if (this.#disposed || cred !== this.#credSeq) return;
       this.identities = res.identities;
       this.result = 'ok';
-      this.errText = '';
+      this.#why = null;
       this.checkedAt = Date.now();
       if (!quiet) ui.toasts.show(m.email_test_ok(), 'ti-plug-connected');
     } catch (error) {
@@ -554,7 +557,7 @@ export class SystemMailPage {
         if (!quiet || error instanceof ApiError) ui.toasts.error(toastText(error));
         return;
       }
-      this.#fail(errorText(error));
+      this.#fail(() => errorText(error));
     } finally {
       this.checks--;
     }
@@ -592,7 +595,7 @@ export class SystemMailPage {
         const text = errorText(error);
         // A save changed the connection meanwhile: its own check sets the status, only the toast stays.
         if (cred !== this.#credSeq) ui.toasts.error(text);
-        else this.#fail(text, text);
+        else this.#fail(() => errorText(error), text);
       } else if (error instanceof ApiError && error.code === 'mail_failed') {
         ui.toasts.error(m.email_send_failed({ to }));
       } else if (error instanceof ApiError && fieldNames(error).includes('to') && this.#recipient() === to) {

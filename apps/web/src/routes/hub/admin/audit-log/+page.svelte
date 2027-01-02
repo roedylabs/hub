@@ -218,7 +218,6 @@
     title={m.audit_filter()}
     desc={summary}
     tile={{ icon: 'ti-filter', bg: 'var(--acc)', fg: 'var(--accink)' }}
-    index={0}
     {isMobile}
   >
     {#snippet head()}

@@ -304,7 +304,8 @@
     background: color-mix(in oklab, var(--inkfg) 9%, transparent);
     transition:
       background-color 200ms,
-      opacity 200ms;
+      opacity 200ms,
+      transform 260ms cubic-bezier(0.3, 1.5, 0.5, 1);
   }
 
   .pill .dirty-save {

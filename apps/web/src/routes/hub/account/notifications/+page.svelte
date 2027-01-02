@@ -987,8 +987,10 @@
     cursor: default;
   }
 
-  :global([data-input='mouse']) .chk:not(.dis):hover {
-    background: var(--hov);
+  @media (hover: hover) {
+    .chk:not(.dis):hover {
+      background: var(--hov);
+    }
   }
 
   .chk:not(.dis):active > .box {

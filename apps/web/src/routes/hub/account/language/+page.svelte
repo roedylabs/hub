@@ -122,7 +122,7 @@
 {/snippet}
 
 {#snippet language()}
-  <SettingsCard id="lang" title={m.region_tab_lang()} desc={m.region_lang_desc()} index={0} {isMobile}>
+  <SettingsCard id="lang" title={m.region_tab_lang()} desc={m.region_lang_desc()} {isMobile}>
     <div
       class={['langs', { mob: isMobile }]}
       role="radiogroup"
@@ -152,7 +152,7 @@
 {/snippet}
 
 {#snippet region()}
-  <SettingsCard id="region" title={m.region_tab_region()} desc={m.region_region_desc()} index={1} {isMobile}>
+  <SettingsCard id="region" title={m.region_tab_region()} desc={m.region_region_desc()} {isMobile}>
     {@render menu({
       id: 'country',
       first: true,
@@ -190,7 +190,6 @@
     title={m.region_tab_formats()}
     desc={m.region_formats_desc()}
     foot={m.region_formats_auto_note()}
-    index={2}
     {isMobile}
   >
     <dl class={['preview', { mob: isMobile, small: ui.isSmallPhone, tight: ui.isTight }]}>

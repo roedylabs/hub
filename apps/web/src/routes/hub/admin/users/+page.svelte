@@ -494,7 +494,7 @@
             value={a.value}
             muted={a.muted}
             up={a.up}
-            wide={mobile}
+            wide
             isMobile={false}
             onchange={a.pick}
           />
@@ -690,8 +690,8 @@
 
 {#snippet rolesList()}
   {#if sel}
-    <!-- The focus going elsewhere (Tab, Shift+Tab) closes the list, too: Escape would no longer reach it, and the bar
-         leaves Escape to it. Its own button toggles it; the window losing the focus leaves it open. -->
+    <!-- The focus going elsewhere (Tab, Shift+Tab) closes the list, too: Escape would no longer reach it. Its own button
+         toggles it, and the bar has Escape close it from there; the window losing the focus leaves it open. -->
     <div
       bind:this={roles}
       id="ad-roles"
@@ -836,6 +836,10 @@
     transition:
       background-color 220ms,
       color 220ms;
+  }
+
+  .qx:active {
+    background: var(--hov);
   }
 
   .flt {
@@ -1463,7 +1467,7 @@
       background-color 220ms;
   }
 
-  .emails:focus-within {
+  .emails:has(input:focus) {
     border-color: var(--deep);
     background: var(--surface);
     box-shadow: 0 0 0 4px var(--accsoft);
@@ -1473,7 +1477,8 @@
     border-color: var(--errfg);
   }
 
-  .emails.bad:focus-within {
+  .emails.bad:has(input:focus) {
+    border-color: var(--errfg);
     box-shadow: 0 0 0 4px var(--errsoft);
   }
 
@@ -1572,6 +1577,17 @@
     flex-shrink: 0;
     margin-top: 2px;
     font-size: 16px;
+  }
+
+  @keyframes suPop {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   .roles {
@@ -1784,8 +1800,13 @@
 
   @media (hover: hover) {
     .cx:hover {
-      background: color-mix(in oklab, currentColor 12%, transparent);
+      background: var(--hov);
+      color: var(--fg);
     }
+  }
+
+  .cx:active {
+    background: var(--hov);
   }
 
   /* ---- The selection's list of roles, above its bar ---- */

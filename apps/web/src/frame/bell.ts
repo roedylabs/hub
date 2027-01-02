@@ -503,8 +503,8 @@ export class RoedyNotificationBell extends HTMLElement {
       const img = doc.createElement('img');
       img.src = item.app.icon;
       img.alt = '';
-      img.width = 26;
-      img.height = 26;
+      img.width = 40;
+      img.height = 40;
       img.decoding = 'async';
       tile.append(img);
     } else {

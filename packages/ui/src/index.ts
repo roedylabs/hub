@@ -78,6 +78,7 @@ export * from './dialog-drag.ts';
 export * from './dialog-room.svelte.ts';
 export * from './email.ts';
 export * from './errors.ts';
+export * from './focus.ts';
 export * from './i18n.ts';
 export * from './hub.svelte.ts';
 export * from './icons.ts';

@@ -358,6 +358,10 @@
     }
   }
 
+  .eye:active {
+    background: var(--hov);
+  }
+
   .hint {
     padding: 0 4px;
     font-size: 13px;
