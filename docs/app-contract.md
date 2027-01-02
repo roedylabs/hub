@@ -39,7 +39,7 @@ MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | **Public URL of the app** | `<hub public URL>/<slug>`, e.g. `https://app.example.com/mail`. The app's `ROEDY_PUBLIC_URL` MUST be exactly this. |
 | **Internal address** | Scheme, host and port at which the hub reaches the app, e.g. `http://roedy-mail:8080`. No path. |
 | **Hub internal address** | Address of the hub's internal listener, e.g. `http://roedy-hub:8081` (`ROEDY_INTERNAL_LISTEN` on the hub). |
-| **Hub mode** | The app runs behind the hub and leaves sign-in, users and permissions to it. The opposite is **standalone**. |
+| **Hub mode** | The app runs behind the hub and leaves sign-in, users and permissions to it. |
 | **Issuer** | The hub's public URL without trailing slash, e.g. `https://app.example.com`. Value of `iss`. |
 
 ## 2. Trust model
